@@ -1,5 +1,9 @@
 import React from "react";
 import { UPLOAD_ACCEPT } from "@ming/feature-upload-api";
+import type {
+  ChatUploadDuplicateFile,
+  ChatUploadFailedFile,
+} from "@ming/store/biz/upload-state";
 import { useDrawerUploadHook } from "../hook/useDrawerUploadHook";
 
 export const DrawerUpload: React.FC = () => {
@@ -34,7 +38,7 @@ export const DrawerUpload: React.FC = () => {
       </label>
       {duplicateFiles.length > 0 && (
         <div className="ml-3 mt-1 space-y-1 border-l-2 border-yellow-300 pl-3">
-          {duplicateFiles.map((f) => (
+          {duplicateFiles.map((f: ChatUploadDuplicateFile) => (
             <p key={f.filename} className="text-xs text-yellow-600">
               <span className="font-medium">{f.filename}</span>
               <span className="ml-1 text-yellow-500">
@@ -46,7 +50,7 @@ export const DrawerUpload: React.FC = () => {
       )}
       {failedFiles.length > 0 && (
         <div className="ml-3 mt-1 space-y-1 border-l-2 border-red-300 pl-3">
-          {failedFiles.map((f) => (
+          {failedFiles.map((f: ChatUploadFailedFile) => (
             <p key={f.filename} className="text-xs text-red-500">
               <span className="font-medium">{f.filename}</span>
               <span className="ml-1 text-red-400">— {f.error}</span>

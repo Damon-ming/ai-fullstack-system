@@ -14,7 +14,7 @@ import {
 // }
 // add(1, 2);   // 3
 
-// // 柯里化：一次传一个
+// 柯里化：一次传一个
 // function curriedAdd(a) {
 //   return function (b) {
 //     return a + b;
@@ -30,3 +30,4 @@ export const createAppStore = <T extends object>(
 ): UseBoundStore<StoreApi<T>> => create<T>()(initializer);
 
 export type AppStoreInitializer<T extends object> = StateCreator<T>;
+export type AppStoreSetter<T extends object> = StoreApi<T>["setState"];

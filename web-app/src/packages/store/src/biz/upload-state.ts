@@ -1,5 +1,5 @@
 // web-app/src/packages/store/src/biz/upload-state.ts
-import { createAppStore } from "../app-store";
+import { createAppStore, type AppStoreSetter } from "../app-store";
 
 // Chat 上传交互状态：只负责上传流程和全局上传弹窗数据。
 // 不包含任何文案 —— 文案由 hook/UI 层根据 status + 结果数据通过 i18n 生成。
@@ -38,39 +38,43 @@ export interface ChatUploadState {
   closeUpload: () => void;
 }
 
-export const useChatUploadStore = createAppStore<ChatUploadState>((set) => ({
-  upload: {
-    status: "idle",
-    fileNames: [],
-    successFiles: [],
-    duplicateFiles: [],
-    failedFiles: [],
-  },
-  startUpload: (fileNames) =>
-    set({
-      upload: {
-        status: "uploading",
-        fileNames,
-        successFiles: [],
-        duplicateFiles: [],
-        failedFiles: [],
-      },
-    }),
-  finishUpload: (
-    status,
-    successFiles = [],
-    duplicateFiles = [],
-    failedFiles = [],
-  ) =>
-    set((state) => ({
-      upload: {
-        ...state.upload,
-        status,
-        successFiles,
-        duplicateFiles,
-        failedFiles,
-      },
-    })),
-  closeUpload: () =>
-    set((state) => ({ upload: { ...state.upload, status: "idle" } })),
-}));
+export const useChatUploadStore = createAppStore<ChatUploadState>(
+  (set: AppStoreSetter<ChatUploadState>) => ({
+    upload: {
+      status: "idle",
+      fileNames: [],
+      successFiles: [],
+      duplicateFiles: [],
+      failedFiles: [],
+    },
+    startUpload: (fileNames: string[]) =>
+      set({
+        upload: {
+          status: "uploading",
+          fileNames,
+          successFiles: [],
+          duplicateFiles: [],
+          failedFiles: [],
+        },
+      }),
+    finishUpload: (
+      status: "success" | "error",
+      successFiles = [],
+      duplicateFiles = [],
+      failedFiles = [],
+    ) =>
+      set((state: ChatUploadState) => ({
+        upload: {
+          ...state.upload,
+          status,
+          successFiles,
+          duplicateFiles,
+          failedFiles,
+        },
+      })),
+    closeUpload: () =>
+      set((state: ChatUploadState) => ({
+        upload: { ...state.upload, status: "idle" },
+      })),
+  }),
+);

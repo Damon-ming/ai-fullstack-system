@@ -16,6 +16,7 @@ COPY . .
 # 严格按照 pnpm-lock.yaml 锁定版本，不升级版本，保证构建环境和本地一致
 # `--no-optional=false`：把可选依赖也一起安装上
 # 在容器内部执行安装，pnpm自动创建workspace符号链接
+# pnpm fetch --force拉取最新包
 RUN pnpm install --frozen-lockfile --no-optional=false
 
 # ── 构建时注入 ─────────────────────────────────────────────────────
