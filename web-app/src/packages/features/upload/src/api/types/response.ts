@@ -5,6 +5,7 @@ export interface UploadFileResult {
 
 export interface UploadDuplicateFile {
   filename: string;
+  uploader_folder: string;
 }
 
 export interface UploadFailedFile {

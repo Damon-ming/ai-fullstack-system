@@ -12,6 +12,7 @@ export interface ChatUploadFileResult {
 
 export interface ChatUploadDuplicateFile {
   filename: string;
+  uploader_folder: string;
 }
 
 export interface ChatUploadFailedFile {

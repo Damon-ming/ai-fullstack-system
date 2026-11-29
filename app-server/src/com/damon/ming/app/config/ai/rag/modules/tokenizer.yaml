@@ -10,5 +10,4 @@ roles:
     tokenizer_engine: jieba
     params:
       # 相对于本 YAML 文件；应用加载器解析为绝对路径后传给 tokenizer。
-      # todo:检查代码
       dicts_dir: .

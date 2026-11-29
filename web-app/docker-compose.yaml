@@ -20,7 +20,6 @@
 #
 # 流水线 - 开发/预发打包:
 #   docker build --build-arg FRONTEND_BUILD_ENV=1 -t web-app:dev .
-# todo: web应用后期要拆出来，放到不同服务器上
 
 services:
   # ── React 前端 ────────────────────────────────────────────────────

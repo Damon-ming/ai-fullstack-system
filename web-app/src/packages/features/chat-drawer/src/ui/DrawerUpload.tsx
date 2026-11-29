@@ -37,7 +37,9 @@ export const DrawerUpload: React.FC = () => {
           {duplicateFiles.map((f) => (
             <p key={f.filename} className="text-xs text-yellow-600">
               <span className="font-medium">{f.filename}</span>
-              <span className="ml-1 text-yellow-500">— 已存在，跳过</span>
+              <span className="ml-1 text-yellow-500">
+                — 已存在，跳过；来源：{f.uploader_folder}
+              </span>
             </p>
           ))}
         </div>

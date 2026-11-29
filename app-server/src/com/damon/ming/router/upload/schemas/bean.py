@@ -15,6 +15,7 @@ class FileUploadDuplicateItem(BaseModel):
     """重复文件（内容已存在，跳过入库）"""
 
     filename: str = Field(..., description="原始文件名")
+    uploader_folder: str = Field(..., description="原文件所属目录（user_id-name）")
 
 
 class FileUploadFailedItem(BaseModel):

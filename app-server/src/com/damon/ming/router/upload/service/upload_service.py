@@ -249,7 +249,12 @@ class UploadService:
                         file_sha256=file_sha256,
                         file_path=audit_path,
                     )
-                    duplicate_files.append({"filename": file_name})
+                    duplicate_files.append(
+                        {
+                            "filename": file_name,
+                            "uploader_folder": Path(audit_path).parent.parent.name,
+                        }
+                    )
                     continue
 
                 # 文件解析失败，返回结果里既没有 indexed 项，也没有对应 SHA 的 skipped 项，让外层执行失败处理和磁盘回滚
