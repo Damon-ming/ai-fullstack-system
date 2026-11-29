@@ -132,6 +132,7 @@ class HistoryService:
         query: str,
         reasoning: str,
         content: str,
+        status: str,
         query_at: datetime,
         first_token_at: datetime | None,
         reasoning_done_at: datetime | None,
@@ -152,9 +153,54 @@ class HistoryService:
             query=query,
             reasoning=reasoning,
             content=content,
+            status=status,
             query_at=query_at,
             first_token_at=first_token_at,
             reasoning_done_at=reasoning_done_at,
             answered_at=answered_at,
             error_msg=error_msg,
+        )
+
+    @staticmethod
+    def begin_streaming_turn(
+        user_id: int,
+        turn_id: str,
+        conversation_id: str,
+        title: str,
+        query: str,
+        query_at: datetime,
+    ) -> bool:
+        return history_store.begin_streaming_turn(
+            user_id, turn_id, conversation_id, title.strip(), query, query_at
+        )
+
+    @staticmethod
+    def update_streaming_turn(
+        turn_id: str,
+        chunk_seq: int,
+        event_type: str,
+        chunk_content: str,
+        first_token_at: datetime | None,
+        reasoning_done_at: datetime | None,
+        updated_at: datetime,
+    ) -> bool:
+        return history_store.update_streaming_turn(
+            turn_id,
+            chunk_seq,
+            event_type,
+            chunk_content,
+            first_token_at,
+            reasoning_done_at,
+            updated_at,
+        )
+
+    @staticmethod
+    def finish_streaming_turn(
+        turn_id: str,
+        status: str,
+        answered_at: datetime,
+        error_msg: str | None = None,
+    ) -> bool:
+        return history_store.finish_streaming_turn(
+            turn_id, status, answered_at, error_msg
         )

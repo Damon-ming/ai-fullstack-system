@@ -13,11 +13,20 @@
 存储：通过共享连接池持久化。
 """
 
+import hashlib
+import time
 from datetime import datetime
 from enum import Enum
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import (
+    InterfaceError,
+    OperationalError,
+)
+from sqlalchemy.exc import (
+    TimeoutError as SqlTimeoutError,
+)
 from src.com.damon.ming.app.tables.account_tables import users
 from src.com.damon.ming.app.tables.history_tables import (
     HistoryConversationRow,
@@ -102,6 +111,37 @@ def _run_transaction(operation):
     db = _db()
     with db.transaction() as conn:
         return operation(conn)
+
+
+class _StreamTurnUnavailable(Exception):
+    """流式轮次已被删除或结束，不应继续追加内容。"""
+
+
+def _run_stream_transaction(operation, label: str):
+    """按 DB 配置重试流式事务；调用方需保证操作有幂等键。"""
+    db = _db()
+    attempts = max(1, db.retry_count)
+    for attempt in range(1, attempts + 1):
+        try:
+            with db.transaction() as conn:
+                return operation(conn)
+        except (OperationalError, InterfaceError, SqlTimeoutError):
+            if attempt >= attempts:
+                logger.error(
+                    "流式数据库事务最终失败 | operation=%s | attempts=%s",
+                    label,
+                    attempts,
+                )
+                raise
+            delay = db.backoff_seconds * attempt
+            logger.warning(
+                "流式数据库事务失败，将重试 | operation=%s | attempt=%s/%s | delay=%s",
+                label,
+                attempt,
+                attempts,
+                delay,
+            )
+            time.sleep(delay)
 
 
 # ---------------------------------------------------------------------------
@@ -297,6 +337,7 @@ def append_turn(
     query: str,
     reasoning: str | None,
     content: str,
+    status: str,
     query_at: datetime,
     first_token_at: datetime | None,
     reasoning_done_at: datetime | None,
@@ -311,6 +352,7 @@ def append_turn(
     会话必须属于当前 user_id，否则整轮写入被拒绝。
 
     turn_id 由调用方生成，需全局唯一。
+    status 由调用方明确传入，避免失败轮次被标成 completed。
 
     轮次为纯 INSERT，不像旧的「读出 messages → 拼接 → 写回」那样存在
     并发覆盖竞态。
@@ -353,6 +395,10 @@ def append_turn(
                 query=query,
                 reasoning=reasoning or None,
                 content=content,
+                status=status,
+                last_chunk_seq=0,
+                last_chunk_type=None,
+                last_chunk_hash=None,
                 error_msg=error_msg or None,
                 query_at=query_at,
                 first_token_at=first_token_at,
@@ -370,6 +416,210 @@ def append_turn(
     return conversation_id
 
 
+def begin_streaming_turn(
+    user_id: int,
+    turn_id: str,
+    conversation_id: str,
+    title: str,
+    query: str,
+    query_at: datetime,
+) -> bool:
+    """创建空的流式轮次；只有提交成功后调用方才能发送 start 事件。"""
+
+    def _begin(conn) -> bool:
+        statement = pg_insert(history_conversations).values(
+            id=conversation_id,
+            user_id=user_id,
+            title=title,
+            created_at=query_at,
+            updated_at=query_at,
+        )
+        rows = conn.execute(
+            statement.on_conflict_do_update(
+                index_elements=[history_conversations.c.id],
+                set_={
+                    history_conversations.c.updated_at: statement.excluded.updated_at
+                },
+                where=history_conversations.c.user_id == statement.excluded.user_id,
+            ).returning(history_conversations.c.id)
+        ).fetchall()
+        if not rows:
+            return False
+
+        inserted = conn.execute(
+            pg_insert(history_turns)
+            .values(
+                turn_id=turn_id,
+                conversation_id=conversation_id,
+                query=query,
+                reasoning=None,
+                content="",
+                status="processing",
+                last_chunk_seq=0,
+                last_chunk_type=None,
+                last_chunk_hash=None,
+                error_msg=None,
+                query_at=query_at,
+                first_token_at=None,
+                reasoning_done_at=None,
+                answered_at=query_at,
+            )
+            .on_conflict_do_nothing(index_elements=[history_turns.c.turn_id])
+            .returning(history_turns.c.turn_id)
+        ).scalar_one_or_none()
+        if inserted is None:
+            existing = conn.execute(
+                select(
+                    history_turns.c.conversation_id,
+                    history_turns.c.query,
+                    history_turns.c.query_at,
+                    history_turns.c.status,
+                ).where(history_turns.c.turn_id == turn_id)
+            ).first()
+            return bool(
+                existing is not None
+                and existing.conversation_id == conversation_id
+                and existing.query == query
+                and existing.query_at == query_at
+                and existing.status == "processing"
+            )
+        return True
+
+    result = _run_stream_transaction(_begin, "begin_turn")
+    if result:
+        logger.info(
+            "流式轮次已创建 | conversation_id=%s | turn_id=%s",
+            conversation_id,
+            turn_id,
+        )
+    return result
+
+
+def update_streaming_turn(
+    turn_id: str,
+    chunk_seq: int,
+    event_type: str,
+    chunk_content: str,
+    first_token_at: datetime | None,
+    reasoning_done_at: datetime | None,
+    updated_at: datetime,
+) -> bool:
+    """幂等追加一个 SSE 包；保存最后包元数据以识别事务重试。"""
+    if event_type not in {"reasoning", "content"}:
+        raise ValueError(f"Unsupported stream event type: {event_type}")
+    chunk_hash = hashlib.sha256(chunk_content.encode("utf-8")).hexdigest()
+
+    def _update(conn) -> bool:
+        text_column = (
+            history_turns.c.reasoning
+            if event_type == "reasoning"
+            else history_turns.c.content
+        )
+        appended = func.coalesce(text_column, "") + chunk_content
+        result = conn.execute(
+            history_turns.update()
+            .where(
+                history_turns.c.turn_id == turn_id,
+                history_turns.c.status == "processing",
+                history_turns.c.last_chunk_seq == chunk_seq - 1,
+            )
+            .values(
+                {
+                    text_column: appended,
+                    history_turns.c.first_token_at: first_token_at,
+                    history_turns.c.reasoning_done_at: reasoning_done_at,
+                    history_turns.c.last_chunk_seq: chunk_seq,
+                    history_turns.c.last_chunk_type: event_type,
+                    history_turns.c.last_chunk_hash: chunk_hash,
+                }
+            )
+        )
+
+        if result.rowcount != 1:
+            existing = conn.execute(
+                select(
+                    history_turns.c.last_chunk_seq,
+                    history_turns.c.last_chunk_type,
+                    history_turns.c.last_chunk_hash,
+                    history_turns.c.status,
+                ).where(
+                    history_turns.c.turn_id == turn_id,
+                )
+            ).first()
+            return bool(
+                existing is not None
+                and existing.last_chunk_seq == chunk_seq
+                and existing.last_chunk_type == event_type
+                and existing.last_chunk_hash == chunk_hash
+                and existing.status == "processing"
+            )
+
+        conversation_id = conn.execute(
+            select(history_turns.c.conversation_id).where(
+                history_turns.c.turn_id == turn_id
+            )
+        ).scalar_one_or_none()
+        if conversation_id is None:
+            raise _StreamTurnUnavailable
+        conv_result = conn.execute(
+            history_conversations.update()
+            .where(history_conversations.c.id == conversation_id)
+            .values(updated_at=updated_at)
+        )
+        if conv_result.rowcount != 1:
+            raise _StreamTurnUnavailable
+        return True
+
+    try:
+        return _run_stream_transaction(_update, "append_chunk")
+    except _StreamTurnUnavailable:
+        return False
+
+
+def finish_streaming_turn(
+    turn_id: str,
+    status: str,
+    answered_at: datetime,
+    error_msg: str | None = None,
+) -> bool:
+    """结束流式轮次；终态相同的重试按已成功处理。"""
+    if status not in {"completed", "failed"}:
+        raise ValueError(f"Unsupported streaming turn status: {status}")
+
+    def _finish(conn) -> bool:
+        result = conn.execute(
+            history_turns.update()
+            .where(
+                history_turns.c.turn_id == turn_id,
+                history_turns.c.status == "processing",
+            )
+            .values(
+                status=status,
+                error_msg=error_msg or None,
+                answered_at=answered_at,
+            )
+        )
+        if result.rowcount != 1:
+            existing = conn.execute(
+                select(
+                    history_turns.c.status,
+                    history_turns.c.error_msg,
+                    history_turns.c.answered_at,
+                ).where(history_turns.c.turn_id == turn_id)
+            ).first()
+            if not (
+                existing is not None
+                and existing.status == status
+                and existing.error_msg == (error_msg or None)
+                and existing.answered_at == answered_at
+            ):
+                return False
+
+        return True
+
+    return _run_stream_transaction(_finish, "finish_turn")
+
+
 # ---------------------------------------------------------------------------
 # 删除
 # ---------------------------------------------------------------------------
@@ -382,8 +632,8 @@ def delete_history(conversation_id: str, user_id: int) -> bool:
     不会出现「轮次已删、会话还在」的中间态。
     """
 
-    # TODO(history): 轮次需在生成开始时落库并记录 processing/completed/error 状态；
-    # 删除时在会话锁内检查是否存在任意 processing 轮次，避免与进行中的追加竞态。
+    # 流式轮次从开始即有 processing 行，后续更新要求仍处于 processing；
+    # 若会话被删除，生成链路下一次更新会失败并停止，不会重新创建会话或轮次。
 
     def _delete(conn) -> bool:
         rows = conn.execute(

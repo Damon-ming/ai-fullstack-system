@@ -4,9 +4,9 @@ chat 链路两个端点 —— 每个端点自包含完整编排。
 
 一轮问答的执行顺序（同步 /rag/answer/v1 与流式 /rag/stream/v1 一致）：
     构造本轮上下文 → Phase 0 输入校验 → Phase 1 护栏 → Phase 2 RAG+推理
-    → 成功收尾落库 → 返回 / 发 done 事件
+    → 同步链路整轮落库 / 流式链路每包先落库再发送
 任一环节失败：set_error → 返回失败响应 / 发 error 事件
-finally：清理请求上下文 + 未落库则兜底落库
+流式链路在发送 start 前创建 processing 轮次，并在结束时更新终态
 
 只把「跨端点复用的业务能力」抽到外部，编排本身留在本文件：
   - preflight.py:   Phase 0/1 的检查能力（各 2 个调用点）
@@ -98,14 +98,11 @@ async def answer(request: Request, body: ChatRequest):
         input_blocked = check_input(body.query)
         if input_blocked is not None:
             # 拦截文案是用户实际看到的一轮回答，入库为正文（不是 error_msg）
-            recorder.add_content(_blocked_message(input_blocked, ""))
+            message = _blocked_message(input_blocked, "")
+            recorder.add_content(message)
             await recorder.persist()
             # 回传会话 id：拦截轮次已落库，客户端后续轮次应追加到同一会话
-            return chat_failure(
-                input_blocked.code,
-                _blocked_message(input_blocked, ""),
-                recorder.conversation_id,
-            )
+            return chat_failure(input_blocked.code, message, recorder.conversation_id)
 
         # ── Phase 1: 护栏检测（独立超时，超时返回错误） ──
         blocked = await check_guardrail(request.app.state, body.query)
@@ -114,11 +111,13 @@ async def answer(request: Request, body: ChatRequest):
                 timeout_msg = _blocked_message(blocked, t(I18nKey.CHAT_TIMEOUT))
                 recorder.set_error(timeout_msg)
                 return chat_failure(blocked.code, timeout_msg, recorder.conversation_id)
-            recorder.add_content(_blocked_message(blocked, ""))
+
+            message = _blocked_message(blocked, "")
+            recorder.add_content(message)
             await recorder.persist()
             return chat_failure(
                 blocked.code,
-                _blocked_message(blocked, ""),
+                message,
                 recorder.conversation_id,
             )
 
@@ -133,8 +132,6 @@ async def answer(request: Request, body: ChatRequest):
         if not persist_ok:
             persist_ok = await recorder.ensure_persisted()
 
-        # 同步链路没有流式缓冲可展示，落库失败只能整体报错
-        # TODO: 同步返回已生成的回答及历史保存状态；与流式 done 事件和前端约定统一。（历史保存失败不应该影响整体返回）
         if not persist_ok:
             return chat_failure(
                 ErrorCode.CHAT.PERSIST_FAILED,
@@ -166,8 +163,9 @@ async def answer(request: Request, body: ChatRequest):
             ErrorCode.CHAT.TIMEOUT, timeout_msg, recorder.conversation_id
         )
     except asyncio.CancelledError:
-        # 主动取消：不展示客户端文案，但已交付内容仍要落库
+        # 同步接口不会提前发送生成内容；请求取消时跳过整轮保存，避免历史出现前端未收到的回答。
         logger.warning("【统计】同步聊天请求被客户端主动取消")
+        recorder.skip_persistence()
         raise
     except Exception as e:
         err_msg = get_safe_error_message(e)
@@ -175,8 +173,7 @@ async def answer(request: Request, body: ChatRequest):
         logger.exception("同步聊天请求未知异常")
         return chat_failure(ErrorCode.CHAT.UNKNOWN, err_msg, recorder.conversation_id)
     finally:
-        # 失败 / 中断路径兜底落库：DB 存「服务端已交付的内容」。
-        # 成功路径已落库则跳过；未尝试或上次失败则再给一次机会
+        # 非取消路径兜底落库；主动取消时 recorder 会跳过持久化。
         await recorder.ensure_persisted()
 
 
@@ -213,7 +210,17 @@ async def stream_chat_generator(
     conversation_id = recorder.conversation_id
 
     try:
-        # ── start 事件：在信号量外立即发送，客户端无需排队等待即可感知连接建立 ──
+        # 先持久化空轮次，再发送 start，确保客户端一旦确认 turnId，服务端已有对应记录。
+        if not await recorder.begin_streaming():
+            yield emitter.emit(
+                SseEventType.ERROR.value,
+                chat_error_event(
+                    ErrorCode.CHAT.PERSIST_FAILED, t(I18nKey.CHAT_PERSIST_FAILED)
+                ),
+            )
+            return
+
+        # ── start 事件：已确认空轮次成功落库 ──
         yield emitter.emit(
             SseEventType.START.value,
             SseMessageFactory.start(
@@ -228,12 +235,34 @@ async def stream_chat_generator(
         input_blocked = check_input(body.query)
         if input_blocked is not None:
             # 拦截文案走正常 delta/done 通道，保证刷新后聊天室与历史一致
-            msg = _blocked_message(input_blocked, t(I18nKey.VALIDATOR_EMPTY_INPUT))
-            recorder.add_content(msg)
-            await recorder.persist()
+            message = _blocked_message(input_blocked, t(I18nKey.VALIDATOR_EMPTY_INPUT))
+            recorder.add_content(message)
+            at = now()
+            if not await recorder.persist_streaming_chunk(
+                at, event_type="content", content=message
+            ):
+                await recorder.finish_streaming(
+                    "failed", now(), t(I18nKey.CHAT_PERSIST_FAILED)
+                )
+                yield emitter.emit(
+                    SseEventType.ERROR.value,
+                    chat_error_event(
+                        ErrorCode.CHAT.PERSIST_FAILED, t(I18nKey.CHAT_PERSIST_FAILED)
+                    ),
+                )
+                return
+            recorder.mark_answered(at)
+            if not await recorder.finish_streaming("completed", at):
+                yield emitter.emit(
+                    SseEventType.ERROR.value,
+                    chat_error_event(
+                        ErrorCode.CHAT.PERSIST_FAILED, t(I18nKey.CHAT_PERSIST_FAILED)
+                    ),
+                )
+                return
             yield emitter.emit(
                 SseEventType.DELTA.value,
-                SseMessageFactory.delta(ChatDeltaData(content=msg)),
+                SseMessageFactory.delta(ChatDeltaData(content=message)),
             )
             yield emitter.emit(
                 SseEventType.DONE.value, SseMessageFactory.done(recorder.answered_at)
@@ -246,17 +275,40 @@ async def stream_chat_generator(
             if blocked_resp.code == ErrorCode.CHAT.TIMEOUT:
                 timeout_msg = _blocked_message(blocked_resp, t(I18nKey.CHAT_TIMEOUT))
                 recorder.set_error(timeout_msg)
+                await recorder.finish_streaming("failed", now(), timeout_msg)
                 yield emitter.emit(
                     SseEventType.ERROR.value,
                     chat_error_event(blocked_resp.code, timeout_msg),
                 )
                 return
-            msg = _blocked_message(blocked_resp, t(I18nKey.GUARDRAIL_BLOCKED))
-            recorder.add_content(msg)
-            await recorder.persist()
+            message = _blocked_message(blocked_resp, t(I18nKey.GUARDRAIL_BLOCKED))
+            recorder.add_content(message)
+            at = now()
+            if not await recorder.persist_streaming_chunk(
+                at, event_type="content", content=message
+            ):
+                await recorder.finish_streaming(
+                    "failed", now(), t(I18nKey.CHAT_PERSIST_FAILED)
+                )
+                yield emitter.emit(
+                    SseEventType.ERROR.value,
+                    chat_error_event(
+                        ErrorCode.CHAT.PERSIST_FAILED, t(I18nKey.CHAT_PERSIST_FAILED)
+                    ),
+                )
+                return
+            recorder.mark_answered(at)
+            if not await recorder.finish_streaming("completed", at):
+                yield emitter.emit(
+                    SseEventType.ERROR.value,
+                    chat_error_event(
+                        ErrorCode.CHAT.PERSIST_FAILED, t(I18nKey.CHAT_PERSIST_FAILED)
+                    ),
+                )
+                return
             yield emitter.emit(
                 SseEventType.DELTA.value,
-                SseMessageFactory.delta(ChatDeltaData(content=msg)),
+                SseMessageFactory.delta(ChatDeltaData(content=message)),
             )
             yield emitter.emit(
                 SseEventType.DONE.value, SseMessageFactory.done(recorder.answered_at)
@@ -268,10 +320,25 @@ async def stream_chat_generator(
             # 根据 token 类型发射不同事件：
             #   reasoning → event: "reasoning"（推理过程）
             #   content   → event: "delta"（正文回答）
-            recorder.record_token(token.type, token.content, now())
+            at = now()
+            recorder.record_token(token.type, token.content, at)
+            is_reasoning = token.type == STREAM_TYPE_REASONING
+            if not await recorder.persist_streaming_chunk(
+                at,
+                event_type="reasoning" if is_reasoning else "content",
+                content=token.content,
+            ):
+                error_msg = t(I18nKey.CHAT_PERSIST_FAILED)
+                recorder.set_error(error_msg)
+                await recorder.finish_streaming("failed", now(), error_msg)
+                yield emitter.emit(
+                    SseEventType.ERROR.value,
+                    chat_error_event(ErrorCode.CHAT.PERSIST_FAILED, error_msg),
+                )
+                return
             event_name = (
                 SseEventType.REASONING.value
-                if token.type == STREAM_TYPE_REASONING
+                if is_reasoning
                 else SseEventType.DELTA.value
             )
             yield emitter.emit(
@@ -279,17 +346,10 @@ async def stream_chat_generator(
                 SseMessageFactory.delta(ChatDeltaData(content=token.content)),
             )
 
-        # ── 成功收尾：标记回答完成并落库（服务端写入，不依赖客户端回传） ──
-        recorder.mark_answered(now())
-        persist_ok = await recorder.persist()
-        # 发「保存失败」事件之前先兜底重试一次，避免瞬时故障误报
-        if not persist_ok:
-            persist_ok = await recorder.ensure_persisted()
-
-        # 回答已完整交付，但历史没写进去：用专属错误码区分「模型失败」
-        # 与「存不下」，避免客户端把已显示的回答当成模型没答上
-        # TODO: 与同步接口统一，在 done 事件中返回历史保存状态并由前端提示。
-        if not persist_ok:
+        # 所有内容包均已逐包提交；完成状态成功提交后才允许发送 done。
+        answered_at = now()
+        recorder.mark_answered(answered_at)
+        if not await recorder.finish_streaming("completed", answered_at):
             yield emitter.emit(
                 SseEventType.ERROR.value,
                 chat_error_event(
@@ -305,9 +365,10 @@ async def stream_chat_generator(
         logger.info("流式聊天请求完成 | lastEventId=%s", emitter.last_event_id)
 
     except TimeoutError:
-        # 超时：已交付部分正文 + 统一超时提示，一并落库
+        # 超时：此前已经交付的内容均已落库；将轮次标记为失败再通知客户端。
         timeout_msg = t(I18nKey.CHAT_TIMEOUT)
         recorder.set_error(timeout_msg)
+        await recorder.finish_streaming("failed", now(), timeout_msg)
         logger.warning("流式聊天请求超时")
         yield emitter.emit(
             SseEventType.ERROR.value,
@@ -315,18 +376,19 @@ async def stream_chat_generator(
         )
     except asyncio.CancelledError:
         # 客户端已断开，无需 re-raise（避免 ASGI 层记录 500），
-        # 让 generator 自然结束，保留已交付内容供 finally 兜底落库。
-        # 主动取消不展示客户端文案，但已交付内容仍要落库。
+        # 内容包已逐包落库；将轮次标记为失败，不展示客户端文案。
         logger.warning("【统计】流式SSE请求被客户端主动取消")
+        await recorder.finish_streaming("failed", now())
         return
     except Exception as e:
         err_msg = get_safe_error_message(e)
         recorder.set_error(err_msg)
+        await recorder.finish_streaming("failed", now(), err_msg)
         logger.exception("流式聊天请求失败")
         yield emitter.emit(
             SseEventType.ERROR.value, chat_error_event(ErrorCode.CHAT.UNKNOWN, err_msg)
         )
     finally:
-        # 失败 / 中断路径兜底落库：DB 存「服务端已交付的内容」。
-        # 成功路径已落库则跳过；未尝试或上次失败则再给一次机会
-        await recorder.ensure_persisted()
+        # 覆盖生成器被直接关闭等未经过普通异常分支的退出路径。
+        if recorder.streaming_started and not recorder.streaming_finish_attempted:
+            await recorder.finish_streaming("failed", now(), recorder.error_msg)

@@ -227,7 +227,13 @@ class _TransactionContext:
         if self._db._engine is None:
             raise DatabaseError("DbConnection 未初始化")
         self.conn = self._db._engine.connect()
-        self._txn = self.conn.begin()
+        try:
+            self._txn = self.conn.begin()
+        except Exception:
+            # __enter__ 抛出时 Python 不会调用 __exit__；必须主动归还连接。
+            self.conn.close()
+            self.conn = None
+            raise
         return self.conn
 
     def __exit__(self, exc_type, exc_val, exc_tb):

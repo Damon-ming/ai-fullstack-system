@@ -72,6 +72,12 @@ history_turns = Table(
     # 推理走模型原生通道，未开启推理时为 NULL
     Column("reasoning", Text, nullable=True),
     Column("content", Text, nullable=False),
+    # 流式轮次先创建 processing 记录，再逐包更新内容。
+    Column("status", String(24), nullable=False),
+    # 最近一次成功提交的 SSE 包元数据，用于安全识别事务重试。
+    Column("last_chunk_seq", Integer, nullable=False),
+    Column("last_chunk_type", String(24), nullable=True),
+    Column("last_chunk_hash", String(64), nullable=True),
     # 本轮异常提示（用户可见文案，不含堆栈/错误码/日志）：
     # 失败 / 中断轮次存放统一提示，成功轮次为 NULL
     Column("error_msg", Text, nullable=True),
@@ -95,6 +101,10 @@ class HistoryTurnRow:
     conversation_id: str
     query: str
     content: str
+    status: str
+    last_chunk_seq: int
+    last_chunk_type: str | None
+    last_chunk_hash: str | None
     reasoning: str | None = None
     error_msg: str | None = None
     query_at: datetime | None = None

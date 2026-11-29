@@ -2,11 +2,11 @@
 """
 一轮对话的落库记录器 —— chat 链路专用。
 
-rag_router 把本轮交付内容喂进来，结束时一次性落库：
+rag_router 把本轮交付内容喂进来：
   - 标题口径：用户问题前 40 字符（与历史列表展示一致）
   - 落库通过统一线程池入口执行，同步 DB I/O 不阻塞事件循环
-  - 异常吞掉返回 bool（落库失败不阻断主流程）
-  - attempted 标记：调用方 finally 兜底只写一次
+  - 流式链路按 SSE 包逐次提交；同步链路在回答结束后一次性写入
+  - 写入异常转换为 bool，由流式调用方在发包前中断
 
 落库字段直接对应 history_turns 表，写入能力由 history 服务提供。
 """
@@ -27,15 +27,16 @@ TITLE_MAX_LEN = 40
 
 
 class RagTurnRecorder:
-    """记录一轮对话的交付内容，结束时一次性落库。
+    """记录一轮对话的交付内容，支持流式增量写入和同步整轮写入。
 
     用法：
         recorder = _create_recorder(request, body)    # turn_id 自动生成
         recorder.record_token(token_type, text, at)   # 流式逐 token
+        await recorder.begin_streaming()              # 流式：先建轮次
+        await recorder.persist_streaming_chunk(...)  # 流式：逐包提交后发送
         recorder.add_content(text)                    # 拦截文案 / 同步正文
         recorder.set_error(msg)                       # 失败轮次
-        ok = await recorder.persist()
-        await recorder.ensure_persisted()             # finally 兜底（未成功才重试）
+        ok = await recorder.persist()                 # 同步：整轮写入
     """
 
     def __init__(
@@ -60,6 +61,12 @@ class RagTurnRecorder:
         self._reasoning_done_at: datetime | None = None
         self._answered_at: datetime | None = None
         self._error_msg: str | None = None
+        self._status = "completed"
+        self._persistence_skipped = False
+        self._streaming_started = False
+        self._streaming_finished = False
+        self._streaming_finish_attempted = False
+        self._stream_chunk_seq = 0
 
         self.attempted = False
         self.succeeded = False
@@ -94,6 +101,12 @@ class RagTurnRecorder:
     def set_error(self, msg: str | None) -> None:
         """设置用户可见的异常提示（成功 / 主动取消为 None）。"""
         self._error_msg = msg
+        if msg:
+            self._status = "failed"
+
+    def skip_persistence(self) -> None:
+        """跳过未交付给客户端的同步回答持久化。"""
+        self._persistence_skipped = True
 
     # ---- 内容读取 -------------------------------------------------------
 
@@ -115,6 +128,22 @@ class RagTurnRecorder:
         return self._turn_id
 
     @property
+    def streaming_started(self) -> bool:
+        return self._streaming_started
+
+    @property
+    def streaming_finished(self) -> bool:
+        return self._streaming_finished
+
+    @property
+    def streaming_finish_attempted(self) -> bool:
+        return self._streaming_finish_attempted
+
+    @property
+    def error_msg(self) -> str | None:
+        return self._error_msg
+
+    @property
     def conversation_id(self) -> str:
         """所属会话 id（拦截轮次也要落库，需要会话归属）。"""
         return self._conversation_id
@@ -132,6 +161,100 @@ class RagTurnRecorder:
 
     # ---- 落库 -----------------------------------------------------------
 
+    async def begin_streaming(self) -> bool:
+        """先创建 processing 轮次；成功后 SSE 才能发送 start。"""
+        try:
+            ok = bool(await run_in_pool(self._db_executor, self._begin_streaming_sync))
+        except Exception:
+            logger.exception(
+                "创建流式轮次失败 | conversation_id=%s", self._conversation_id
+            )
+            return False
+        self._streaming_started = ok
+        return ok
+
+    def _begin_streaming_sync(self) -> bool:
+        return HistoryService.begin_streaming_turn(
+            user_id=self._user_id,
+            turn_id=self._turn_id,
+            conversation_id=self._conversation_id,
+            title=self._query[:TITLE_MAX_LEN],
+            query=self._query,
+            query_at=self._query_at,
+        )
+
+    async def persist_streaming_chunk(
+        self, at: datetime, *, event_type: str, content: str
+    ) -> bool:
+        """追加正文/推理；调用方只能在成功后发送对应 SSE 事件。"""
+        if not self._streaming_started:
+            return False
+        try:
+            ok = bool(
+                await run_in_pool(
+                    self._db_executor,
+                    self._persist_streaming_chunk_sync,
+                    at,
+                    self._stream_chunk_seq + 1,
+                    event_type,
+                    content,
+                )
+            )
+        except Exception:
+            logger.exception(
+                "流式片段落库异常 | conversation_id=%s", self._conversation_id
+            )
+            return False
+        if ok:
+            self._stream_chunk_seq += 1
+        return ok
+
+    def _persist_streaming_chunk_sync(
+        self,
+        at: datetime,
+        chunk_seq: int,
+        event_type: str,
+        chunk_content: str,
+    ) -> bool:
+        return HistoryService.update_streaming_turn(
+            turn_id=self._turn_id,
+            chunk_seq=chunk_seq,
+            event_type=event_type,
+            chunk_content=chunk_content,
+            first_token_at=self._first_token_at,
+            reasoning_done_at=self._reasoning_done_at,
+            updated_at=at,
+        )
+
+    async def finish_streaming(
+        self, status: str, at: datetime, error_msg: str | None = None
+    ) -> bool:
+        """将流式轮次从 processing 置为 completed/failed。"""
+        if not self._streaming_started:
+            return False
+        self._streaming_finish_attempted = True
+        try:
+            ok = bool(
+                await run_in_pool(
+                    self._db_executor,
+                    HistoryService.finish_streaming_turn,
+                    self._turn_id,
+                    status,
+                    at,
+                    error_msg,
+                )
+            )
+        except Exception:
+            logger.exception(
+                "结束流式轮次失败 | conversation_id=%s", self._conversation_id
+            )
+            return False
+        if ok and status == "completed":
+            self._answered_at = at
+        if ok:
+            self._streaming_finished = True
+        return ok
+
     async def persist(self) -> bool:
         """把本轮已交付内容落库，返回是否写入成功。
 
@@ -143,6 +266,8 @@ class RagTurnRecorder:
         turn_id 由工厂自动生成，与 SSE start 事件下发的 turnId 一致，
         保证「客户端看到的」与「DB 里的」是同一轮。
         """
+        if self._persistence_skipped:
+            return False
         if self.attempted:
             return self.succeeded
         self.attempted = True
@@ -162,6 +287,8 @@ class RagTurnRecorder:
         瞬时 DB 故障不应让一轮已交付的回答丢失（append_turn 内部已有
         重试，这里是第二道兜底）。重试只发生一次，避免失败路径无限重试。
         """
+        if self._persistence_skipped:
+            return False
         if self.succeeded:
             return True
         if self._retried:
@@ -181,6 +308,7 @@ class RagTurnRecorder:
                 query=self._query,
                 reasoning="".join(self._reasoning_parts),
                 content="".join(self._content_parts),
+                status=self._status,
                 query_at=self._query_at,
                 first_token_at=self._first_token_at,
                 reasoning_done_at=self._reasoning_done_at,
