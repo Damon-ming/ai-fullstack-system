@@ -26,11 +26,14 @@ PGVector 向量存储实现 —— PostgreSQL + pgvector 扩展。
 
 import json
 import re
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any
 
 from llama_index.core.schema import TextNode
 from sqlalchemy import column, literal, table, text, update
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.pool import NullPool
 from src.com.damon.ming.ai.vector_db import register_engine
 from src.com.damon.ming.ai.vector_db.base_vector_db import (
     VECTOR_SCORE_KEY,
@@ -74,6 +77,7 @@ class PGVectorStore(BaseVectorStore):
             params.shared_params.table_name, "table_name"
         )
         self._engine = self._create_engine()
+        self._lock_engine = self._create_lock_engine()
         self._ensure_schema()
         self.logger.info(
             "[PGVectorStore] 初始化完成: table=%s, dim=%d",
@@ -114,6 +118,30 @@ class PGVectorStore(BaseVectorStore):
             conn.commit()
 
         return engine
+
+    def _create_lock_engine(self):
+        """创建独立的无池连接引擎，避免锁连接占满向量写入连接池。"""
+        from sqlalchemy import create_engine
+
+        return create_engine(
+            self.pgvector_params.vector_db_url,
+            poolclass=NullPool,
+        )
+
+    @contextmanager
+    def sha_advisory_lock(self, file_sha256: str) -> Generator[None, None, None]:
+        """跨进程串行化同 SHA 的向量查重与入库。"""
+        digest = bytes.fromhex(file_sha256)
+        if len(digest) != 32:
+            raise ValueError("file_sha256 必须是 32 字节 SHA-256")
+
+        lock_key = int.from_bytes(digest[:8], byteorder="big", signed=True)
+        with self._lock_engine.begin() as connection:
+            connection.execute(
+                text("SELECT pg_advisory_xact_lock(:lock_key)"),
+                {"lock_key": lock_key},
+            )
+            yield
 
     def _ensure_schema(self):
         """确保 pgvector 扩展、表、索引存在。"""
@@ -455,6 +483,8 @@ class PGVectorStore(BaseVectorStore):
 
         if self._engine is not None:
             self._engine.dispose()
+        if self._lock_engine is not None:
+            self._lock_engine.dispose()
         self.logger.info("[PGVectorStore] 资源已释放")
 
     # ── 元数据过滤 SQL 构建 ────────────────────────────────────────

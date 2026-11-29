@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 from llama_index.core.schema import Document, TextNode
@@ -47,6 +49,7 @@ class KnowledgeIndexService:
         splitter: BaseDocumentSplitter,
         embedder: BaseEmbeddingService,
         vector_store: BaseVectorStore,
+        sha_advisory_lock: Callable[[str], AbstractContextManager[None]],
         bm25_index: BM25Index,
         source_manager: DataSourceManager,
         bootstrap_result: KnowledgeBootstrapResult,
@@ -57,6 +60,7 @@ class KnowledgeIndexService:
         self._splitter = splitter
         self._embedder = embedder
         self._vector_store = vector_store
+        self._sha_advisory_lock = sha_advisory_lock
         self._bm25_index = bm25_index
         self._source_manager = source_manager
         # BM25 使用启动时的列表作为语料快照，上传在自己的列表上追加。
@@ -248,60 +252,79 @@ class KnowledgeIndexService:
         failed_count = 0
 
         for nodes, file_sha256 in parsed:
-            existing_nodes = self._vector_store.get_by_metadata(
-                {FILE_SHA256: file_sha256}
-            )
-            if existing_nodes:
-                stored_path = next(
-                    (
-                        str(node.metadata[FILE_PATH])
-                        for node in existing_nodes
-                        if node.metadata.get(FILE_PATH)
-                    ),
-                    None,
+            with self._sha_advisory_lock(file_sha256):
+                failed_count += self._write_file_if_absent(
+                    nodes,
+                    file_sha256,
+                    file_id,
+                    disk_file_at,
+                    file_name,
+                    indexed,
+                    skipped,
+                    new_nodes,
                 )
-                existing_path = next(
-                    (
-                        Path(node.metadata[FILE_PATH])
-                        for node in existing_nodes
-                        if node.metadata.get(FILE_PATH)
-                        and Path(node.metadata[FILE_PATH]).is_file()
-                    ),
-                    None,
-                )
-                skipped.append(
-                    {
-                        FILE_SHA256: file_sha256,
-                        "reason": "already_indexed",
-                        "existing_file_path": str(existing_path)
-                        if existing_path
-                        else None,
-                        "stored_file_path": stored_path,
-                    }
-                )
-                continue
-
-            indexed_at = now_iso()
-            for node in nodes:
-                if file_id:
-                    node.metadata[FILE_ID] = file_id
-                if file_name:
-                    node.metadata[FILE_NAME] = file_name
-                node.metadata["disk_file_at"] = disk_file_at
-                node.metadata["indexed_at"] = indexed_at
-
-            try:
-                self._vector_store.add_documents(nodes)
-            except Exception as exc:
-                logger.warning(
-                    "向量库入库失败 | file_sha256=%s | error=%s",
-                    file_sha256[:16],
-                    exc,
-                )
-                failed_count += 1
-                continue
-
-            indexed.append({FILE_SHA256: file_sha256, "chunks": len(nodes)})
-            new_nodes.extend(nodes)
 
         return indexed, new_nodes, failed_count
+
+    def _write_file_if_absent(
+        self,
+        nodes: list[TextNode],
+        file_sha256: str,
+        file_id: str,
+        disk_file_at: str,
+        file_name: str,
+        indexed: list[dict],
+        skipped: list[dict],
+        new_nodes: list[TextNode],
+    ) -> int:
+        existing_nodes = self._vector_store.get_by_metadata({FILE_SHA256: file_sha256})
+        if existing_nodes:
+            stored_path = next(
+                (
+                    str(node.metadata[FILE_PATH])
+                    for node in existing_nodes
+                    if node.metadata.get(FILE_PATH)
+                ),
+                None,
+            )
+            existing_path = next(
+                (
+                    Path(node.metadata[FILE_PATH])
+                    for node in existing_nodes
+                    if node.metadata.get(FILE_PATH)
+                    and Path(node.metadata[FILE_PATH]).is_file()
+                ),
+                None,
+            )
+            skipped.append(
+                {
+                    FILE_SHA256: file_sha256,
+                    "reason": "already_indexed",
+                    "existing_file_path": str(existing_path) if existing_path else None,
+                    "stored_file_path": stored_path,
+                }
+            )
+            return 0
+
+        indexed_at = now_iso()
+        for node in nodes:
+            if file_id:
+                node.metadata[FILE_ID] = file_id
+            if file_name:
+                node.metadata[FILE_NAME] = file_name
+            node.metadata["disk_file_at"] = disk_file_at
+            node.metadata["indexed_at"] = indexed_at
+
+        try:
+            self._vector_store.add_documents(nodes)
+        except Exception as exc:
+            logger.warning(
+                "向量库入库失败 | file_sha256=%s | error=%s",
+                file_sha256[:16],
+                exc,
+            )
+            return 1
+
+        indexed.append({FILE_SHA256: file_sha256, "chunks": len(nodes)})
+        new_nodes.extend(nodes)
+        return 0

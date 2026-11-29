@@ -195,6 +195,9 @@ class RagChoreographer:
             splitter=self.splitter,
             embedder=self.embedder,
             vector_store=self._vector_store,
+            sha_advisory_lock=(
+                self.vector_store_manager.get_pgvector().sha_advisory_lock
+            ),
             bm25_index=self.bm25_index,
             source_manager=self.source_manager,
             bootstrap_result=bootstrap_result,
