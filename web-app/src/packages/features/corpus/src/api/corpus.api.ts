@@ -12,3 +12,7 @@ export async function fetchCorpusTree(): Promise<
 > {
   return dataApi.get<CorpusTreeData>("/api/corpus/tree/v1");
 }
+
+export async function deleteCorpusFile(fileId: string): Promise<void> {
+  await dataApi.delete(`/api/corpus/file/v1/${encodeURIComponent(fileId)}`);
+}

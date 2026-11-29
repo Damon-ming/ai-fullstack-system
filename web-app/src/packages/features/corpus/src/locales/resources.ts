@@ -6,5 +6,12 @@ export interface CorpusResources {
     error: string;
     empty: string;
     fileCount: string;
+    delete: string;
+    confirmDeleteTitle: string;
+    confirmDelete: string;
+    cancel: string;
+    deleteConfirm: string;
+    deleting: string;
+    deleteError: string;
   };
 }

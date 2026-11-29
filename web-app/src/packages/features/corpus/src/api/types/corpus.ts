@@ -15,8 +15,8 @@ export interface CorpusNode {
   size: number;
   /** 文件创建时间（ISO8601），目录为空 */
   created_at: string;
-  /** 上传者昵称，未匹配到则为空 */
-  uploader: string;
+  file_id: string | null;
+  owner_id: number | null;
   /** 子节点（仅 directory 类型） */
   children: CorpusNode[];
 }

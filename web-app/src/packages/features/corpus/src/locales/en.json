@@ -5,6 +5,13 @@
     "loading": "Loading...",
     "error": "Failed to load",
     "empty": "No files uploaded",
-    "fileCount": "{{count}} files total"
+    "fileCount": "{{count}} files total",
+    "delete": "Delete file",
+    "confirmDeleteTitle": "Confirm file deletion",
+    "confirmDelete": "Delete “{{name}}”? This action cannot be undone.",
+    "cancel": "Cancel",
+    "deleteConfirm": "Delete",
+    "deleting": "Deleting...",
+    "deleteError": "Could not delete the file. Please try again."
   }
 }

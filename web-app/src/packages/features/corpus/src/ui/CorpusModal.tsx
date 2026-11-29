@@ -8,7 +8,15 @@ import type { CorpusViewNode } from "../hook";
 function TreeItem({
   node,
   depth,
-}: Readonly<{ node: CorpusViewNode; depth: number }>) {
+  currentUserId,
+  onDelete,
+}: Readonly<{
+  node: CorpusViewNode;
+  depth: number;
+  currentUserId: number | null;
+  onDelete: (node: CorpusViewNode) => void;
+}>) {
+  const { t } = useTranslation("corpus");
   const [expanded, setExpanded] = useState(true);
 
   if (node.type === "directory") {
@@ -34,6 +42,8 @@ function TreeItem({
                 key={`${child.type}-${child.path}`}
                 node={child}
                 depth={depth + 1}
+                currentUserId={currentUserId}
+                onDelete={onDelete}
               />
             ))}
           </div>
@@ -44,29 +54,44 @@ function TreeItem({
 
   return (
     <div
-      className="flex items-center gap-2 rounded px-2 py-1 text-sm text-gray-500 transition hover:bg-gray-50"
+      className="group flex items-center gap-2 rounded px-2 py-1 text-sm text-gray-500 transition hover:bg-gray-50"
       style={{ paddingLeft: `${depth * 16 + 8}px` }}
     >
       <span className="w-4 text-center text-xs text-gray-300">·</span>
       <span className="flex-1 truncate text-gray-700">{node.name}</span>
       <span className="shrink-0 text-xs text-gray-400">{node.uploadDate}</span>
       <span className="shrink-0 text-xs text-gray-400">{node.displaySize}</span>
-      <button
-        type="button"
-        className="shrink-0 rounded p-1 text-xs text-gray-400 transition hover:bg-red-50 hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-30"
-        disabled
-        title="删除功能开发中"
-      >
-        ✕
-      </button>
+      {node.owner_id === currentUserId && node.file_id && (
+        <button
+          type="button"
+          className="shrink-0 rounded p-1 text-xs text-red-500 opacity-0 transition hover:bg-red-50 group-hover:opacity-100 focus:opacity-100"
+          title={t("corpus.delete")}
+          aria-label={`${t("corpus.delete")} ${node.name}`}
+          onClick={() => onDelete(node)}
+        >
+          ✕
+        </button>
+      )}
     </div>
   );
 }
 
 export function CorpusModal() {
   const { t } = useTranslation("corpus");
-  const { open, closeCorpus, treeData, totalFileCount, isLoading, isError } =
-    useCorpusModalHook();
+  const {
+    open,
+    closeCorpus,
+    treeData,
+    totalFileCount,
+    isLoading,
+    isError,
+    currentUserId,
+    setPendingDelete,
+    pendingDelete,
+    confirmDelete,
+    deleting,
+    deleteError,
+  } = useCorpusModalHook();
 
   if (!open) return null;
 
@@ -114,7 +139,12 @@ export function CorpusModal() {
           )}
           {!isLoading && !isError && totalFileCount > 0 && (
             <>
-              <TreeItem node={treeData!} depth={0} />
+              <TreeItem
+                node={treeData!}
+                depth={0}
+                currentUserId={currentUserId}
+                onDelete={setPendingDelete}
+              />
             </>
           )}
         </div>
@@ -126,6 +156,49 @@ export function CorpusModal() {
           </div>
         )}
       </section>
+      {pendingDelete && (
+        <div
+          className="fixed inset-0 z-[60] grid place-items-center bg-black/50 p-4"
+          onClick={(event) => event.stopPropagation()}
+        >
+          <section
+            role="alertdialog"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <h3 className="text-base font-semibold text-gray-800">
+              {t("corpus.confirmDeleteTitle")}
+            </h3>
+            <p className="mt-2 break-all text-sm text-gray-500">
+              {t("corpus.confirmDelete", { name: pendingDelete.name })}
+            </p>
+            {deleteError && (
+              <p role="alert" className="mt-3 text-sm text-red-600">
+                {t(deleteError)}
+              </p>
+            )}
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setPendingDelete(null)}
+                className="rounded-lg bg-gray-100 px-4 py-2 text-sm text-gray-700 disabled:opacity-50"
+              >
+                {t("corpus.cancel")}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void confirmDelete()}
+                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50"
+              >
+                {deleting ? t("corpus.deleting") : t("corpus.deleteConfirm")}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

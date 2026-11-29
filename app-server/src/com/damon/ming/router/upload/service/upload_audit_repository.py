@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from src.com.damon.ming.app.tables.account_tables import users
 from src.com.damon.ming.app.tables.upload_tables import upload_records
 from src.com.damon.ming.db import get_default_db
 from src.com.damon.ming.log import pin
@@ -13,22 +12,57 @@ from src.com.damon.ming.log import pin
 logger = pin("upload.store")
 
 
-def get_file_uploader_map() -> dict[str, str]:
-    """查询文件上传者昵称，返回 ``{file_path: uploader_name}``。"""
+def get_indexed_file_ownership_map() -> dict[str, dict]:
+    """查询已入库文件的所有权信息，按文件路径索引。"""
     try:
         with get_default_db().engine.connect() as conn:
-            rows = conn.execute(
-                select(upload_records.c.file_path, users.c.nickname)
-                .select_from(
-                    upload_records.outerjoin(
-                        users, upload_records.c.user_id == users.c.user_id
-                    )
+            rows = (
+                conn.execute(
+                    select(
+                        upload_records.c.file_path,
+                        upload_records.c.user_id,
+                        upload_records.c.file_id,
+                    ).where(upload_records.c.status == "indexed")
                 )
-                .where(upload_records.c.status == "indexed")
-            ).fetchall()
-        return {row[0]: (row[1] or "") for row in rows if row[0]}
+                .mappings()
+                .all()
+            )
+        return {
+            row["file_path"]: {
+                "owner_id": row["user_id"],
+                "file_id": row["file_id"],
+            }
+            for row in rows
+            if row["file_path"]
+        }
     except Exception:
         return {}
+
+
+def get_indexed_upload_record(file_id: str) -> dict | None:
+    """读取已入库文件记录，用于所有权校验后删除。"""
+    with get_default_db().engine.connect() as conn:
+        row = (
+            conn.execute(
+                select(
+                    upload_records.c.file_id,
+                    upload_records.c.user_id,
+                    upload_records.c.file_path,
+                ).where(
+                    upload_records.c.file_id == file_id,
+                    upload_records.c.status == "indexed",
+                )
+            )
+            .mappings()
+            .first()
+        )
+    if row is None:
+        return None
+    return {
+        "file_id": row["file_id"],
+        "user_id": row["user_id"],
+        "file_path": row["file_path"],
+    }
 
 
 def create_upload_records(records: list[dict]) -> None:

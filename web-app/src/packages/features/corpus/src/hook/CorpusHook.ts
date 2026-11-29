@@ -1,8 +1,8 @@
 // corpus/src/hook/useCorpusModalHook.ts
-import { useCallback, useMemo } from "react";
-import { useCorpusStore } from "@ming/store";
-import type { CorpusState } from "@ming/store";
-import { useCorpusQuery } from "../api";
+import { useCallback, useMemo, useState } from "react";
+import { useAccountStore, useCorpusStore } from "@ming/store";
+import type { AccountState, CorpusState } from "@ming/store";
+import { deleteCorpusFile, useCorpusQuery } from "../api";
 import type { CorpusNode } from "../api";
 import type { CorpusViewNode } from "./types";
 /** 格式化文件大小，供 Hook 构造目录树展示数据。 */
@@ -42,15 +42,36 @@ function toViewNode(node: CorpusNode): CorpusViewNode {
 }
 
 export function useCorpusModalHook() {
+  const profile = useAccountStore((state: AccountState) => state.profile);
   const open = useCorpusStore((s: CorpusState) => s.open);
   const openCorpus = useCorpusStore((s: CorpusState) => s.openCorpus);
   const closeCorpus = useCorpusStore((s: CorpusState) => s.closeCorpus);
   const { data, isLoading, isError, refetch } = useCorpusQuery();
+  const [pendingDelete, setPendingDelete] = useState<CorpusViewNode | null>(
+    null,
+  );
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const handleOpen = useCallback(() => {
     openCorpus();
     refetch();
   }, [openCorpus, refetch]);
+
+  const confirmDelete = useCallback(async () => {
+    if (!pendingDelete?.file_id || deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await deleteCorpusFile(pendingDelete.file_id);
+      setPendingDelete(null);
+      await refetch();
+    } catch {
+      setDeleteError("corpus.deleteError");
+    } finally {
+      setDeleting(false);
+    }
+  }, [deleting, pendingDelete, refetch]);
 
   const totalFileCount = useMemo(
     () => (data?.data ? countFiles(data.data.root) : 0),
@@ -69,5 +90,11 @@ export function useCorpusModalHook() {
     totalFileCount,
     isLoading,
     isError,
+    currentUserId: profile.userId,
+    pendingDelete,
+    setPendingDelete,
+    confirmDelete,
+    deleting,
+    deleteError,
   };
 }

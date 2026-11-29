@@ -14,13 +14,19 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
+from src.com.damon.ming.app.thread_pools import get_database_pool, run_in_pool
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.middleware.rate_limiter import limiter
 from src.com.damon.ming.router.corpus.schemas.bean import CorpusNode
 from src.com.damon.ming.router.upload.service.upload_audit_repository import (
-    get_file_uploader_map,
+    get_indexed_file_ownership_map,
+    get_indexed_upload_record,
+    update_upload_record,
+)
+from src.com.damon.ming.router.upload.service.upload_file_storage import (
+    UploadFileStorage,
 )
 from src.com.damon.ming.schemas.response import (
     BaseBizFailedData,
@@ -40,14 +46,14 @@ _UUID_PREFIX = re.compile(r"^[0-9a-f]{32}_")
 def _build_tree(
     node_path: Path,
     rel_base: Path,
-    uploader_map: dict[str, str] | None = None,
+    ownership_map: dict[str, dict] | None = None,
 ) -> CorpusNode:
     """递归构建目录树节点。
 
     Args:
         node_path: 当前节点的绝对路径。
         rel_base: 计算相对路径的基准目录（KNOWLEDGE_DIR）。
-        uploader_map: 文件路径 → 上传者昵称映射（由 account 模块提供）。
+        ownership_map: 文件路径 → 文件所有权信息映射。
 
     Returns:
         带完整属性的 CorpusNode。文件展示名已剥除 UUID 前缀。
@@ -68,7 +74,7 @@ def _build_tree(
             # 跳过残留临时文件
             if entry.is_file() and entry.suffix.endswith(".tmp"):
                 continue
-            children.append(_build_tree(entry, rel_base, uploader_map))
+            children.append(_build_tree(entry, rel_base, ownership_map))
 
         return CorpusNode(
             name=node_path.name or "corpus",
@@ -97,7 +103,8 @@ def _build_tree(
         path=rel_path,
         size=size,
         created_at=created_iso,
-        uploader=(uploader_map or {}).get(str(node_path), ""),
+        file_id=(ownership_map or {}).get(str(node_path), {}).get("file_id"),
+        owner_id=(ownership_map or {}).get(str(node_path), {}).get("owner_id"),
     )
 
 
@@ -110,7 +117,7 @@ def get_corpus_tree(request: Request):
     文件展示名已自动剥除 UUID_ 前缀，前端直接渲染即可。
     """
     try:
-        uploader_map = get_file_uploader_map()
+        ownership_map = get_indexed_file_ownership_map()
 
         corpus_dir = Path(request.app.state.config.system_config.corpus_dir)
         if not corpus_dir.exists():
@@ -121,7 +128,7 @@ def get_corpus_tree(request: Request):
                 children=[],
             )
         else:
-            root = _build_tree(corpus_dir, corpus_dir, uploader_map)
+            root = _build_tree(corpus_dir, corpus_dir, ownership_map)
 
         return BaseSuccessResponse(
             code=ErrorCode.OK,
@@ -135,3 +142,48 @@ def get_corpus_tree(request: Request):
         return BaseFailedResponse(
             code=ErrorCode.SYSTEM.FILESYSTEM_FAILURE, data=fail_data
         )
+
+
+@router.delete("/file/v1/{file_id}", response_model=None)
+@limiter.limit("20/minute")
+async def delete_corpus_file(file_id: str, request: Request):
+    """删除当前用户自己上传且已入库的文件。"""
+    user_id = request.state.client.user_id
+    record = await run_in_pool(get_database_pool(), get_indexed_upload_record, file_id)
+    if record is None or record["user_id"] != user_id:
+        return BaseFailedResponse(
+            code=ErrorCode.AUTH.INVALID_SESSION,
+            data=BaseBizFailedData(error_msg="文件不存在或无权删除"),
+        )
+
+    file_path = Path(record["file_path"]).resolve()
+    corpus_dir = Path(request.app.state.config.system_config.corpus_dir).resolve()
+    if not file_path.is_relative_to(corpus_dir):
+        return BaseFailedResponse(
+            code=ErrorCode.UPLOAD.UPLOAD_FAILED,
+            data=BaseBizFailedData(error_msg="文件路径无效"),
+        )
+
+    choreographer = request.app.state.ai.rag.choreographer
+    index = choreographer.knowledge_index_service
+    deleted_vectors = await run_in_pool(
+        get_database_pool(), index.delete_by_id, file_id
+    )
+    if deleted_vectors <= 0:
+        return BaseFailedResponse(
+            code=ErrorCode.UPLOAD.UPLOAD_FAILED,
+            data=BaseBizFailedData(error_msg="向量索引未删除，已保留磁盘文件"),
+        )
+    if not UploadFileStorage.remove_file(file_path):
+        return BaseFailedResponse(
+            code=ErrorCode.UPLOAD.UPLOAD_FAILED,
+            data=BaseBizFailedData(error_msg="删除文件失败，请重试"),
+        )
+    await run_in_pool(
+        get_database_pool(),
+        update_upload_record,
+        file_id,
+        status="deleted",
+        finished=True,
+    )
+    return BaseSuccessResponse(code=ErrorCode.OK, data={})
