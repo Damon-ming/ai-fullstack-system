@@ -216,8 +216,7 @@ web-app (独立启动)
 - Docker Compose v2.20.3+
 - NVIDIA Container Toolkit（vLLM 模式需要）
 
-完成 `.env` 配置和模型准备后，先生成 Compose 模型参数，再执行 `docker compose up -d --build` 一键构建并启动服务。
-前端和后端依赖由各自 Dockerfile 在构建镜像时安装；Docker 会先完成镜像构建，再启动容器，不需要在 Ubuntu 宿主机安装 pnpm 或 Python 项目依赖。
+完成 `.env` 配置后，执行 `bash scripts/deploy.sh` 一键生成 Compose 模型参数、首次下载模型、构建并启动服务。该脚本需要宿主机 Python 3、PyYAML 和 huggingface-hub；首次下载成功后会在持久化模型目录写入标记，后续部署不会重复下载。前端和后端依赖由各自 Dockerfile 在构建镜像时安装。
 
 ### 部署步骤
 
@@ -229,35 +228,20 @@ git clone <repo-url> && cd ai-fullstack-system
 cp .env.example .env
 # 编辑 .env，设置 DB_PASSWORD、MASTER_KEY 等
 
-# 3. 生成 vLLM 启动参数（models.yaml 修改后重新执行）
-python -m pip install PyYAML
-python model-gateway/export_model_env.py
+# 3. 安装部署脚本和模型下载需要的 Python 依赖（只需安装一次）
+python3 -m pip install PyYAML huggingface-hub
 
-# 4. 首次部署或模型尚未下载完整时，下载模型
-python -m pip install huggingface-hub
-python scripts/download-models.py
+# 4. 首次自动下载模型、构建应用镜像并启动服务（需要 GPU）
+bash scripts/deploy.sh
 
-# 5. 构建应用镜像并启动服务（需要 GPU）
-sudo SERVER_BUILD_ENV=1 FRONTEND_BUILD_ENV=1 INFERENCE_SERVER=vllm docker compose up -d --build
-
-# 6. 查看日志
+# 5. 查看日志
 sudo docker compose logs -f app-server
 
-# 7. 停止所有服务
+# 6. 停止所有服务
 sudo docker compose down
 ```
 
-模型已经下载完整时可跳过第 4 步。如果 Docker 用户组权限已配置且当前用户已重新登录，可去掉命令前的 `sudo`。`python scripts/install-frontend-deps.py` 仅用于宿主机前端开发，不属于 Docker 部署步骤。
-
-### 本地前端依赖（可选）
-
-仅在宿主机进行前端开发时，在仓库根目录执行：
-
-```bash
-python scripts/install-frontend-deps.py
-```
-
-脚本使用 `web-app/pnpm-lock.yaml` 安装整个前端 workspace 的锁定依赖，其中包含 `src/app/main` 已声明的 Vite。需要预先安装 Node.js 和 pnpm。Docker 构建会在 builder 镜像中自行安装依赖，部署时无需在宿主机运行此脚本。
+后续更新代码仍执行 `bash scripts/deploy.sh`；下载标记存在时会跳过模型下载。需要手动重新下载或补充模型时，执行 `bash scripts/download-models.sh`。部署脚本通过 `sudo` 执行 Docker Compose；如果 Docker 用户组权限已配置且当前用户已重新登录，可按需调整 `scripts/deploy.sh` 去掉 `sudo`。
 
 ### 端口分配
 

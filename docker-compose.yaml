@@ -22,13 +22,16 @@
 # 优先级：命令行传值 > .env 文件 > 默认值（vllm）
 # 建议始终在 .env 中设置 INFERENCE_SERVER，或命令行显式传入
 #
-# 一键启动前先运行 python model-gateway/export_model_env.py，之后执行 docker compose up -d --build。
+# Linux 一键部署（生成 Compose 参数、首次下载模型、构建并启动）：
+#   INFERENCE_SERVER=vllm SERVER_BUILD_ENV=1 FRONTEND_BUILD_ENV=1 bash scripts/deploy.sh
 #
 #   开发（vLLM 推理 + vLLM embedding，需 GPU）:
 #     SERVER_BUILD_ENV=1 FRONTEND_BUILD_ENV=1 docker compose up -d --build
 #
 #   部署（vLLM 推理 + vLLM embedding）:
 #     SERVER_BUILD_ENV=1 FRONTEND_BUILD_ENV=1 INFERENCE_SERVER=vllm docker compose up -d --build
+#   deploy.sh 首次下载模型成功后会记录标记，后续部署自动跳过下载。
+#   脚本会用 sudo env 显式传递构建变量，并执行 --build 和 --remove-orphans。
 #
 #   停止:
 #     docker compose down

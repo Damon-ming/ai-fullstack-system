@@ -51,6 +51,14 @@ RERANK_MODELS = [
     ),
 ]
 
+DOWNLOAD_MARKER_NAME = ".initial-model-download-complete"
+
+
+def get_download_manifest() -> str:
+    """Return a stable manifest so adding/removing a model triggers a new download."""
+    models = [*VLLM_MODELS, *EMBEDDING_MODELS, *RERANK_MODELS]
+    return "\n".join(f"{repo_id}:{local_subdir}" for repo_id, local_subdir, _ in models)
+
 
 # ── 工具函数 ──────────────────────────────────────────────────────
 
@@ -160,9 +168,24 @@ def main():
     )
     parser.add_argument("--rerank", action="store_true", help="仅下载 Rerank 模型")
     parser.add_argument("--models-dir", type=str, help="自定义模型根目录")
+    parser.add_argument(
+        "--if-missing",
+        action="store_true",
+        help="仅在全部模型清单尚未成功下载时执行（供部署脚本使用）",
+    )
     args = parser.parse_args()
 
     models_dir = Path(args.models_dir) if args.models_dir else get_models_dir()
+
+    if args.if_missing and (args.vllm or args.embedding or args.rerank):
+        parser.error("--if-missing 不能与分类筛选参数同时使用")
+
+    marker_path = models_dir / DOWNLOAD_MARKER_NAME
+    manifest = get_download_manifest()
+    if args.if_missing and marker_path.is_file():
+        if marker_path.read_text(encoding="utf-8") == manifest:
+            print(f"模型已完成首次下载，跳过: {models_dir}")
+            return 0
 
     # 如果没有任何 --xxx 标记，下载全部
     no_filter = args.all or not (args.vllm or args.embedding or args.rerank)
@@ -199,7 +222,11 @@ def main():
     print(f"\n{'=' * 60}")
     print(f"  下载完毕 —— 成功: {results['success']}  失败: {results['fail']}")
     print(f"{'=' * 60}")
-    return 1 if results["fail"] else 0
+    if results["fail"]:
+        return 1
+    if args.if_missing:
+        marker_path.write_text(manifest, encoding="utf-8")
+    return 0
 
 
 if __name__ == "__main__":
