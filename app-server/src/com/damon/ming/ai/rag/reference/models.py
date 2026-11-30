@@ -14,6 +14,7 @@ class RagReference:
     sheet_name: str | None
     slide_index: int | None
     heading_path: str | None
+    line_start: int | None
     snippet: str
 
 

@@ -84,6 +84,7 @@ class ChatReferenceData(BaseModel):
     headingPath: str | None = Field(
         None, description="Markdown/HTML 命中内容的标题层级路径"
     )
+    lineStart: int | None = Field(None, description="TXT 命中 chunk 起始行号，从 1 开始")
     snippet: str = Field(..., description="命中 chunk 正文前 20 个字符")
     uploader: ChatReferenceUploaderData | None = Field(None, description="上传者信息")
 

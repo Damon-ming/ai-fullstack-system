@@ -24,6 +24,7 @@ from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
     FILE_SHA256,
     HEADER_PATH,
     HEADING_PATH,
+    LINE_START,
     PAGE,
     PAGE_END,
     PAGE_INDEX,
@@ -174,6 +175,15 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
                         if key in sample_meta
                     }
                 )
+                source_line_start = metadata.get(LINE_START)
+                if type(source_line_start) is int and group_docs:
+                    first_text = group_docs[0].text
+                    leading_text = first_text[
+                        : len(first_text) - len(first_text.lstrip())
+                    ]
+                    metadata[LINE_START] = (
+                        source_line_start + leading_text.count("\n")
+                    )
                 merged_docs.append(
                     Document(text="".join(text_parts).strip(), metadata=metadata)
                 )
@@ -372,6 +382,17 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
         }
         for node in doc_nodes:
             node.metadata.update(source_details)
+            source_line_start = doc.metadata.get(LINE_START)
+            char_start = node.metadata.get(CHAR_START)
+            if (
+                type(source_line_start) is int
+                and source_line_start > 0
+                and type(char_start) is int
+                and char_start >= 0
+            ):
+                node.metadata[LINE_START] = source_line_start + doc_text[
+                    : min(char_start, len(doc_text))
+                ].count("\n")
         return doc_nodes
 
     def split(

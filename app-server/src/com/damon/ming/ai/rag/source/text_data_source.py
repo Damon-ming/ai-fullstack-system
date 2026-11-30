@@ -25,8 +25,10 @@ from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
+    LINE_START,
     PAGE,
     PAGE_INDEX,
+    SECTION_GROUP,
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
@@ -83,7 +85,7 @@ class LocalTextDataSource(BaseDataSource):
         with open(file_path, "r", encoding="utf-8-sig") as f:
             return f.read()
 
-    def _pre_chunk_text(self, text: str) -> list[str]:
+    def _pre_chunk_text(self, text: str) -> list[tuple[str, int]]:
         """按配置的自然边界优先级预分块。
 
         策略：按边界优先级依次尝试，找到第一个能切分的边界就切；
@@ -96,16 +98,16 @@ class LocalTextDataSource(BaseDataSource):
             text: 原始文本（已 strip）。
 
         Returns:
-            预分块后的文本片段列表。
+            预分块后的 (文本片段, 原文字符起始偏移) 列表。
         """
         cfg = self._pre_chunk_config
         if not cfg.enabled or len(text) <= cfg.chunk_chars:
-            return [text]
+            return [(text, 0)]
 
         chunk_size = cfg.chunk_chars
         boundaries = cfg.boundaries
 
-        chunks = []
+        chunks: list[tuple[str, int]] = []
         pos = 0
         text_len = len(text)
 
@@ -118,7 +120,7 @@ class LocalTextDataSource(BaseDataSource):
                 split_pos = self._find_split_pos(text, pos, end, boundaries)
                 end = split_pos
 
-            chunks.append(text[pos:end])
+            chunks.append((text[pos:end], pos))
 
             # 已覆盖全文，结束
             if end >= text_len:
@@ -128,7 +130,7 @@ class LocalTextDataSource(BaseDataSource):
             pos = end
 
         # 过滤空块
-        return [c for c in chunks if c.strip()]
+        return [chunk for chunk in chunks if chunk[0].strip()]
 
     def _find_split_pos(
         self, text: str, start: int, end: int, boundaries: tuple[str, ...]
@@ -168,11 +170,15 @@ class LocalTextDataSource(BaseDataSource):
                 self.logger.warning(f"[TextDataSource] 空文件: {file_name}")
                 return []
 
-            # 预分块
+            # 预分块，并保存每段在去除文件首尾空白后的字符起点。
             sub_texts = self._pre_chunk_text(text_stripped)
+            leading_line_count = text[: len(text) - len(text.lstrip())].count("\n")
 
             docs = []
-            for idx, chunk_text in enumerate(sub_texts):
+            for idx, (chunk_text, start_char) in enumerate(sub_texts):
+                line_start = (
+                    1 + leading_line_count + text_stripped[:start_char].count("\n")
+                )
                 doc = Document(
                     text=chunk_text,
                     metadata={
@@ -183,6 +189,8 @@ class LocalTextDataSource(BaseDataSource):
                         PAGE: 1,
                         PAGE_INDEX: 0,
                         TOTAL_PAGES: 1,
+                        SECTION_GROUP: f"text_pre_chunk:{idx}",
+                        LINE_START: line_start,
                         "pre_chunk_index": idx,
                         "pre_chunk_total": len(sub_texts),
                     },

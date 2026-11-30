@@ -9,6 +9,7 @@ from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
     FILE_PATH,
     FILE_SHA256,
     HEADING_PATH,
+    LINE_START,
     PAGE,
     PAGE_START,
     ROW_START,
@@ -46,6 +47,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
             ".md",
             ".html",
             ".htm",
+            ".txt",
         }:
             continue
 
@@ -82,6 +84,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
         sheet_name = None
         slide_index = None
         heading_path = None
+        line_start = None
         if file_type in {".pdf", ".doc", ".docx"}:
             page_start = _metadata_positive_int(
                 hit_metadata, PAGE_START
@@ -97,6 +100,8 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
             value = hit_metadata.get(HEADING_PATH)
             if isinstance(value, str) and value.strip():
                 heading_path = value.strip()
+        elif file_type == ".txt":
+            line_start = _metadata_positive_int(hit_metadata, LINE_START)
 
         references.append(
             RagReference(
@@ -109,6 +114,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
                 sheet_name=sheet_name,
                 slide_index=slide_index,
                 heading_path=heading_path,
+                line_start=line_start,
                 snippet=" ".join(hit.text.split())[:20],
             )
         )
