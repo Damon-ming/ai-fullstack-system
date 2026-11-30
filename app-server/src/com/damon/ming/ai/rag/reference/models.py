@@ -1,6 +1,18 @@
 """RAG 上下文及检索来源的数据模型。"""
 
 from dataclasses import dataclass
+from typing import Literal, TypeAlias
+
+ReferenceLocationType: TypeAlias = Literal["page", "row", "slide", "line"]
+
+
+@dataclass(frozen=True)
+class RagReferenceLocation:
+    """单条来源定位；start 的单位由 type 指定。"""
+
+    type: ReferenceLocationType
+    start: int
+    sheet_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -9,12 +21,8 @@ class RagReference:
 
     file_id: str | None
     file_name: str
-    page_start: int | None
-    row_start: int | None
-    sheet_name: str | None
-    slide_index: int | None
+    location: RagReferenceLocation | None
     heading_path: str | None
-    line_start: int | None
     snippet: str
 
 

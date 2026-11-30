@@ -15,6 +15,7 @@ from src.com.damon.ming.ai.inference.base_inference import StreamToken
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.rag.schemas.response import (
     ChatReferenceData,
+    ChatReferenceLocationData,
     ChatReferenceUploaderData,
 )
 from src.com.damon.ming.router.upload.service.upload_service import (
@@ -52,12 +53,16 @@ async def _build_prompt_messages(
         references.append(
             ChatReferenceData(
                 fileName=reference.file_name,
-                pageStart=reference.page_start,
-                sheetName=reference.sheet_name,
-                rowStart=reference.row_start,
-                slideIndex=reference.slide_index,
+                location=(
+                    ChatReferenceLocationData(
+                        type=reference.location.type,
+                        start=reference.location.start,
+                        sheetName=reference.location.sheet_name,
+                    )
+                    if reference.location
+                    else None
+                ),
                 headingPath=reference.heading_path,
-                lineStart=reference.line_start,
                 snippet=reference.snippet,
                 uploader=(
                     ChatReferenceUploaderData(

@@ -18,7 +18,10 @@ from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
     SHEET_NAME,
     SLIDE_INDEX,
 )
-from src.com.damon.ming.ai.rag.reference.models import RagReference
+from src.com.damon.ming.ai.rag.reference.models import (
+    RagReference,
+    RagReferenceLocation,
+)
 
 
 def _metadata_positive_int(metadata: dict[str, Any], key: str) -> int | None:
@@ -88,29 +91,47 @@ class ReferenceBuilder:
 
             file_type = Path(file_name).suffix.lower()
             source_engine = self._extension_engine_map.get(file_type)
-            page_start = None
-            row_start = None
-            sheet_name = None
-            slide_index = None
+            location = None
             heading_path = None
-            line_start = None
             if source_engine in {"pdf", "doc"}:
                 page_start = _metadata_positive_int(
                     hit_metadata, PAGE_START
                 ) or _metadata_positive_int(hit_metadata, PAGE)
+                if page_start is not None:
+                    location = RagReferenceLocation(
+                        type="page",
+                        start=page_start,
+                    )
             elif source_engine in {"csv", "xlsx"}:
                 row_start = _metadata_positive_int(hit_metadata, ROW_START)
+                sheet_name = None
                 if source_engine == "xlsx":
                     value = hit_metadata.get(SHEET_NAME)
                     sheet_name = value if isinstance(value, str) and value else None
+                if row_start is not None:
+                    location = RagReferenceLocation(
+                        type="row",
+                        start=row_start,
+                        sheet_name=sheet_name,
+                    )
             elif source_engine == "pptx":
                 slide_index = _metadata_non_negative_int(hit_metadata, SLIDE_INDEX)
+                if slide_index is not None:
+                    location = RagReferenceLocation(
+                        type="slide",
+                        start=slide_index,
+                    )
             elif source_engine in {"md", "html"}:
                 value = hit_metadata.get(HEADING_PATH)
                 if isinstance(value, str) and value.strip():
                     heading_path = value.strip()
             elif source_engine == "text":
                 line_start = _metadata_positive_int(hit_metadata, LINE_START)
+                if line_start is not None:
+                    location = RagReferenceLocation(
+                        type="line",
+                        start=line_start,
+                    )
 
             references.append(
                 RagReference(
@@ -120,12 +141,8 @@ class ReferenceBuilder:
                         else None
                     ),
                     file_name=file_name,
-                    page_start=page_start,
-                    row_start=row_start,
-                    sheet_name=sheet_name,
-                    slide_index=slide_index,
+                    location=location,
                     heading_path=heading_path,
-                    line_start=line_start,
                     snippet=" ".join(hit.text.split())[:20],
                 )
             )

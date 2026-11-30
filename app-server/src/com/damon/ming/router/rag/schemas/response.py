@@ -69,22 +69,27 @@ class ChatReferenceUploaderData(BaseModel):
     name: str = Field(..., description="上传者注册姓名")
 
 
+class ChatReferenceLocationData(BaseModel):
+    """文件内定位；start 单位由 type 指定。"""
+
+    type: str = Field(..., description="定位类型，由文件格式决定")
+    start: int = Field(
+        ...,
+        description="起始位置；type 为 slide 时保持 0-based slide_index",
+    )
+    sheetName: str | None = Field(None, description="XLSX 工作表名")
+
+
 class ChatReferenceData(BaseModel):
     """本轮 RAG 命中的文件来源定位信息。"""
 
     fileName: str = Field(..., description="原始文件名")
-    pageStart: int | None = Field(
-        None, description="PDF 页码或 Word 解析页段的起始位置，从 1 开始"
+    location: ChatReferenceLocationData | None = Field(
+        None, description="文件内定位信息；独立图片等来源可能没有位置"
     )
-    sheetName: str | None = Field(None, description="XLSX 命中内容所在工作表")
-    rowStart: int | None = Field(
-        None, description="CSV/XLSX 命中 chunk 起始数据行，从 1 开始"
-    )
-    slideIndex: int | None = Field(None, description="PPTX 命中幻灯片序号，从 0 开始")
     headingPath: str | None = Field(
         None, description="Markdown/HTML 命中内容的标题层级路径"
     )
-    lineStart: int | None = Field(None, description="TXT 命中 chunk 起始行号，从 1 开始")
     snippet: str = Field(..., description="命中 chunk 正文前 20 个字符")
     uploader: ChatReferenceUploaderData | None = Field(None, description="上传者信息")
 
