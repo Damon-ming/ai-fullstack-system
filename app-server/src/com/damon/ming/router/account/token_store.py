@@ -90,7 +90,7 @@ def get_name_by_user_id(user_id: int) -> str | None:
     """根据用户编号读取注册姓名，供上传目录命名。"""
     with _db().engine.connect() as conn:
         return conn.execute(
-            select(users.c.name).where(users.c.user_id == user_id)
+            select(users.c.user_name).where(users.c.user_id == user_id)
         ).scalar_one_or_none()
 
 
@@ -129,7 +129,7 @@ def login_or_register(
                 phone=get_field_encryptor().encrypt(phone),
                 phone_idx=get_field_encryptor().blind_index(phone),
                 password=password_hash,
-                name=name,
+                user_name=name,
                 nickname=nickname,
                 created_at=now(),
             )
@@ -158,7 +158,7 @@ def get_user_profile(user_id: int) -> UserProfileRow | None:
         result = conn.execute(
             select(
                 users.c.user_id,
-                users.c.name,
+                users.c.user_name,
                 users.c.nickname,
             ).where(users.c.user_id == user_id)
         )

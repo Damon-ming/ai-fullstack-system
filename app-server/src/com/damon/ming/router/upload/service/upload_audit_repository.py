@@ -26,7 +26,7 @@ def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, dict]:
                     select(
                         upload_records.c.file_id,
                         upload_records.c.user_id,
-                        users.c.name,
+                        users.c.user_name,
                     )
                     .select_from(
                         upload_records.join(
@@ -42,7 +42,10 @@ def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, dict]:
                 .all()
             )
         return {
-            row["file_id"]: {"user_id": row["user_id"], "name": row["name"]}
+            row["file_id"]: {
+                "user_id": row["user_id"],
+                "user_name": row["user_name"],
+            }
             for row in rows
         }
     except Exception as exc:
@@ -116,7 +119,7 @@ def get_indexed_upload_download_record(file_id: str) -> dict | None:
                     upload_records.c.file_id,
                     upload_records.c.user_id,
                     upload_records.c.file_path,
-                    users.c.name,
+                    users.c.user_name,
                 )
                 .select_from(
                     upload_records.join(
@@ -137,7 +140,7 @@ def get_indexed_upload_download_record(file_id: str) -> dict | None:
         "file_id": row["file_id"],
         "user_id": row["user_id"],
         "file_path": row["file_path"],
-        "user_name": row["name"],
+        "user_name": row["user_name"],
     }
 
 

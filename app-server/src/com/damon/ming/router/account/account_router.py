@@ -182,7 +182,7 @@ async def get_profile(request: Request):
     return BaseSuccessResponse(
         code=ErrorCode.OK,
         data=ProfileResponseData(
-            name=user.name, nickname=user.nickname, user_id=user.user_id
+            name=user.user_name, nickname=user.nickname, user_id=user.user_id
         ),
     )
 

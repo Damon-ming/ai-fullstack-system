@@ -45,7 +45,7 @@ users = Table(
     Column("phone", String(256), nullable=False),
     Column("phone_idx", String(64), nullable=False, unique=True),
     Column("password", String(128), nullable=False, server_default=""),
-    Column("name", String(64), nullable=False),
+    Column("user_name", String(64), nullable=False),
     Column("nickname", String(64), nullable=False),
     Column(
         "created_at",
@@ -64,7 +64,7 @@ class UserRow:
     user_id: int
     phone: str
     password: str = ""
-    name: str = ""
+    user_name: str = ""
     nickname: str = ""
     created_at: datetime | None = None
 
@@ -74,7 +74,7 @@ class UserProfileRow:
     """用户资料查询结果，不包含认证或手机号存储字段。"""
 
     user_id: int
-    name: str
+    user_name: str
     nickname: str
 
 
