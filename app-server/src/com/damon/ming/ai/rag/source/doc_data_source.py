@@ -32,6 +32,7 @@ from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
     FILE_SHA256,
     PAGE,
     PAGE_INDEX,
+    SECTION_GROUP,
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
@@ -105,8 +106,6 @@ class LocalDocDataSource(BaseDataSource):
         results: list[tuple[str, int | None]] = []
         for para in doc.paragraphs:
             text = para.text.strip()
-            if not text:
-                continue
 
             # 检测标题样式
             heading_level = None
@@ -237,7 +236,11 @@ class LocalDocDataSource(BaseDataSource):
             paragraphs = self._extract_paragraphs(doc)
             page_break_indices = self._find_page_break_runs(doc)
 
-            if not paragraphs:
+            if (
+                not any(text for text, _ in paragraphs)
+                and not self.enable_image_extract
+                and not self._include_tables
+            ):
                 self.logger.warning(f"[DocDataSource] 空文档: {file_name}")
                 return []
 
@@ -265,25 +268,43 @@ class LocalDocDataSource(BaseDataSource):
 
             # ── 图片提取 + OCR ─────────────────────────────────────
             image_texts: list[str] = []
-            all_image_paths: list[str] = []
+            image_documents: list[tuple[str, str, int]] = []
             if self.enable_image_extract:
                 from src.com.damon.ming.ai.rag.source.image_text_extractor import (
                     extract_image_text,
                     extract_images_from_docx,
                 )
 
-                docx_images = extract_images_from_docx(file_path, self._images_dir)
-                for img_path in docx_images:
+                docx_images = extract_images_from_docx(
+                    doc, self._images_dir, Path(file_path).stem
+                )
+                from docx.oxml.ns import qn
+
+                body_paragraphs = list(doc.element.body.iter(qn("w:p")))
+                page_by_paragraph: dict[int, int] = {}
+                page_no = 1
+                for paragraph_index, paragraph in enumerate(body_paragraphs):
+                    page_by_paragraph[paragraph_index] = page_no
+                    if 'w:type="page"' in paragraph.xml:
+                        page_no += 1
+
+                for img_path, paragraph_index in docx_images:
                     img_text = extract_image_text(img_path, self.vlm_model)
                     if img_text:
                         image_texts.append(img_text)
-                    all_image_paths.append(img_path)
+                        image_documents.append(
+                            (
+                                img_text,
+                                img_path,
+                                page_by_paragraph.get(paragraph_index, 1),
+                            )
+                        )
 
             # ── 构建 Document 列表 ──────────────────────────────────
             docs: list[Document] = []
             global_page_index = 0
 
-            for page_paras in pages:
+            for page_no, page_paras in enumerate(pages, start=1):
                 # 合并页面内所有段落
                 page_text = "\n".join(
                     f"{'#' * min(level, 6)} {text}" if level else text
@@ -307,8 +328,8 @@ class LocalDocDataSource(BaseDataSource):
                             FILE_PATH: file_path,
                             FILE_SHA256: file_sha256,
                             SOURCE_REF_ID: file_sha256,
-                            PAGE: global_page_index + 1,
-                            PAGE_INDEX: global_page_index,
+                            PAGE: page_no,
+                            PAGE_INDEX: page_no - 1,
                             "heading_level": min_heading,
                         },
                     )
@@ -332,8 +353,10 @@ class LocalDocDataSource(BaseDataSource):
                 docs.append(doc)
                 global_page_index += 1
 
-            # 图片 OCR 文本作为独立 Document
-            for img_text in image_texts:
+            # 图片 OCR 文本作为独立 Document，并保留其所在的原始页段。
+            for image_index, (img_text, img_path, page_no) in enumerate(
+                image_documents
+            ):
                 doc = Document(
                     text=img_text,
                     metadata={
@@ -341,10 +364,12 @@ class LocalDocDataSource(BaseDataSource):
                         FILE_PATH: file_path,
                         FILE_SHA256: file_sha256,
                         SOURCE_REF_ID: file_sha256,
-                        PAGE: global_page_index + 1,
-                        PAGE_INDEX: global_page_index,
+                        PAGE: page_no,
+                        PAGE_INDEX: page_no - 1,
+                        TOTAL_PAGES: len(pages),
+                        SECTION_GROUP: f"docx_image:{page_no}:{image_index}",
                         CONTENT_TYPE: "image_text",
-                        "images": all_image_paths,
+                        "images": [img_path],
                     },
                 )
                 docs.append(doc)

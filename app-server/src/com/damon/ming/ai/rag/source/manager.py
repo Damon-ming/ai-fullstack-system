@@ -74,7 +74,7 @@ class DataSourceManager:
     def load_files(self, file_paths: list[str]) -> list[Document]:
         """按扩展名分发指定文件，只创建本批次实际需要的数据源。"""
         config = self._ensure_initialized()
-        files_by_engine = self._group_file_paths(file_paths, config)
+        files_by_engine = self._group_file_paths(file_paths)
         documents: list[Document] = []
 
         for engine, paths in files_by_engine.items():
@@ -131,21 +131,30 @@ class DataSourceManager:
             )
             return []
 
-    def _group_file_paths(
-        self, file_paths: list[str], config: SourceConfig
-    ) -> dict[str, list[str]]:
-        extensions_by_engine = {
-            **self._FIXED_EXTENSIONS,
-            "image": config.image_source.extensions,
-            "text": config.text_source.extensions,
+    def get_extension_engine_map(self) -> dict[str, str]:
+        """返回当前 source 配置使用的扩展名到数据源类型映射。"""
+        config = self._ensure_initialized()
+        extension_engine_map = {
+            extension: engine
+            for engine, extensions in self._FIXED_EXTENSIONS.items()
+            for extension in extensions
         }
+        for engine, extensions in (
+            ("image", config.image_source.extensions),
+            ("text", config.text_source.extensions),
+        ):
+            for extension in extensions:
+                extension_engine_map.setdefault(extension.lower(), engine)
+        return extension_engine_map
+
+    def _group_file_paths(self, file_paths: list[str]) -> dict[str, list[str]]:
+        engine_by_extension = self.get_extension_engine_map()
         grouped: dict[str, list[str]] = {}
         for file_path in file_paths:
             extension = Path(file_path).suffix.lower()
-            for engine, extensions in extensions_by_engine.items():
-                if extension in extensions:
-                    grouped.setdefault(engine, []).append(file_path)
-                    break
+            engine = engine_by_extension.get(extension)
+            if engine is not None:
+                grouped.setdefault(engine, []).append(file_path)
         return grouped
 
     @staticmethod

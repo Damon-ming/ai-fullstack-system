@@ -202,45 +202,45 @@ def extract_images_from_pdf_page(
     return image_paths
 
 
-def extract_images_from_docx(docx_path: str, output_dir: str) -> list[str]:
-    """从 DOCX 文件中提取所有图片，保存到磁盘。
+def extract_images_from_docx(
+    document, output_dir: str, file_stem: str
+) -> list[tuple[str, int]]:
+    """提取 DOCX 正文（含表格）中的图片及其段落序号。
 
     Args:
-        docx_path: DOCX 文件路径。
+        document: 已加载的 python-docx 文档。
         output_dir: 图片保存目录。
+        file_stem: 原始 DOCX 文件名（不含扩展名）。
 
     Returns:
-        保存的图片文件路径列表。
+        (保存的图片路径, 0-based 段落序号) 列表。
     """
-    image_paths: list[str] = []
+    images: list[tuple[str, int]] = []
     try:
-        # DOCX 是 ZIP，图片存储在 word/media/ 目录
-        import zipfile
+        from docx.oxml.ns import qn
 
         Path(output_dir).mkdir(parents=True, exist_ok=True)
-        docx_name = Path(docx_path).stem
+        body_paragraphs = list(document.element.body.iter(qn("w:p")))
+        for paragraph_index, paragraph in enumerate(body_paragraphs):
+            for image_index, image_element in enumerate(paragraph.xpath(".//a:blip")):
+                relationship_id = image_element.get(qn("r:embed"))
+                image_part = document.part.related_parts.get(relationship_id)
+                if image_part is None:
+                    continue
 
-        with zipfile.ZipFile(docx_path, "r") as zf:
-            media_files = [f for f in zf.namelist() if f.startswith("word/media/")]
-
-            for media_file in media_files:
-                image_bytes = zf.read(media_file)
-                ext = Path(media_file).suffix.lstrip(".")
-                if not ext:
-                    ext = "png"
-
-                media_name = Path(media_file).stem
-                image_filename = f"{docx_name}_{media_name}.{ext}"
+                ext = Path(str(image_part.partname)).suffix.lstrip(".") or "png"
+                image_filename = (
+                    f"{file_stem}_paragraph{paragraph_index + 1}_img"
+                    f"{image_index + 1}.{ext}"
+                )
                 image_path = str(Path(output_dir) / image_filename)
-
-                with open(image_path, "wb") as f:
-                    f.write(image_bytes)
-
-                image_paths.append(image_path)
+                with open(image_path, "wb") as image_file:
+                    image_file.write(image_part.blob)
+                images.append((image_path, paragraph_index))
 
     except Exception as e:
         logger.exception(
-            f"[ImageTextExtractor] DOCX 图片提取失败: {docx_path} | error={e!s}"
+            f"[ImageTextExtractor] DOCX 图片提取失败: {file_stem} | error={e!s}"
         )
 
-    return image_paths
+    return images

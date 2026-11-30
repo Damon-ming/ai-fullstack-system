@@ -34,7 +34,7 @@ from src.com.damon.ming.ai.rag.embedding import (
 )
 from src.com.damon.ming.ai.rag.knowledge.bootstrap import bootstrap_knowledge_index
 from src.com.damon.ming.ai.rag.knowledge.index_service import KnowledgeIndexService
-from src.com.damon.ming.ai.rag.reference import RagContext, build_references
+from src.com.damon.ming.ai.rag.reference import RagContext, ReferenceBuilder
 from src.com.damon.ming.ai.rag.rerank import create_rerankers
 from src.com.damon.ming.ai.rag.rerank.base_reranker import BaseReranker
 from src.com.damon.ming.ai.rag.retriever import create_retrievers
@@ -180,6 +180,10 @@ class RagChoreographer:
 
         self.source_manager = DataSourceManager()
         self.source_manager.initialize(corpus_path, self.config.get_source_config())
+        self.reference_builder = ReferenceBuilder()
+        self.reference_builder.initialize(
+            self.source_manager.get_extension_engine_map()
+        )
 
         bootstrap_result = bootstrap_knowledge_index(
             source_manager=self.source_manager,
@@ -283,7 +287,7 @@ class RagChoreographer:
                 return RagContext(text="", references=())
 
             # ── 阶段 4: 拼接 ──
-            references = build_references(raw_nodes, ranked_nodes)
+            references = self.reference_builder.build(raw_nodes, ranked_nodes)
             full_text = self.section_recon.merge_nodes_to_text(ranked_nodes)
 
             # ── 阶段 5: 全局超限摘要 ──
