@@ -17,7 +17,8 @@
     "@ming/feature-search-api": "workspace:*",
     "@ming/feature-corpus-api": "workspace:*",
     "@ming/feature-account-api": "workspace:*",
-    "@ming/i18n": "workspace:*"
+    "@ming/i18n": "workspace:*",
+    "@ming/ui-common": "workspace:*"
   },
   "peerDependencies": {
     "react": "^18.2.0",

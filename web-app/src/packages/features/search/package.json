@@ -10,7 +10,8 @@
     "@ming/data-layer": "workspace:*",
     "@ming/core-log": "workspace:*",
     "@ming/feature-history-api": "workspace:*",
-    "@ming/i18n": "workspace:*"
+    "@ming/i18n": "workspace:*",
+    "@ming/ui-common": "workspace:*"
   },
   "peerDependencies": {
     "react": "^18.2.0"

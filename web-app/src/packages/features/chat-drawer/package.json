@@ -14,7 +14,8 @@
     "@ming/feature-history-api": "workspace:*",
     "@ming/feature-account-api": "workspace:*",
     "@ming/feature-upload-api": "workspace:*",
-    "@ming/i18n": "workspace:*"
+    "@ming/i18n": "workspace:*",
+    "@ming/ui-common": "workspace:*"
   },
   "peerDependencies": {
     "react": "^18.0.0"

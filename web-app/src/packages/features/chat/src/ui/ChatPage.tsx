@@ -7,6 +7,7 @@ import { AccountDialog } from "@ming/feature-account-api";
 import React, { useEffect } from "react";
 import { useChatPageHook } from "../hook";
 import { i18n, useTranslation } from "@ming/i18n";
+import { Button, Dialog, Icon } from "@ming/ui-common";
 
 export const ChatPage: React.FC = () => {
   const { t } = useTranslation("chat-page");
@@ -67,13 +68,7 @@ export const ChatPage: React.FC = () => {
 
       {/* 上传弹窗 */}
       {upload.status !== "idle" && (
-        <div className="fixed inset-0 z-20 grid place-items-center bg-slate-950/35 p-4 backdrop-blur-sm animate-ui-fade-in">
-          <section
-            className="w-full max-w-[440px] rounded-[28px] border border-white/80 bg-white px-8 py-9 text-center shadow-[0_30px_100px_-32px_rgba(15,23,42,0.42)] animate-ui-rise-in"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="upload-title"
-          >
+        <Dialog zIndex={20} labelledBy="upload-title" panelClassName="max-w-[440px] px-8 py-9 text-center">
             <div
               className={`mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-[22px] text-3xl font-extrabold shadow-sm ${
                 upload.status === "uploading"
@@ -83,11 +78,13 @@ export const ChatPage: React.FC = () => {
                     : "bg-red-50 text-red-500"
               }`}
             >
-              {upload.status === "uploading"
-                ? "↥"
-                : upload.status === "success"
-                  ? "✓"
-                  : "!"}
+              {upload.status === "uploading" ? (
+                <Icon name="upload" className="h-7 w-7" />
+              ) : upload.status === "success" ? (
+                <Icon name="check" className="h-7 w-7" />
+              ) : (
+                <Icon name="warning" className="h-7 w-7" />
+              )}
             </div>
             <h2
               id="upload-title"
@@ -116,7 +113,7 @@ export const ChatPage: React.FC = () => {
                     key={file.file_id || file.filename}
                     className="flex items-center gap-2 px-2 py-2 text-xs text-gray-500"
                   >
-                    <span className="text-base text-emerald-500">✓</span>
+                    <Icon name="check" className="h-4 w-4 shrink-0 text-emerald-500" />
                     <strong className="min-w-0 flex-1 truncate font-semibold text-gray-700">
                       {file.filename}
                     </strong>
@@ -128,24 +125,23 @@ export const ChatPage: React.FC = () => {
               </div>
             )}
             {upload.status === "uploading" ? (
-              <button
-                type="button"
+              <Button
+                variant="danger"
                 onClick={abortUpload}
-              className="mt-6 min-w-[120px] rounded-2xl bg-rose-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-rose-500/20 transition hover:-translate-y-0.5 hover:bg-rose-600 active:scale-[0.98]"
+                className="mt-6 min-w-[120px]"
               >
                 取消上传
-              </button>
+              </Button>
             ) : (
-              <button
-                type="button"
+              <Button
+                variant="primary"
                 onClick={closeUpload}
-              className="mt-6 min-w-[120px] rounded-2xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:-translate-y-0.5 hover:bg-blue-700 active:scale-[0.98]"
+                className="mt-6 min-w-[120px]"
               >
                 {t("upload.close")}
-              </button>
+              </Button>
             )}
-          </section>
-        </div>
+        </Dialog>
       )}
 
       {/* 搜索弹窗 —— 由 search 模块自包含渲染 */}

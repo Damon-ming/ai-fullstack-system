@@ -15,6 +15,7 @@
     "@ming/data-layer": "workspace:*",
     "@ming/biz-common-net-api": "workspace:*",
     "@ming/i18n": "workspace:*",
+    "@ming/ui-common": "workspace:*",
     "react-markdown": "^9.0.1"
   },
   "peerDependencies": {

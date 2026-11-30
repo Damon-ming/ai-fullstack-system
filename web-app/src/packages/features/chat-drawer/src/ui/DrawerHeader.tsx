@@ -1,7 +1,7 @@
 import React from "react";
 import { useDrawerHeaderHook } from "../hook/useDrawerHeaderHook";
 import { useTranslation } from "@ming/i18n";
-import { DrawerIcon } from "./DrawerIcon";
+import { Icon } from "@ming/ui-common";
 
 export const DrawerHeader: React.FC = () => {
   const { t } = useTranslation("chat-drawer");
@@ -11,7 +11,7 @@ export const DrawerHeader: React.FC = () => {
     <div className="flex h-[68px] items-center justify-between px-5">
       <div className="flex items-center gap-3">
         <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-md shadow-blue-500/20">
-          <DrawerIcon name="brand" className="h-5 w-5" />
+          <Icon name="brand" className="h-5 w-5" />
         </span>
         <strong className="text-[15px] font-semibold tracking-tight text-slate-800">
           {t("header.brand")}
@@ -23,7 +23,7 @@ export const DrawerHeader: React.FC = () => {
         onClick={toggle}
         aria-label={t("header.collapse")}
       >
-        <DrawerIcon name="collapse" />
+        <Icon name="collapse" />
       </button>
     </div>
   );

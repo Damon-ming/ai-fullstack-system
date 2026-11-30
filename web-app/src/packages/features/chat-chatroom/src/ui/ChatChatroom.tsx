@@ -14,6 +14,7 @@ import {
 import { useChatReferenceDisplayHook } from "../hook/useChatReferenceDisplayHook";
 import { useTranslation } from "@ming/i18n";
 import type { ChatMessage } from "../hook/types";
+import { Icon } from "@ming/ui-common";
 
 /**
  * 单条消息内容渲染 —— 替代原嵌套三元，用早期返回扁平化分支。
@@ -275,9 +276,9 @@ export const ChatChatroom: React.FC = () => {
                   }`}
                 >
                   {copiedMessageId === message.id ? (
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4"><path d="m5 12 4 4L19 6" /></svg>
+                    <Icon name="check" className="h-4 w-4" />
                   ) : (
-                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
+                    <Icon name="copy" className="h-4 w-4" />
                   )}
                 </button>
               </div>
@@ -294,7 +295,7 @@ export const ChatChatroom: React.FC = () => {
           onClick={scrollToBottom}
           className="fixed bottom-32 right-7 z-10 flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-white/90 text-slate-600 shadow-lg shadow-slate-900/10 backdrop-blur transition duration-200 hover:-translate-y-1 hover:text-blue-600 hover:shadow-xl"
         >
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5"><path d="M12 4v16m0 0 6-6m-6 6-6-6" /></svg>
+          <Icon name="arrowDown" className="h-5 w-5" />
         </button>
       )}
 
@@ -346,7 +347,7 @@ export const ChatChatroom: React.FC = () => {
                 aria-label="取消发送"
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-500 text-white shadow-md shadow-rose-500/20 transition-all hover:bg-rose-600 active:scale-95"
               >
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4"><rect x="7" y="7" width="10" height="10" rx="2" /></svg>
+                <Icon name="stop" className="h-4 w-4" />
               </button>
             ) : (
               <button
@@ -356,7 +357,7 @@ export const ChatChatroom: React.FC = () => {
                 disabled={!input.trim()}
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/20 transition-all hover:-translate-y-0.5 hover:shadow-lg active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:bg-none disabled:text-slate-400 disabled:shadow-none"
               >
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-[18px] w-[18px]"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg>
+                <Icon name="arrowUp" className="h-[18px] w-[18px]" />
               </button>
             )}
           </div>

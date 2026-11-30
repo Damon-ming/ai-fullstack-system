@@ -6,7 +6,7 @@ import { useDrawerNewChatHook } from "../hook/useDrawerNewChatHook";
 import { useDrawerUploadHook } from "../hook/useDrawerUploadHook";
 import { useDrawerCorpusHook } from "../hook/useDrawerCorpusHook";
 import { useTranslation } from "@ming/i18n";
-import { DrawerIcon } from "./DrawerIcon";
+import { Icon } from "@ming/ui-common";
 
 export const DrawerCollapsed: React.FC = () => {
   const { t } = useTranslation("chat-drawer");
@@ -24,7 +24,7 @@ export const DrawerCollapsed: React.FC = () => {
         onClick={toggle}
         aria-label={t("header.expand")}
       >
-        <DrawerIcon name="expand" />
+        <Icon name="expand" />
       </button>
       <button
         type="button"
@@ -32,7 +32,7 @@ export const DrawerCollapsed: React.FC = () => {
         onClick={newChat}
         aria-label={t("collapsed.newChat")}
       >
-        <DrawerIcon name="newChat" />
+        <Icon name="newChat" />
       </button>
       <button
         type="button"
@@ -40,7 +40,7 @@ export const DrawerCollapsed: React.FC = () => {
         onClick={openSearch}
         aria-label={t("search")}
       >
-        <DrawerIcon name="search" />
+        <Icon name="search" />
       </button>
       <button
         type="button"
@@ -48,13 +48,13 @@ export const DrawerCollapsed: React.FC = () => {
         onClick={openCorpus}
         aria-label={t("corpus.button")}
       >
-        <DrawerIcon name="corpus" />
+        <Icon name="corpus" />
       </button>
       <label
         className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-slate-500 transition hover:bg-white hover:text-blue-600 hover:shadow-sm"
         aria-label={t("collapsed.upload")}
       >
-        <DrawerIcon name="upload" />
+        <Icon name="upload" />
         <input
           hidden
           multiple

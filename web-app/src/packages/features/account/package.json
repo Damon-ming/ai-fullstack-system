@@ -14,7 +14,8 @@
     "@ming/core-log": "workspace:*",
     "@ming/data-layer": "workspace:*",
     "@ming/i18n": "workspace:*",
-    "@ming/store": "workspace:*"
+    "@ming/store": "workspace:*",
+    "@ming/ui-common": "workspace:*"
   },
   "peerDependencies": {
     "react": "^18.2.0"

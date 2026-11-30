@@ -1,7 +1,7 @@
 import React from "react";
 import { useDrawerNewChatHook } from "../hook/useDrawerNewChatHook";
 import { useTranslation } from "@ming/i18n";
-import { DrawerIcon } from "./DrawerIcon";
+import { Icon } from "@ming/ui-common";
 
 export const DrawerNewChat: React.FC = () => {
   const { t } = useTranslation("chat-drawer");
@@ -13,7 +13,7 @@ export const DrawerNewChat: React.FC = () => {
       onClick={newChat}
     >
       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 transition group-hover:bg-blue-600 group-hover:text-white">
-        <DrawerIcon name="newChat" className="h-4 w-4" />
+        <Icon name="newChat" className="h-4 w-4" />
       </span>
       {t("newChat")}
     </button>

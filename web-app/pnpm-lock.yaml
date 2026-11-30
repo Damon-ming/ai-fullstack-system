@@ -197,6 +197,9 @@ importers:
       '@ming/store':
         specifier: workspace:*
         version: link:../../store
+      '@ming/ui-common':
+        specifier: workspace:*
+        version: link:../../ui-common
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -239,6 +242,9 @@ importers:
       '@ming/store':
         specifier: workspace:*
         version: link:../../store
+      '@ming/ui-common':
+        specifier: workspace:*
+        version: link:../../ui-common
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -272,6 +278,9 @@ importers:
       '@ming/store':
         specifier: workspace:*
         version: link:../../store
+      '@ming/ui-common':
+        specifier: workspace:*
+        version: link:../../ui-common
       react:
         specifier: ^18.0.0
         version: 18.3.1
@@ -311,6 +320,9 @@ importers:
       '@ming/store':
         specifier: workspace:*
         version: link:../../store
+      '@ming/ui-common':
+        specifier: workspace:*
+        version: link:../../ui-common
       react:
         specifier: ^18.0.0
         version: 18.3.1
@@ -332,6 +344,9 @@ importers:
       '@ming/store':
         specifier: workspace:*
         version: link:../../store
+      '@ming/ui-common':
+        specifier: workspace:*
+        version: link:../../ui-common
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -401,6 +416,9 @@ importers:
       '@ming/store':
         specifier: workspace:*
         version: link:../../store
+      '@ming/ui-common':
+        specifier: workspace:*
+        version: link:../../ui-common
       react:
         specifier: ^18.2.0
         version: 18.3.1
@@ -449,6 +467,12 @@ importers:
       zustand:
         specifier: ^5.0.3
         version: 5.0.15(@types/react@19.3.0)(react@18.3.1)(use-sync-external-store@1.7.0(react@18.3.1))
+
+  src/packages/ui-common:
+    dependencies:
+      react:
+        specifier: ^18.0.0
+        version: 18.3.1
 
 packages:
 

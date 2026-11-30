@@ -1,0 +1,39 @@
+@keyframes ui-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ui-rise-in {
+  from { opacity: 0; transform: translateY(10px) scale(.99); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.animate-ui-fade-in { animation: ui-fade-in 180ms ease-out both; }
+.animate-ui-rise-in { animation: ui-rise-in 240ms cubic-bezier(.2,.8,.2,1) both; }
+
+.ui-dialog-overlay {
+  @apply fixed inset-0 grid place-items-center bg-slate-950/35 p-4 backdrop-blur-sm;
+  animation: ui-fade-in 180ms ease-out both;
+}
+
+.ui-dialog-panel {
+  @apply w-full rounded-3xl border border-white/80 bg-white shadow-[0_30px_100px_-32px_rgba(15,23,42,0.42)];
+  animation: ui-rise-in 240ms cubic-bezier(.2,.8,.2,1) both;
+}
+
+.ui-text-field {
+  @apply block w-full rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3.5 text-sm text-slate-700 outline-none transition duration-200 placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100 disabled:cursor-not-allowed disabled:opacity-60;
+}
+
+.ui-text-field-error {
+  @apply border-rose-300 focus:border-rose-400 focus:ring-rose-100;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}

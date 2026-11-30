@@ -643,7 +643,7 @@ data: {"code": 200005001, "message": "请求超时"}
 ### 依赖层次
 
 ```
-app → features → data-layer(可选) → biz-common / store / i18n → core
+app → features → {ui-common, data-layer(可选), biz-common, store, i18n} → core
 ```
 
 - **biz-common** 是项目所有公共业务逻辑的封装模块
@@ -653,6 +653,7 @@ app → features → data-layer(可选) → biz-common / store / i18n → core
 - **data-layer → biz-common/net-api** 是唯一的跨组例外：data-layer 的职责是对 netClient 进行 Query 解包封装，因此依赖 `@ming/biz-common-net-api` 获取 `netClient` 和 `BizResult` 类型。这是组合关系，非业务耦合
 - 所有网络调用必须走 **biz-common/net-api** 或 **data-layer**（app、features 均适用）
 - **除网络模块外，app 和 features 可以直接调用 biz-common 和 core 模块**
+- **app 和 features 可以直接依赖 ui-common**；ui-common 只提供跨 feature 的展示组件，不包含业务能力
 - **core 层可被任意层直接依赖**（纯技术能力，与业务无关）
 - 避免循环依赖
 
@@ -690,6 +691,14 @@ app → features → data-layer(可选) → biz-common / store / i18n → core
 - **store 的读取必须通过 hook/ 层**：store selector 可能包含业务派生逻辑（computed、derived state），且 store API 可能变更；hook/ 层封装 store 订阅，ui/ 层只消费 hook 返回的数据和 action，不直接 import store
 - 可直接导入其他模块 `-api` 暴露的**纯展示组件**进行页面组合（如 `ChatChatroom`、`ChatDrawer` 等无业务逻辑的 UI 组件）
 - **跨模块业务能力**（hooks / 函数）通过 hook 层透传获得，ui/ 层不直接调用其他模块 `-api` 中的业务逻辑
+
+#### ui-common 公共展示层
+
+- `ui-common` 位于 `web-app/src/packages/ui-common`，包名为 `@ming/ui-common`
+- 只放跨 feature 可复用的视觉原语，例如 `Dialog`、`Button`、`TextField`、`Icon` 和动效样式
+- `ui-common` 不得依赖 feature、hook、store、API、i18n 或 biz-common；组件通过 props 接收文案、状态和回调
+- 领域 UI（如聊天消息、历史记录、语料树）留在各自 feature 的 `ui/`，不要为了复用而搬入 ui-common
+- 设计 token 和基础动效由 ui-common 样式集中维护，feature 可以组合组件并传入少量布局 className
 
 
 ### 跨模块通信
@@ -743,6 +752,15 @@ features/{module}-api/      # 跨模块通信中间件
         └── {module}-api.api.ts  # 纯透传（re-export 或签名一致的薄包装）
 ```
 
+```
+web-app/src/packages/ui-common/
+├── package.json
+└── src/
+    ├── index.ts
+    ├── styles.css
+    └── ui/                   # 通用展示原语，不承载业务状态
+```
+
 > **按需原则**：`api/` 和 `ui/` 目录根据模块实际职责决定是否创建。
 > - **无 api/**：模块无网络请求或持久化需求，数据全部来自其他模块（如 `chat` 作为主页面仅编排其他 feature，hook/ 层通过跨模块 `-api` 获取能力）。
 > - **无 ui/**：模块无独立页面，UI 由其他模块组合消费（如 `upload`、`encryption`、`history` 的组件被 `chat-drawer` 组合使用）。
@@ -761,6 +779,10 @@ core 层没有聚合包，按子包直接引用：
 - `@ming/core-network` — 网络基础
 - `@ming/core-storage` — 存储基础能力
 
+#### 公共展示模块
+
+- `@ming/ui-common` — 跨 feature 的通用展示组件、图标和基础动效；不包含业务状态与 API 调用
+
 #### 公共业务模块
 
 业务相关的公共封装，供 features 和 app 层复用：
@@ -773,6 +795,28 @@ core 层没有聚合包，按子包直接引用：
 - `@ming/data-layer` — HTTP 客户端 + TanStack QueryFactory
 - `@ming/store` — 全局状态管理
 - `@ming/i18n` — 国际化
+
+## UI 设计规范
+
+### 视觉基础
+
+- 全站使用统一的 slate 中性色、蓝色主操作色、rose 错误色；圆角、边框、阴影和动效基础样式集中在 `@ming/ui-common`。
+- 页面优先使用舒适留白：表单字段之间约 `20px`，卡片内部约 `24–32px`，同组控件间距约 `8–12px`；小屏适当收紧并保证内容不横向溢出。
+- 内容层级通过字号、字重、间距和轻量边框表达，避免同一视图里堆叠多层强阴影或过多强调色。
+- 图标统一使用 `@ming/ui-common` 的线性 SVG `Icon`；避免 emoji、字符画或混用不同风格的图标。
+
+### 组件与交互
+
+- 跨 feature 的通用弹窗、按钮、输入框使用 `Dialog`、`Button`、`TextField` 等公共组件；组件文案由 feature 的 i18n 提供，通用组件不写业务词条。
+- 按钮使用语义化 `button` 和明确的 `primary`、`secondary`、`danger`、`ghost` 变体；所有交互控件需有 hover、focus-visible、disabled 状态。
+- 表单使用语义化 `label`、可见错误提示和清晰的键盘焦点状态；弹窗使用 `role`、`aria-modal`、标题关联和背景点击关闭（适用时）。
+- 动效用于表达打开、聚焦和状态变化，时长保持轻量；遵守 `prefers-reduced-motion`，避免影响操作与阅读。
+- 通用组件只处理展示和无障碍结构；数据读取、业务判断、提交、关闭策略等仍由 feature hook 或调用方控制。
+
+### 复用边界
+
+- 同一视觉模式被多个 feature 使用且语义一致时，再抽入 ui-common；单 feature 的领域组件保留在 feature 内。
+- 抽取时提供小而清楚的 props API，不把整段业务 JSX 或可变 className 组合器变成通用组件。
 
 ## License
 

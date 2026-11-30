@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useLoginPageHook } from "../hook/AccountHook";
 import { useTranslation } from "@ming/i18n";
+import { Button, Icon, TextField } from "@ming/ui-common";
 
 export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
   const { t } = useTranslation("account");
@@ -33,54 +34,34 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
         aria-label={t("login.title")}
       >
         <div className="mb-7 flex flex-col items-center">
-          <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-[20px] bg-gradient-to-br from-blue-500 to-indigo-600 text-2xl text-white shadow-lg shadow-blue-600/25">✦</span>
+          <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-[20px] bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-lg shadow-blue-600/25"><Icon name="brand" className="h-7 w-7" /></span>
           <h1 className="m-0 text-center text-[26px] font-bold tracking-tight text-slate-800">
             {t("login.title")}
           </h1>
         </div>
         {/* 手机号 */}
-        <label className="mb-5 block text-xs font-semibold tracking-wide text-slate-600">
-          {t("login.phoneLabel")}
-          <input
-            type="tel"
-            autoFocus
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            placeholder={t("login.phonePlaceholder")}
-            className={`mt-2 block w-full rounded-2xl border bg-slate-50/80 px-4 py-3.5 text-sm text-slate-700 outline-0 transition duration-200 focus:bg-white ${
-              phoneError
-                ? "border-rose-300 focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
-                : "border-slate-200 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-            }`}
-            disabled={loading}
-          />
-          {phoneError && (
-            <span className="mt-1 block text-xs text-red-500">
-              {phoneError}
-            </span>
-          )}
-        </label>
+        <TextField
+          label={t("login.phoneLabel")}
+          type="tel"
+          autoFocus
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          placeholder={t("login.phonePlaceholder")}
+          error={phoneError}
+          disabled={loading}
+        />
 
         {/* 首次注册姓名 */}
-        <label className="mb-5 block text-xs font-semibold tracking-wide text-slate-600">
-          {t("login.nameLabel")}
-          <input
-            type="text"
-            value={name}
-            maxLength={64}
-            onChange={(e) => setName(e.target.value)}
-            placeholder={t("login.namePlaceholder")}
-            className={`mt-2 block w-full rounded-2xl border bg-slate-50/80 px-4 py-3.5 text-sm text-slate-700 outline-0 transition duration-200 focus:bg-white ${
-              nameError
-                ? "border-rose-300 focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
-                : "border-slate-200 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-            }`}
-            disabled={loading}
-          />
-          {nameError && (
-            <span className="mt-1 block text-xs text-red-500">{nameError}</span>
-          )}
-        </label>
+        <TextField
+          label={t("login.nameLabel")}
+          type="text"
+          value={name}
+          maxLength={64}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t("login.namePlaceholder")}
+          error={nameError}
+          disabled={loading}
+        />
 
         {/* 密码 */}
         <div className="mb-5 text-xs font-semibold tracking-wide text-slate-600">
@@ -97,11 +78,7 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !loading) void handleSubmit();
               }}
-              className={`block w-full rounded-2xl border bg-slate-50/80 px-4 py-3.5 pr-16 text-sm text-slate-700 outline-0 transition duration-200 focus:bg-white ${
-                passwordError
-                  ? "border-rose-300 focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
-                  : "border-slate-200 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
-              }`}
+              className={`ui-text-field pr-16 ${passwordError ? "ui-text-field-error" : ""}`}
               disabled={loading}
             />
             <button
@@ -112,33 +89,7 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
               disabled={loading}
               className="absolute inset-y-0 right-3 flex items-center rounded-lg px-1 text-slate-400 transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed"
             >
-              {passwordVisible ? (
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  className="h-5 w-5"
-                >
-                  <path d="M3 3l18 18" />
-                  <path d="M10.6 10.6a2 2 0 002.8 2.8" />
-                  <path d="M9.9 5.2A10.8 10.8 0 0112 5c5 0 8.5 4.2 9.5 7-.4 1.1-1.2 2.3-2.3 3.4" />
-                  <path d="M6.2 6.2C4.2 7.5 3 9.5 2.5 12c.9 2.8 4.5 7 9.5 7 1.2 0 2.3-.2 3.3-.7" />
-                </svg>
-              ) : (
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  className="h-5 w-5"
-                >
-                  <path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-              )}
+              <Icon name={passwordVisible ? "eyeOff" : "eye"} className="h-5 w-5" />
             </button>
           </div>
           {passwordError && (
@@ -161,11 +112,10 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
         </p>
 
         {/* 登录按钮 */}
-        <button
-          type="button"
+        <Button
           onClick={() => void handleSubmit()}
           disabled={loading}
-          className="flex w-full items-center justify-center rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 py-3.5 font-semibold text-white shadow-lg shadow-blue-600/20 transition duration-200 hover:-translate-y-0.5 hover:shadow-xl active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+          className="w-full py-3.5"
         >
           {loading ? (
             <span className="flex items-center gap-2">
@@ -175,7 +125,7 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
           ) : (
             t("login.submit")
           )}
-        </button>
+        </Button>
       </section>
     </div>
   );

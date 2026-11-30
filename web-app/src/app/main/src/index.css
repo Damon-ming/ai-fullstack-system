@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "../../../packages/ui-common/src/styles.css";
 
 /* 告诉 Tailwind v4 扫描 workspace 所有源码目录 */
 @source "../../../packages/**/*.{tsx,ts,jsx,js}";
@@ -16,28 +17,6 @@
   body { background-color: #f4f6fb; color: #182230; -webkit-font-smoothing: antialiased; }
   button, input, textarea { font: inherit; }
   ::selection { background: rgb(191 219 254 / 70%); color: #172554; }
-}
-
-@keyframes ui-fade-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes ui-rise-in {
-  from { opacity: 0; transform: translateY(10px) scale(.99); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-
-.animate-ui-fade-in { animation: ui-fade-in 180ms ease-out both; }
-.animate-ui-rise-in { animation: ui-rise-in 240ms cubic-bezier(.2,.8,.2,1) both; }
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    scroll-behavior: auto !important;
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: .01ms !important;
-  }
 }
 
 /* ===== 滚动条：默认隐藏，滑动时出现 ===== */
