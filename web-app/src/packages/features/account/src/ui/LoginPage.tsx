@@ -32,8 +32,6 @@ export function LoginPage({ onSuccess }: { onSuccess: () => void }) {
         <h1 className="m-0 mb-1 text-2xl font-bold text-gray-800">
           {t("login.title")}
         </h1>
-        <p className="m-0 mb-6 text-sm text-gray-400">{t("login.subtitle")}</p>
-
         {/* 手机号 */}
         <label className="mb-4 block text-xs font-semibold text-gray-500">
           {t("login.phoneLabel")}

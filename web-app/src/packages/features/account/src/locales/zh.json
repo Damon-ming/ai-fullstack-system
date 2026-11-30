@@ -1,7 +1,6 @@
 {
   "login": {
     "title": "登录",
-    "subtitle": "登录以开始使用",
     "phoneLabel": "手机号",
     "phonePlaceholder": "+8613800138000",
     "nameLabel": "姓名（首次注册必填）",

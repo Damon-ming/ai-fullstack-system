@@ -44,6 +44,7 @@ services:
         SERVER_BUILD_ENV: ${SERVER_BUILD_ENV:-0}
     container_name: ${APP_NAME}
     restart: always
+    runtime: nvidia
     expose:
       - "8000"
     volumes:
@@ -53,6 +54,7 @@ services:
       - ${DATA_DIR}/models:${MODEL_ROOT_DIR}
     environment:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - NVIDIA_VISIBLE_DEVICES=all
       - INFERENCE_SERVER=${INFERENCE_SERVER:-vllm}
       - INFERENCE_GATEWAY_URL=http://model-gateway:8080/v1
       - DB_NAME=${DB_NAME}

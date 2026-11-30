@@ -1,7 +1,6 @@
 {
   "login": {
     "title": "Sign In",
-    "subtitle": "Sign in to get started",
     "phoneLabel": "Phone",
     "phonePlaceholder": "+8613800138000",
     "nameLabel": "Name (required for new accounts)",
