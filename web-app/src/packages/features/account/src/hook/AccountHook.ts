@@ -173,6 +173,7 @@ export interface UseLoginPageHookReturn {
   passwordError: string;
   nameError: string;
   submitError: string;
+  hasSubmitError: boolean;
   status: LoginStatus;
   isNewUser: boolean;
   handleSubmit: () => Promise<void>;
@@ -181,32 +182,30 @@ export interface UseLoginPageHookReturn {
 export function useLoginPageHook(
   onSuccess: () => void,
 ): UseLoginPageHookReturn {
-  const [phone, setPhoneState] = useState("");
-  const [password, setPasswordState] = useState("");
-  const [name, setNameState] = useState("");
+  const [phone, setPhone] = useState("");
+  const [password, setPassword] = useState("");
+  const [name, setName] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [passwordError, setPasswordError] = useState("");
   const [nameError, setNameError] = useState("");
   const [submitError, setSubmitError] = useState("");
+  const [hasSubmitError, setHasSubmitError] = useState(false);
   const [status, setStatus] = useState<LoginStatus>("idle");
   const [isNewUser, setIsNewUser] = useState(false);
 
-  const setPhone = useCallback((v: string) => {
-    setPhoneState(v);
+  const handlePhoneChange = useCallback((v: string) => {
+    setPhone(v);
     setPhoneError("");
-    setSubmitError("");
   }, []);
 
-  const setPassword = useCallback((v: string) => {
-    setPasswordState(v);
+  const handlePasswordChange = useCallback((v: string) => {
+    setPassword(v);
     setPasswordError("");
-    setSubmitError("");
   }, []);
 
-  const setName = useCallback((v: string) => {
-    setNameState(v);
+  const handleNameChange = useCallback((v: string) => {
+    setName(v);
     setNameError("");
-    setSubmitError("");
   }, []);
 
   const handleSubmit = useCallback(async () => {
@@ -224,7 +223,6 @@ export function useLoginPageHook(
     }
 
     setStatus("loading");
-    setSubmitError("");
 
     try {
       const result = await login({
@@ -243,6 +241,7 @@ export function useLoginPageHook(
         log.warn("登录失败", { message });
       }
       setSubmitError(message);
+      setHasSubmitError(true);
       setStatus("error");
     }
   }, [phone, password, name, onSuccess]);
@@ -251,13 +250,14 @@ export function useLoginPageHook(
     phone,
     password,
     name,
-    setPhone,
-    setPassword,
-    setName,
+    setPhone: handlePhoneChange,
+    setPassword: handlePasswordChange,
+    setName: handleNameChange,
     phoneError,
     passwordError,
     nameError,
     submitError,
+    hasSubmitError,
     status,
     isNewUser,
     handleSubmit,
