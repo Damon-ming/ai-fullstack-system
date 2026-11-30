@@ -47,7 +47,7 @@ function MessageBody({
     return (
       <>
         {message.reasoning && (
-          <div className="mb-1.5 rounded-lg bg-gray-50 border border-gray-100">
+            <div className="mb-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/80">
             <button
               type="button"
               onClick={() =>
@@ -59,10 +59,10 @@ function MessageBody({
                   ),
                 )
               }
-              className="flex w-full items-center gap-1.5 px-3 py-2 text-sm text-gray-500 select-none cursor-pointer"
+              className="flex w-full items-center gap-2.5 px-4 py-3 text-sm text-slate-600 select-none cursor-pointer transition hover:bg-white/70"
             >
               <span
-                className={`inline-block transition-transform duration-150 text-xs ${
+                className={`inline-block text-[10px] text-slate-400 transition-transform duration-200 ${
                   message.reasoningCollapsed ? "" : "rotate-90"
                 }`}
               >
@@ -78,19 +78,19 @@ function MessageBody({
               )}
             </button>
             {!message.reasoningCollapsed && (
-              <div className="px-3 pb-2 text-sm text-gray-400 leading-relaxed">
+              <div className="border-t border-slate-200/70 px-4 py-3 text-sm leading-7 text-slate-500 [&_p]:my-2 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_pre]:my-3 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-slate-900 [&_pre]:p-4 [&_pre]:text-slate-100 [&_code]:rounded [&_code]:bg-slate-200/70 [&_code]:px-1 [&_code]:py-0.5 [&_pre_code]:bg-transparent [&_pre_code]:p-0">
                 <ReactMarkdown>{message.reasoning}</ReactMarkdown>
               </div>
             )}
           </div>
         )}
         {message.content && !message.pending && (
-          <div className="text-gray-800">
+          <div className="text-slate-800 [&_p]:my-3 [&_p:first-child]:mt-0 [&_p:last-child]:mb-0 [&_h1]:mb-3 [&_h1]:mt-6 [&_h1]:text-xl [&_h1]:font-semibold [&_h2]:mb-2 [&_h2]:mt-5 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mb-2 [&_h3]:mt-4 [&_h3]:font-semibold [&_ul]:my-3 [&_ul]:list-disc [&_ul]:space-y-1 [&_ul]:pl-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:space-y-1 [&_ol]:pl-6 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:border-blue-300 [&_blockquote]:pl-4 [&_blockquote]:text-slate-600 [&_pre]:my-4 [&_pre]:overflow-x-auto [&_pre]:rounded-2xl [&_pre]:bg-slate-900 [&_pre]:p-4 [&_pre]:text-sm [&_pre]:leading-6 [&_pre]:text-slate-100 [&_code]:rounded-md [&_code]:bg-slate-100 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-[0.9em] [&_pre_code]:bg-transparent [&_pre_code]:p-0 [&_a]:text-blue-600 [&_a]:underline [&_hr]:my-5 [&_hr]:border-slate-200">
             <ReactMarkdown>{message.content}</ReactMarkdown>
           </div>
         )}
         {message.errorMsg && (
-          <div className="mt-1.5 text-xs leading-relaxed text-red-500">
+          <div className="mt-3 rounded-xl border border-rose-100 bg-rose-50 px-3.5 py-2.5 text-sm leading-relaxed text-rose-700">
             {message.errorMsg}
           </div>
         )}
@@ -188,13 +188,13 @@ export const ChatChatroom: React.FC = () => {
   }, [abortStream]);
 
   return (
-    <main className="flex min-h-0 flex-1 flex-col items-center px-[100px]">
+    <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white via-slate-50 to-[#f3f6fb] px-0">
       {/* ===== 消息列表 ===== */}
       {messages.length > 0 && (
         <section
           ref={messageContainerRef}
           onScroll={handleScroll}
-          className={`flex w-full min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pb-4 pt-2 ${
+          className={`flex w-full max-w-5xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-8 pt-8 sm:px-7 lg:px-10 ${
             isScrolling ? "scrollbar-visible" : "scrollbar-hidden"
           }`}
           style={{
@@ -205,14 +205,14 @@ export const ChatChatroom: React.FC = () => {
           {messages.map((message) => (
             <div
               key={message.id}
-              className={`group relative flex ${message.role === "user" ? "justify-end" : "justify-start"}`}
+            className={`group relative flex animate-ui-rise-in ${message.role === "user" ? "justify-end" : "justify-start"}`}
             >
-              <div className="relative w-fit max-w-[80%]">
+              <div className={`relative w-fit max-w-[92%] sm:max-w-[84%] ${message.role === "assistant" ? "max-w-[96%] sm:max-w-[92%]" : ""}`}>
                 <div
-                  className={`whitespace-normal break-words rounded-2xl px-4 py-3 leading-relaxed ${
+                  className={`whitespace-normal break-words rounded-[22px] px-5 py-4 text-[15px] leading-7 ${
                     message.role === "user"
-                      ? "bg-blue-600 text-white"
-                      : "bg-white text-gray-800 border border-gray-100 shadow-sm"
+                      ? "rounded-br-md bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-900/10"
+                      : "rounded-bl-md border border-white bg-white/85 text-slate-800 shadow-[0_8px_30px_-22px_rgba(15,23,42,0.32)] ring-1 ring-slate-200/60 backdrop-blur-sm"
                   }`}
                 >
                   <MessageBody message={message} setMessages={setMessages} />
@@ -221,9 +221,10 @@ export const ChatChatroom: React.FC = () => {
                   Boolean(message.references?.length) && (
                     <section
                       aria-label={t("references")}
-                      className="mt-2 space-y-2"
+                      className="mt-4 space-y-2.5"
                     >
-                      <h3 className="px-1 text-xs font-medium text-gray-500">
+                      <h3 className="flex items-center gap-2 px-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                        <span className="h-px w-4 bg-slate-300" />
                         {t("references")}
                       </h3>
                       {message.references?.map((reference, index) => {
@@ -231,19 +232,19 @@ export const ChatChatroom: React.FC = () => {
                         return (
                           <article
                             key={`${reference.fileName}-${index}`}
-                            className="rounded-xl border border-gray-200 bg-white/80 px-3 py-2 text-xs leading-relaxed text-gray-600"
+                            className="rounded-2xl border border-slate-200/80 bg-white/75 px-4 py-3 text-xs leading-relaxed text-slate-600 transition hover:border-blue-200 hover:bg-white hover:shadow-sm"
                           >
-                            <div className="break-words font-medium text-gray-700">
+                            <div className="break-words font-semibold text-slate-700">
                               {display.uploaderLabel}
                               {display.fileName}
                               {display.locationLabel && (
-                                <span className="font-normal text-gray-500">
+                                <span className="font-normal text-slate-400">
                                   {` · ${display.locationLabel}`}
                                 </span>
                               )}
                             </div>
                             {display.snippet && (
-                              <p className="mt-1 break-words text-gray-500">
+                              <p className="mt-1.5 break-words text-slate-500">
                                 {display.snippet}
                               </p>
                             )}
@@ -254,7 +255,7 @@ export const ChatChatroom: React.FC = () => {
                   )}
                 {message.timestamp !== undefined && !message.pending && (
                   <div
-                    className={`mt-1 text-xs text-gray-400 ${
+                    className={`mt-2 px-1 text-[11px] font-medium text-slate-400 ${
                       message.role === "user" ? "text-right" : "text-left"
                     }`}
                   >
@@ -269,11 +270,15 @@ export const ChatChatroom: React.FC = () => {
                     copiedMessageId === message.id ? t("copied") : t("copy")
                   }
                   onClick={() => void copyMessage(message.content, message.id)}
-                  className={`absolute bottom-1 flex h-7 w-7 items-center justify-center rounded-md text-gray-400 opacity-0 transition-all duration-150 hover:bg-gray-100 hover:text-gray-600 group-hover:opacity-100 focus-visible:opacity-100 ${
-                    message.role === "user" ? "-left-9" : "-right-9"
+                  className={`absolute bottom-1 flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200/80 bg-white text-slate-400 opacity-0 shadow-sm transition-all duration-150 hover:-translate-y-0.5 hover:text-blue-600 group-hover:opacity-100 focus-visible:opacity-100 ${
+                    message.role === "user" ? "-left-10" : "-right-10"
                   }`}
                 >
-                  {copiedMessageId === message.id ? "✓" : "⧉"}
+                  {copiedMessageId === message.id ? (
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4"><path d="m5 12 4 4L19 6" /></svg>
+                  ) : (
+                    <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" className="h-4 w-4"><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" /></svg>
+                  )}
                 </button>
               </div>
             </div>
@@ -287,41 +292,41 @@ export const ChatChatroom: React.FC = () => {
           aria-label={t("scrollToBottomAria")}
           title={t("scrollToBottom")}
           onClick={scrollToBottom}
-          className="fixed bottom-28 right-8 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 shadow-lg transition-transform hover:-translate-y-0.5 hover:shadow-xl"
+          className="fixed bottom-32 right-7 z-10 flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-200 bg-white/90 text-slate-600 shadow-lg shadow-slate-900/10 backdrop-blur transition duration-200 hover:-translate-y-1 hover:text-blue-600 hover:shadow-xl"
         >
-          ↓
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5"><path d="M12 4v16m0 0 6-6m-6 6-6-6" /></svg>
         </button>
       )}
 
       {/* ===== 底部输入区域 ===== */}
       <section
-        className={`flex w-full flex-col items-center px-4 pb-6 ${
-          messages.length === 0 ? "flex-1 justify-center" : "pt-4"
+          className={`flex w-full flex-col items-center px-4 pb-7 sm:px-7 ${
+          messages.length === 0 ? "flex-1 justify-center" : "pt-3"
         }`}
       >
-        <div className="w-full max-w-[560px]">
+        <div className={`w-full ${messages.length === 0 ? "max-w-[720px]" : "max-w-[800px]"}`}>
           {/* 深度思考开关 */}
           <div className="mb-2 flex justify-center">
             <button
               type="button"
               onClick={() => setReason(!reason)}
-              className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition-all ${
+              className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
                 reason
-                  ? "bg-purple-100 text-purple-700 ring-1 ring-purple-300"
-                  : "bg-gray-100 text-gray-500 hover:bg-gray-200"
+                  ? "bg-violet-100 text-violet-700 ring-1 ring-violet-200 shadow-sm shadow-violet-900/5"
+                  : "bg-white/75 text-slate-500 ring-1 ring-slate-200/80 hover:bg-white hover:text-slate-700"
               }`}
               title={t("reasonToggle")}
             >
               <span
-                className={`h-1.5 w-1.5 rounded-full ${reason ? "bg-purple-500" : "bg-gray-400"}`}
+                className={`h-1.5 w-1.5 rounded-full ${reason ? "bg-violet-500 shadow-[0_0_0_3px_rgba(139,92,246,0.12)]" : "bg-slate-300"}`}
               />
               {t("reasonToggle")}
             </button>
           </div>
-          <div className="flex items-end gap-2 rounded-2xl border border-gray-200 bg-white px-4 py-3 shadow-lg transition-all focus-within:border-blue-400 focus-within:shadow-xl">
+          <div className="flex items-end gap-3 rounded-[26px] border border-slate-200/90 bg-white/90 px-4 py-3 shadow-[0_14px_45px_-28px_rgba(15,23,42,0.38)] backdrop-blur-xl transition-all duration-200 focus-within:border-blue-300 focus-within:bg-white focus-within:shadow-[0_18px_55px_-28px_rgba(37,99,235,0.38)] sm:px-5">
             <textarea
               ref={composerInputRef}
-              className="min-h-[24px] max-h-[200px] flex-1 resize-none border-0 bg-transparent text-base leading-6 text-gray-800 outline-0 placeholder:text-gray-400"
+              className="min-h-[28px] max-h-[200px] flex-1 resize-none border-0 bg-transparent py-1 text-[15px] leading-6 text-slate-800 outline-0 placeholder:text-slate-400"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
@@ -339,9 +344,9 @@ export const ChatChatroom: React.FC = () => {
                 type="button"
                 onClick={() => abortStream()}
                 aria-label="取消发送"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-red-500 text-white transition-all hover:bg-red-600 active:scale-95"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-500 text-white shadow-md shadow-rose-500/20 transition-all hover:bg-rose-600 active:scale-95"
               >
-                ✕
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-4 w-4"><rect x="7" y="7" width="10" height="10" rx="2" /></svg>
               </button>
             ) : (
               <button
@@ -349,9 +354,9 @@ export const ChatChatroom: React.FC = () => {
                 onClick={() => void send()}
                 aria-label={t("input.sendAria")}
                 disabled={!input.trim()}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white transition-all hover:bg-blue-700 active:scale-95 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-400"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/20 transition-all hover:-translate-y-0.5 hover:shadow-lg active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:bg-none disabled:text-slate-400 disabled:shadow-none"
               >
-                ↑
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-[18px] w-[18px]"><path d="M12 19V5m0 0-6 6m6-6 6 6" /></svg>
               </button>
             )}
           </div>

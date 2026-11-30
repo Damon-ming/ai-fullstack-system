@@ -16,9 +16,9 @@ export const ChatDrawer: React.FC = () => {
   return (
     <ErrorBoundary>
       {open ? (
-        <aside className="flex h-full w-64 shrink-0 flex-col border-r border-gray-200 bg-gray-100">
+        <aside className="relative z-10 flex h-full w-[280px] shrink-0 flex-col border-r border-slate-200/80 bg-[#f7f8fc] shadow-[8px_0_28px_-24px_rgba(15,23,42,0.28)] transition-[width] duration-300">
           <DrawerHeader />
-          <div className="space-y-1 px-2 py-2">
+          <div className="space-y-1 px-3 py-3">
             <DrawerNewChat />
             <DrawerUpload />
             <DrawerSearch />
@@ -26,12 +26,12 @@ export const ChatDrawer: React.FC = () => {
           </div>
           <DrawerHistory />
           {/* 账号设置始终在最底部 */}
-          <div className="mt-auto border-t border-gray-200">
+          <div className="mt-auto border-t border-slate-200/80 bg-white/50">
             <DrawerAccount />
           </div>
         </aside>
       ) : (
-        <aside className="flex h-full w-14 shrink-0 flex-col border-r border-gray-200 bg-gray-100">
+        <aside className="relative z-10 flex h-full w-[68px] shrink-0 flex-col border-r border-slate-200/80 bg-[#f7f8fc] shadow-[8px_0_28px_-24px_rgba(15,23,42,0.28)] transition-[width] duration-300">
           <DrawerCollapsed />
         </aside>
       )}

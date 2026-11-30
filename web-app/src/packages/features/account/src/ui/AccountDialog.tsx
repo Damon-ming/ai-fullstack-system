@@ -25,27 +25,27 @@ export function AccountDialog() {
 
   return (
     <div
-      className="fixed inset-0 z-30 grid place-items-center bg-black/40 backdrop-blur-sm"
+      className="fixed inset-0 z-30 grid place-items-center bg-slate-950/35 p-4 backdrop-blur-sm animate-ui-fade-in"
       onClick={closeDialog}
     >
       <section
-        className="w-full max-w-[420px] rounded-2xl bg-white p-6 shadow-2xl"
+        className="w-full max-w-[440px] rounded-[28px] border border-white/80 bg-white p-7 shadow-[0_30px_100px_-32px_rgba(15,23,42,0.42)] animate-ui-rise-in sm:p-8"
         role="dialog"
         aria-modal="true"
         onClick={(event) => event.stopPropagation()}
       >
-        <h2 className="m-0 text-xl font-semibold text-gray-800">
+        <h2 className="m-0 text-xl font-semibold tracking-tight text-slate-800">
           {t("dialog.title")}
         </h2>
-        <p className="mt-1.5 mb-5 text-xs text-gray-400">{t("dialog.hint")}</p>
-        <label className="block text-xs font-semibold text-gray-500">
+        <p className="mb-6 mt-2 text-sm leading-relaxed text-slate-400">{t("dialog.hint")}</p>
+        <label className="block text-xs font-semibold tracking-wide text-slate-600">
           {t("dialog.displayName")}
           <input
             value={draftNickname}
             maxLength={64}
             autoFocus
             onChange={(event) => setDraftNickname(event.target.value)}
-            className="mt-2 block w-full rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-gray-700 outline-0 focus:border-blue-400 focus:bg-white"
+            className="mt-2 block w-full rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3.5 text-sm text-slate-700 outline-0 transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100"
           />
         </label>
         {saveError && <p className="mt-4 text-sm text-red-600">{saveError}</p>}
@@ -56,7 +56,7 @@ export function AccountDialog() {
           <button
             type="button"
             onClick={() => void logout()}
-            className="rounded-xl px-4 py-2 text-red-600 transition hover:bg-red-50"
+            className="rounded-xl px-4 py-2.5 text-sm font-medium text-rose-600 transition hover:bg-rose-50"
           >
             {t("dialog.logout")}
           </button>
@@ -64,7 +64,7 @@ export function AccountDialog() {
             <button
               type="button"
               onClick={closeDialog}
-              className="rounded-xl bg-gray-100 px-5 py-2 text-gray-500 transition hover:bg-gray-200"
+              className="rounded-xl bg-slate-100 px-5 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-200"
             >
               {t("dialog.cancel")}
             </button>
@@ -72,7 +72,7 @@ export function AccountDialog() {
               type="button"
               onClick={() => void save()}
               disabled={saving || !draftNickname.trim()}
-              className="rounded-xl bg-blue-600 px-5 py-2 font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700"
+              className="rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-md shadow-blue-600/20 transition hover:-translate-y-0.5 hover:shadow-lg disabled:cursor-not-allowed disabled:opacity-50"
             >
               {t("dialog.save")}
             </button>

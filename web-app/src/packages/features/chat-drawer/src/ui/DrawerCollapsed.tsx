@@ -6,6 +6,7 @@ import { useDrawerNewChatHook } from "../hook/useDrawerNewChatHook";
 import { useDrawerUploadHook } from "../hook/useDrawerUploadHook";
 import { useDrawerCorpusHook } from "../hook/useDrawerCorpusHook";
 import { useTranslation } from "@ming/i18n";
+import { DrawerIcon } from "./DrawerIcon";
 
 export const DrawerCollapsed: React.FC = () => {
   const { t } = useTranslation("chat-drawer");
@@ -16,44 +17,44 @@ export const DrawerCollapsed: React.FC = () => {
   const { openCorpus } = useDrawerCorpusHook();
 
   return (
-    <div className="flex flex-col items-center gap-2 py-3">
+    <div className="flex flex-col items-center gap-2 py-4">
       <button
         type="button"
-        className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition hover:bg-gray-200 hover:text-gray-600"
+        className="mb-2 flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white shadow-md shadow-blue-500/20 transition hover:-translate-y-0.5"
         onClick={toggle}
         aria-label={t("header.expand")}
       >
-        ☰
+        <DrawerIcon name="expand" />
       </button>
       <button
         type="button"
-        className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition hover:bg-gray-200 hover:text-gray-600"
+        className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-white hover:text-blue-600 hover:shadow-sm"
         onClick={newChat}
         aria-label={t("collapsed.newChat")}
       >
-        ＋
+        <DrawerIcon name="newChat" />
       </button>
       <button
         type="button"
-        className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition hover:bg-gray-200 hover:text-gray-600"
+        className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-white hover:text-blue-600 hover:shadow-sm"
         onClick={openSearch}
         aria-label={t("search")}
       >
-        ⌕
+        <DrawerIcon name="search" />
       </button>
       <button
         type="button"
-        className="flex h-9 w-9 items-center justify-center rounded-lg text-gray-400 transition hover:bg-gray-200 hover:text-gray-600"
+        className="flex h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-white hover:text-blue-600 hover:shadow-sm"
         onClick={openCorpus}
         aria-label={t("corpus.button")}
       >
-        ⊞
+        <DrawerIcon name="corpus" />
       </button>
       <label
-        className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-lg text-gray-400 transition hover:bg-gray-200 hover:text-gray-600"
+        className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-xl text-slate-500 transition hover:bg-white hover:text-blue-600 hover:shadow-sm"
         aria-label={t("collapsed.upload")}
       >
-        ⌁
+        <DrawerIcon name="upload" />
         <input
           hidden
           multiple

@@ -45,12 +45,12 @@ export const ChatPage: React.FC = () => {
   };
 
   return (
-    <div className="relative flex h-full w-full overflow-hidden font-sans text-gray-800 bg-gray-50">
+    <div className="relative flex h-full w-full overflow-hidden bg-[#f3f6fb] font-sans text-slate-800">
       {/* 右上角语言切换小图标 */}
       <button
         type="button"
         onClick={switchLang}
-        className="fixed right-4 top-3 z-50 flex h-8 w-8 items-center justify-center rounded-full bg-white text-sm font-medium text-gray-500 shadow-md transition hover:bg-gray-100 hover:text-gray-700 border border-gray-200"
+        className="fixed right-5 top-4 z-50 flex h-10 items-center justify-center rounded-2xl border border-white/80 bg-white/85 px-3 text-xs font-semibold tracking-wide text-slate-500 shadow-lg shadow-slate-900/5 backdrop-blur transition duration-200 hover:-translate-y-0.5 hover:text-blue-600 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
         aria-label="Switch language"
       >
         {i18n.language === "zh" ? "EN" : "中"}
@@ -67,17 +67,17 @@ export const ChatPage: React.FC = () => {
 
       {/* 上传弹窗 */}
       {upload.status !== "idle" && (
-        <div className="fixed inset-0 z-20 grid place-items-center bg-black/40 backdrop-blur-sm">
+        <div className="fixed inset-0 z-20 grid place-items-center bg-slate-950/35 p-4 backdrop-blur-sm animate-ui-fade-in">
           <section
-            className="w-full max-w-[420px] rounded-3xl border border-gray-100 bg-white px-8 py-8 text-center shadow-2xl"
+            className="w-full max-w-[440px] rounded-[28px] border border-white/80 bg-white px-8 py-9 text-center shadow-[0_30px_100px_-32px_rgba(15,23,42,0.42)] animate-ui-rise-in"
             role="dialog"
             aria-modal="true"
             aria-labelledby="upload-title"
           >
             <div
-              className={`mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-3xl font-extrabold ${
+              className={`mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-[22px] text-3xl font-extrabold shadow-sm ${
                 upload.status === "uploading"
-                  ? "bg-blue-50 text-blue-500 animate-pulse"
+                  ? "bg-blue-50 text-blue-500"
                   : upload.status === "success"
                     ? "bg-emerald-50 text-emerald-600"
                     : "bg-red-50 text-red-500"
@@ -131,7 +131,7 @@ export const ChatPage: React.FC = () => {
               <button
                 type="button"
                 onClick={abortUpload}
-                className="mt-5 min-w-[112px] rounded-xl bg-red-500 px-6 py-2.5 font-bold text-white shadow-lg shadow-red-500/20 transition hover:bg-red-600"
+              className="mt-6 min-w-[120px] rounded-2xl bg-rose-500 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-rose-500/20 transition hover:-translate-y-0.5 hover:bg-rose-600 active:scale-[0.98]"
               >
                 取消上传
               </button>
@@ -139,7 +139,7 @@ export const ChatPage: React.FC = () => {
               <button
                 type="button"
                 onClick={closeUpload}
-                className="mt-5 min-w-[112px] rounded-xl bg-blue-600 px-6 py-2.5 font-bold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700"
+              className="mt-6 min-w-[120px] rounded-2xl bg-blue-600 px-6 py-3 text-sm font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:-translate-y-0.5 hover:bg-blue-700 active:scale-[0.98]"
               >
                 {t("upload.close")}
               </button>

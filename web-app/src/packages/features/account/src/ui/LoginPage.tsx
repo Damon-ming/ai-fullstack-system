@@ -24,17 +24,22 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
   const loading = status === "loading";
 
   return (
-    <div className="flex h-full w-full items-center justify-center bg-gray-50 font-sans">
+    <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-50 via-[#f5f7fc] to-slate-100 px-4 font-sans">
+      <div aria-hidden="true" className="pointer-events-none absolute -left-28 -top-32 h-80 w-80 rounded-full bg-blue-200/30 blur-3xl" />
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -right-24 h-96 w-96 rounded-full bg-indigo-200/30 blur-3xl" />
       <section
-        className="w-full max-w-[360px] rounded-2xl border border-gray-100 bg-white p-8 shadow-xl"
+        className="relative w-full max-w-[420px] rounded-[30px] border border-white/90 bg-white/90 p-7 shadow-[0_28px_90px_-36px_rgba(30,64,175,0.32)] backdrop-blur-xl animate-ui-rise-in sm:p-9"
         role="form"
         aria-label={t("login.title")}
       >
-        <h1 className="m-0 mb-6 text-center text-2xl font-bold text-gray-800">
-          {t("login.title")}
-        </h1>
+        <div className="mb-7 flex flex-col items-center">
+          <span className="mb-4 flex h-14 w-14 items-center justify-center rounded-[20px] bg-gradient-to-br from-blue-500 to-indigo-600 text-2xl text-white shadow-lg shadow-blue-600/25">✦</span>
+          <h1 className="m-0 text-center text-[26px] font-bold tracking-tight text-slate-800">
+            {t("login.title")}
+          </h1>
+        </div>
         {/* 手机号 */}
-        <label className="mb-4 block text-xs font-semibold text-gray-500">
+        <label className="mb-5 block text-xs font-semibold tracking-wide text-slate-600">
           {t("login.phoneLabel")}
           <input
             type="tel"
@@ -42,10 +47,10 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
             value={phone}
             onChange={(e) => setPhone(e.target.value)}
             placeholder={t("login.phonePlaceholder")}
-            className={`mt-1.5 block w-full rounded-xl border bg-gray-50 px-4 py-3 text-gray-700 outline-0 focus:bg-white ${
+            className={`mt-2 block w-full rounded-2xl border bg-slate-50/80 px-4 py-3.5 text-sm text-slate-700 outline-0 transition duration-200 focus:bg-white ${
               phoneError
-                ? "border-red-300 focus:border-red-400"
-                : "border-gray-200 focus:border-blue-400"
+                ? "border-rose-300 focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
+                : "border-slate-200 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
             }`}
             disabled={loading}
           />
@@ -57,7 +62,7 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
         </label>
 
         {/* 首次注册姓名 */}
-        <label className="mb-4 block text-xs font-semibold text-gray-500">
+        <label className="mb-5 block text-xs font-semibold tracking-wide text-slate-600">
           {t("login.nameLabel")}
           <input
             type="text"
@@ -65,10 +70,10 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
             maxLength={64}
             onChange={(e) => setName(e.target.value)}
             placeholder={t("login.namePlaceholder")}
-            className={`mt-1.5 block w-full rounded-xl border bg-gray-50 px-4 py-3 text-gray-700 outline-0 focus:bg-white ${
+            className={`mt-2 block w-full rounded-2xl border bg-slate-50/80 px-4 py-3.5 text-sm text-slate-700 outline-0 transition duration-200 focus:bg-white ${
               nameError
-                ? "border-red-300 focus:border-red-400"
-                : "border-gray-200 focus:border-blue-400"
+                ? "border-rose-300 focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
+                : "border-slate-200 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
             }`}
             disabled={loading}
           />
@@ -78,11 +83,11 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
         </label>
 
         {/* 密码 */}
-        <div className="mb-4 text-xs font-semibold text-gray-500">
+        <div className="mb-5 text-xs font-semibold tracking-wide text-slate-600">
           <label htmlFor="login-password">
             {t("login.passwordLabel")}
           </label>
-          <div className="relative mt-1.5">
+          <div className="relative mt-2">
             <input
               id="login-password"
               type={passwordVisible ? "text" : "password"}
@@ -92,10 +97,10 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !loading) void handleSubmit();
               }}
-              className={`block w-full rounded-xl border bg-gray-50 px-4 py-3 pr-16 text-gray-700 outline-0 focus:bg-white ${
+              className={`block w-full rounded-2xl border bg-slate-50/80 px-4 py-3.5 pr-16 text-sm text-slate-700 outline-0 transition duration-200 focus:bg-white ${
                 passwordError
-                  ? "border-red-300 focus:border-red-400"
-                  : "border-gray-200 focus:border-blue-400"
+                  ? "border-rose-300 focus:border-rose-400 focus:ring-4 focus:ring-rose-100"
+                  : "border-slate-200 focus:border-blue-400 focus:ring-4 focus:ring-blue-100"
               }`}
               disabled={loading}
             />
@@ -105,7 +110,7 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
               aria-label="切换密码可见性"
               aria-pressed={passwordVisible}
               disabled={loading}
-              className="absolute inset-y-0 right-3 flex items-center text-gray-500 hover:text-blue-600 disabled:cursor-not-allowed"
+              className="absolute inset-y-0 right-3 flex items-center rounded-lg px-1 text-slate-400 transition hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 disabled:cursor-not-allowed"
             >
               {passwordVisible ? (
                 <svg
@@ -145,13 +150,13 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
 
         {/* 提交错误 */}
         {submitError && (
-          <div className="mb-4 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-600">
+          <div className="mb-4 rounded-2xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700 animate-ui-fade-in">
             {submitError}
           </div>
         )}
 
         {/* 密码规则提示 */}
-        <p className="m-0 mb-5 text-xs text-gray-400">
+        <p className="m-0 mb-6 text-xs leading-relaxed text-slate-400">
           {t("login.passwordHint")}
         </p>
 
@@ -160,7 +165,7 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
           type="button"
           onClick={() => void handleSubmit()}
           disabled={loading}
-          className="flex w-full items-center justify-center rounded-xl bg-blue-600 py-3 font-semibold text-white shadow-lg shadow-blue-600/20 transition hover:bg-blue-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
+          className="flex w-full items-center justify-center rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 py-3.5 font-semibold text-white shadow-lg shadow-blue-600/20 transition duration-200 hover:-translate-y-0.5 hover:shadow-xl active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loading ? (
             <span className="flex items-center gap-2">
