@@ -35,3 +35,6 @@ services:
       - "80:80"
     networks:
       - proxy-network
+    depends_on:
+      app-server:
+        condition: service_healthy

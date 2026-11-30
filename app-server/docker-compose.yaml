@@ -81,6 +81,10 @@ services:
         condition: service_healthy
       model-gateway:
         condition: service_healthy
-    command: >
-      sh -c "mkdir -p /${APP_NAME}/logs \
-        && python3 -m src.com.damon.ming.main > /${APP_NAME}/logs/app.log 2>&1"
+    command:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p "/${APP_NAME}/logs"
+        exec python3 -m src.com.damon.ming.main > "/${APP_NAME}/logs/app.log" 2>&1
