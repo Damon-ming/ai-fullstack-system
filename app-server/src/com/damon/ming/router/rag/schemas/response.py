@@ -74,8 +74,9 @@ class ChatReferenceData(BaseModel):
 
     fileName: str = Field(..., description="原始文件名")
     pageStart: int | None = Field(None, description="命中 chunk 起始页，从 1 开始")
+    sheetName: str | None = Field(None, description="XLSX 命中内容所在工作表")
     rowStart: int | None = Field(
-        None, description="CSV 命中 chunk 起始数据行，从 1 开始"
+        None, description="CSV/XLSX 命中 chunk 起始数据行，从 1 开始"
     )
     snippet: str = Field(..., description="命中 chunk 正文前 20 个字符")
     uploader: ChatReferenceUploaderData | None = Field(None, description="上传者信息")

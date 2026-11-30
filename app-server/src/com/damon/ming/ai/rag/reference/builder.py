@@ -12,6 +12,7 @@ from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
     PAGE_START,
     ROW_START,
     SECTION_ID,
+    SHEET_NAME,
 )
 from src.com.damon.ming.ai.rag.reference.models import RagReference
 
@@ -22,13 +23,13 @@ def _metadata_positive_int(metadata: dict[str, Any], key: str) -> int | None:
 
 
 def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
-    """按重排后的 section 顺序，生成 PDF 页码或 CSV 行号定位。"""
+    """按重排后的 section 顺序生成 PDF、CSV 或 XLSX 定位信息。"""
     hits_by_section: dict[tuple[str, str], Any] = {}
     for node in raw_nodes:
         metadata = node.metadata
         file_name = metadata.get(FILE_NAME) or metadata.get(FILE_PATH) or ""
         file_type = Path(str(file_name)).suffix.lower()
-        if file_type not in {".pdf", ".csv"}:
+        if file_type not in {".pdf", ".csv", ".xlsx"}:
             continue
 
         file_sha256 = metadata.get(FILE_SHA256)
@@ -61,12 +62,16 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
         file_type = Path(file_name).suffix.lower()
         page_start = None
         row_start = None
+        sheet_name = None
         if file_type == ".pdf":
             page_start = _metadata_positive_int(
                 hit_metadata, PAGE_START
             ) or _metadata_positive_int(hit_metadata, PAGE)
-        elif file_type == ".csv":
+        elif file_type in {".csv", ".xlsx"}:
             row_start = _metadata_positive_int(hit_metadata, ROW_START)
+            if file_type == ".xlsx":
+                value = hit_metadata.get(SHEET_NAME)
+                sheet_name = value if isinstance(value, str) and value else None
 
         references.append(
             RagReference(
@@ -76,6 +81,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
                 file_name=file_name,
                 page_start=page_start,
                 row_start=row_start,
+                sheet_name=sheet_name,
                 snippet=" ".join(hit.text.split())[:20],
             )
         )

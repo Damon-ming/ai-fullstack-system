@@ -11,6 +11,7 @@ class RagReference:
     file_name: str
     page_start: int | None
     row_start: int | None
+    sheet_name: str | None
     snippet: str
 
 
