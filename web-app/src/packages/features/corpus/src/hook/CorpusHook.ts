@@ -51,7 +51,7 @@ export function useCorpusModalHook() {
   const open = useCorpusStore((s: CorpusState) => s.open);
   const openCorpus = useCorpusStore((s: CorpusState) => s.openCorpus);
   const closeCorpus = useCorpusStore((s: CorpusState) => s.closeCorpus);
-  const { data, isLoading, isError, refetch } = useCorpusQuery();
+  const { data, isLoading, isFetching, isError, refetch } = useCorpusQuery();
   const [pendingDelete, setPendingDelete] = useState<CorpusViewNode | null>(
     null,
   );
@@ -72,6 +72,8 @@ export function useCorpusModalHook() {
     openCorpus();
     refetch();
   }, [openCorpus, refetch]);
+
+  const refresh = useCallback(() => refetch(), [refetch]);
 
   const confirmDelete = useCallback(async () => {
     if (!pendingDelete?.file_id || deleting) return;
@@ -155,7 +157,9 @@ export function useCorpusModalHook() {
     allExpanded: collapsiblePaths.every((path) => !collapsedPaths.has(path)),
     totalFileCount,
     isLoading,
+    isFetching,
     isError,
+    refresh,
     currentUserId: profile.userId,
     pendingDelete,
     setPendingDelete,

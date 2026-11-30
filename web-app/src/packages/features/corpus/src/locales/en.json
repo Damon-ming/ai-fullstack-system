@@ -8,6 +8,7 @@
     "fileCount": "{{count}} files total",
     "collapseAll": "Collapse all",
     "expandAll": "Expand all",
+    "refresh": "Refresh list",
     "delete": "Delete file",
     "download": "Download file",
     "downloading": "Downloading...",

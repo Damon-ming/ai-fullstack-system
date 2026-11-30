@@ -8,6 +8,7 @@ export interface CorpusResources {
     fileCount: string;
     collapseAll: string;
     expandAll: string;
+    refresh: string;
     delete: string;
     download: string;
     downloading: string;

@@ -11,6 +11,7 @@ export type IconName =
   | "search"
   | "upload"
   | "download"
+  | "refresh"
   | "corpus"
   | "pin"
   | "trash"
@@ -81,6 +82,14 @@ const paths: Record<IconName, ReactNode> = {
     <>
       <path d="M12 4v12m0 0 4.5-4.5M12 16l-4.5-4.5" />
       <path d="M5 16v3a1.5 1.5 0 0 0 1.5 1.5h11A1.5 1.5 0 0 0 19 19v-3" />
+    </>
+  ),
+  refresh: (
+    <>
+      <path d="M20 7v5h-5" />
+      <path d="M4 17a9 9 0 0 0 15-5" />
+      <path d="M4 7v5h5" />
+      <path d="M20 17a9 9 0 0 1-15-5" />
     </>
   ),
   corpus: (

@@ -191,7 +191,9 @@ export function CorpusModal() {
     allExpanded,
     totalFileCount,
     isLoading,
+    isFetching,
     isError,
+    refresh,
     currentUserId,
     setPendingDelete,
     pendingDelete,
@@ -269,6 +271,20 @@ export function CorpusModal() {
                 title={t("corpus.expandAll")}
               >
                 <Icon name="expandAll" className="h-4 w-4" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                cooldownMs={400}
+                disabled={isFetching}
+                onClick={() => void refresh()}
+                aria-label={t("corpus.refresh")}
+                title={t("corpus.refresh")}
+              >
+                <Icon
+                  name="refresh"
+                  className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
+                />
               </Button>
             </div>
             <TreeItem

@@ -8,6 +8,7 @@
     "fileCount": "共 {{count}} 个文件",
     "collapseAll": "全部折叠",
     "expandAll": "全部展开",
+    "refresh": "刷新列表",
     "delete": "删除文件",
     "download": "下载文件",
     "downloading": "下载中...",
