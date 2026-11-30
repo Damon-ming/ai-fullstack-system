@@ -9,7 +9,13 @@ const log = createLogger("chat-chatroom/hook/sendStream");
 
 /** 格式化消息时间戳（unix秒 → 本地时间字符串）供 UI 直接渲染 */
 export function formatMessageTime(unixSeconds: number | undefined): string {
-  return unixSeconds ? new Date(unixSeconds * 1000).toLocaleTimeString() : "";
+  if (unixSeconds === undefined || !Number.isFinite(unixSeconds)) return "";
+
+  const date = new Date(unixSeconds * 1000);
+  if (Number.isNaN(date.getTime())) return "";
+
+  const pad = (value: number) => String(value).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 /**
