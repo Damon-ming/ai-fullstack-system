@@ -1,4 +1,21 @@
 import type { DataApiResponse } from "@ming/data-layer";
+
+/** RAG 命中的文件来源及文件内定位信息 */
+export interface ChatReference {
+  fileName: string;
+  location: {
+    type: string;
+    start?: number | null;
+    path?: string | null;
+    sheetName?: string | null;
+  } | null;
+  snippet: string;
+  uploader?: {
+    userId: number;
+    name: string;
+  } | null;
+}
+
 /** 后端 LLM 实际返回内容（正文为纯文本，推理文本随正文一并下发） */
 export interface ChatRoomResult {
   /** 回答正文（纯文本） */
@@ -11,6 +28,8 @@ export interface ChatRoomResult {
   queryAt: number;
   /** 回答完成时间戳（Unix 秒，与历史记录一致） */
   answeredAt: number;
+  /** 本轮 RAG 检索命中的来源 */
+  references?: ChatReference[];
 }
 /** 后端 data 层：data 字段包裹 LLM 返回值（与 BaseLLMSuccessData 结构对齐） */
 export interface ChatRoomSyncData {
@@ -38,6 +57,8 @@ export interface ChatStartData {
 /** SSE done 事件携带与数据库一致的回答完成时间 */
 export interface ChatDoneData {
   answeredAt: number;
+  /** 本轮 RAG 检索命中的来源 */
+  references?: ChatReference[];
 }
 
 /**

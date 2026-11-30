@@ -50,19 +50,20 @@ async def _build_prompt_messages(
     references: list[ChatReferenceData] = []
     for reference in rag_context.references:
         uploader = uploader_map.get(reference.file_id or "")
+        location_data = (
+            ChatReferenceLocationData(
+                type=reference.location.type,
+                start=reference.location.start,
+                path=reference.location.path,
+                sheetName=reference.location.sheet_name,
+            )
+            if reference.location
+            else None
+        )
         references.append(
             ChatReferenceData(
                 fileName=reference.file_name,
-                location=(
-                    ChatReferenceLocationData(
-                        type=reference.location.type,
-                        start=reference.location.start,
-                        sheetName=reference.location.sheet_name,
-                    )
-                    if reference.location
-                    else None
-                ),
-                headingPath=reference.heading_path,
+                location=location_data,
                 snippet=reference.snippet,
                 uploader=(
                     ChatReferenceUploaderData(

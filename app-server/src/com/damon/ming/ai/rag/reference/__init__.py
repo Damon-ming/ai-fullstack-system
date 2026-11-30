@@ -2,6 +2,7 @@
 
 from src.com.damon.ming.ai.rag.reference.builder import ReferenceBuilder
 from src.com.damon.ming.ai.rag.reference.models import (
+    CoordinateLocationType,
     RagContext,
     RagReference,
     RagReferenceLocation,
@@ -9,6 +10,7 @@ from src.com.damon.ming.ai.rag.reference.models import (
 )
 
 __all__ = [
+    "CoordinateLocationType",
     "RagContext",
     "RagReference",
     "RagReferenceLocation",

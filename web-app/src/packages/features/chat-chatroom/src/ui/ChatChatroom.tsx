@@ -11,6 +11,7 @@ import {
   useChatSendStreamHook,
   formatMessageTime,
 } from "../hook/useChatSendStreamHook";
+import { useChatReferenceDisplayHook } from "../hook/useChatReferenceDisplayHook";
 import { useTranslation } from "@ming/i18n";
 import type { ChatMessage } from "../hook/types";
 
@@ -106,6 +107,7 @@ export const ChatChatroom: React.FC = () => {
   const { input, setInput, sending, messages, setMessages, reason, setReason } =
     useChatMessageStateHook();
   const { sendStream, abortStream } = useChatSendStreamHook();
+  const { formatReference } = useChatReferenceDisplayHook();
   const send = sendStream;
 
   const messageContainerRef = useRef<HTMLDivElement>(null);
@@ -215,6 +217,41 @@ export const ChatChatroom: React.FC = () => {
                 >
                   <MessageBody message={message} setMessages={setMessages} />
                 </div>
+                {message.role === "assistant" &&
+                  Boolean(message.references?.length) && (
+                    <section
+                      aria-label={t("references")}
+                      className="mt-2 space-y-2"
+                    >
+                      <h3 className="px-1 text-xs font-medium text-gray-500">
+                        {t("references")}
+                      </h3>
+                      {message.references?.map((reference, index) => {
+                        const display = formatReference(reference);
+                        return (
+                          <article
+                            key={`${reference.fileName}-${index}`}
+                            className="rounded-xl border border-gray-200 bg-white/80 px-3 py-2 text-xs leading-relaxed text-gray-600"
+                          >
+                            <div className="break-words font-medium text-gray-700">
+                              {display.uploaderLabel}
+                              {display.fileName}
+                              {display.locationLabel && (
+                                <span className="font-normal text-gray-500">
+                                  {` · ${display.locationLabel}`}
+                                </span>
+                              )}
+                            </div>
+                            {display.snippet && (
+                              <p className="mt-1 break-words text-gray-500">
+                                {display.snippet}
+                              </p>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </section>
+                  )}
                 {message.timestamp !== undefined && !message.pending && (
                   <div
                     className={`mt-1 text-xs text-gray-400 ${

@@ -5,6 +5,14 @@
   "reasonToggle": "Deep Reasoning",
   "copy": "Copy",
   "copied": "Copied",
+  "references": "Sources",
+  "referenceLocation": {
+    "page": "Page {{start}}",
+    "row": "Row {{start}}",
+    "slide": "Slide {{start}}",
+    "line": "Line {{start}}",
+    "sheet": "Sheet {{sheetName}}"
+  },
   "scrollToBottom": "Scroll to bottom",
   "scrollToBottomAria": "Scroll to bottom",
   "welcome": {

@@ -92,7 +92,6 @@ class ReferenceBuilder:
             file_type = Path(file_name).suffix.lower()
             source_engine = self._extension_engine_map.get(file_type)
             location = None
-            heading_path = None
             if source_engine in {"pdf", "doc"}:
                 page_start = _metadata_positive_int(
                     hit_metadata, PAGE_START
@@ -124,7 +123,10 @@ class ReferenceBuilder:
             elif source_engine in {"md", "html"}:
                 value = hit_metadata.get(HEADING_PATH)
                 if isinstance(value, str) and value.strip():
-                    heading_path = value.strip()
+                    location = RagReferenceLocation(
+                        type="heading",
+                        path=value.strip(),
+                    )
             elif source_engine == "text":
                 line_start = _metadata_positive_int(hit_metadata, LINE_START)
                 if line_start is not None:
@@ -142,7 +144,6 @@ class ReferenceBuilder:
                     ),
                     file_name=file_name,
                     location=location,
-                    heading_path=heading_path,
                     snippet=" ".join(hit.text.split())[:20],
                 )
             )

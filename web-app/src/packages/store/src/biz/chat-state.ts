@@ -17,6 +17,22 @@ export const useChatUiStore = createAppStore<ChatUiState>((set) => ({
   resetSession: () => set((state) => ({ sessionId: state.sessionId + 1 })),
 }));
 
+/** RAG 命中的文件来源及文件内定位信息。 */
+export interface ChatReference {
+  fileName: string;
+  location: {
+    type: string;
+    start?: number | null;
+    path?: string | null;
+    sheetName?: string | null;
+  } | null;
+  snippet: string;
+  uploader?: {
+    userId: number;
+    name: string;
+  } | null;
+}
+
 // Chat 消息交互状态：只负责输入、消息和发送过程。
 export interface ChatMessage {
   /** 客户端消息 key（React key + 更新定位），与服务端轮次 id 是两个概念 */
@@ -24,6 +40,8 @@ export interface ChatMessage {
   /** 消息正文（用户提问 / 助手回答） */
   content: string;
   role: "user" | "assistant";
+  /** 本轮 RAG 检索命中的来源；历史加载暂不包含此字段 */
+  references?: ChatReference[];
   /**
    * 是否仍在等待服务端交付（占位态）。
    * 用显式标记而不是「content === 占位文案」判断：模型真实输出

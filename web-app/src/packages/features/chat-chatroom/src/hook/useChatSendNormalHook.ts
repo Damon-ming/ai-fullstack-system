@@ -90,6 +90,7 @@ export function useChatSendNormalHook() {
                   // 推理文本随正文一并下发；为空则不写，避免空气泡清理误判
                   reasoning: result.reasoning || undefined,
                   timestamp: result.answeredAt,
+                  references: result.references ?? [],
                   pending: false,
                 }
               : msg;

@@ -3,15 +3,17 @@
 from dataclasses import dataclass
 from typing import Literal, TypeAlias
 
-ReferenceLocationType: TypeAlias = Literal["page", "row", "slide", "line"]
+CoordinateLocationType: TypeAlias = Literal["page", "row", "slide", "line"]
+ReferenceLocationType: TypeAlias = CoordinateLocationType | Literal["heading"]
 
 
 @dataclass(frozen=True)
 class RagReferenceLocation:
-    """单条来源定位；start 的单位由 type 指定。"""
+    """单条来源定位；字段含义由 type 决定。"""
 
     type: ReferenceLocationType
-    start: int
+    start: int | None = None
+    path: str | None = None
     sheet_name: str | None = None
 
 
@@ -22,7 +24,6 @@ class RagReference:
     file_id: str | None
     file_name: str
     location: RagReferenceLocation | None
-    heading_path: str | None
     snippet: str
 
 

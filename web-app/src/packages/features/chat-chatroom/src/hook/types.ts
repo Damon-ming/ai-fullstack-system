@@ -1,10 +1,11 @@
 // web-app/src/packages/features/chat-chatroom/src/hook/types.ts
+import type { ChatReference } from "@ming/store/biz/chat-state";
+
 /**
  * 模块内部 UI ↔ Hook 通讯类型。
  *
- * 定义 chat-chatroom 模块的消息类型，避免 UI 层直连 @ming/store 内部类型。
- * store 的 chat-state.ts 实现此接口，但 feature 模块通过本类型引用，
- * 不直接 import store 类型定义。
+ * 定义 chat-chatroom 模块的 UI ↔ Hook 消息视图类型，避免 UI 层直接依赖 store。
+ * 消息内的 ChatReference 复用 store 中的 canonical 状态类型，避免重复定义。
  */
 
 /** 单条聊天消息（feature 层视图模型，独立于 store 实现） */
@@ -14,6 +15,8 @@ export interface ChatMessage {
   /** 消息正文（用户提问 / 助手回答） */
   content: string;
   role: "user" | "assistant";
+  /** 本轮 RAG 检索命中的来源 */
+  references?: ChatReference[];
   /**
    * 是否仍在等待服务端交付（占位态）。
    * 用显式标记而不是「content === 占位文案」判断：模型真实输出
@@ -35,4 +38,12 @@ export interface ChatMessage {
   queryAt?: number;
   /** 消息时间（Unix 秒）：用户消息为提问时间，助手消息为最后更新时间 */
   timestamp?: number;
+}
+
+/** Hook 生成的来源展示数据；UI 只负责呈现字段。 */
+export interface ChatReferenceDisplay {
+  uploaderLabel: string;
+  fileName: string;
+  locationLabel: string;
+  snippet: string;
 }

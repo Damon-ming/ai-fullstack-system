@@ -70,13 +70,14 @@ class ChatReferenceUploaderData(BaseModel):
 
 
 class ChatReferenceLocationData(BaseModel):
-    """文件内定位；start 单位由 type 指定。"""
+    """文件内定位信息；type 值由 RAG 定义，响应层不维护类型清单。"""
 
-    type: str = Field(..., description="定位类型，由文件格式决定")
-    start: int = Field(
-        ...,
-        description="起始位置；type 为 slide 时保持 0-based slide_index",
+    type: str = Field(..., description="定位类型，由 RAG 来源定位模型定义")
+    start: int | None = Field(
+        None,
+        description="数字位置；type 为 slide 时保持 0-based slide_index",
     )
+    path: str | None = Field(None, description="标题路径等层级位置")
     sheetName: str | None = Field(None, description="XLSX 工作表名")
 
 
@@ -85,10 +86,8 @@ class ChatReferenceData(BaseModel):
 
     fileName: str = Field(..., description="原始文件名")
     location: ChatReferenceLocationData | None = Field(
-        None, description="文件内定位信息；独立图片等来源可能没有位置"
-    )
-    headingPath: str | None = Field(
-        None, description="Markdown/HTML 命中内容的标题层级路径"
+        None,
+        description="文件内定位信息；独立图片等来源可能没有位置",
     )
     snippet: str = Field(..., description="命中 chunk 正文前 20 个字符")
     uploader: ChatReferenceUploaderData | None = Field(None, description="上传者信息")

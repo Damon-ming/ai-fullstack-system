@@ -185,7 +185,11 @@ export function useChatSendStreamHook() {
               setMessages((prev) =>
                 prev.map((msg) =>
                   msg.id === assistantMsgId
-                    ? { ...msg, timestamp: doneData.answeredAt }
+                    ? {
+                        ...msg,
+                        timestamp: doneData.answeredAt,
+                        references: doneData.references ?? [],
+                      }
                     : msg,
                 ),
               );

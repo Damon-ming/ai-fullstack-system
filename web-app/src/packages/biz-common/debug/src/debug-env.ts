@@ -1,4 +1,6 @@
 // web-app/src/packages/biz-common/debug/src/debug-env.ts
+/// <reference path="./import-meta-env.d.ts" />
+
 /**
  * 环境标志模块 —— 构建时默认值 + 运行时初始化。
  *

@@ -5,6 +5,14 @@ export interface ChatChatroomResources {
   reasonToggle: string;
   copy: string;
   copied: string;
+  references: string;
+  referenceLocation: {
+    page: "第 {{start}} 页";
+    row: "第 {{start}} 行";
+    slide: "第 {{start}} 张幻灯片";
+    line: "第 {{start}} 行";
+    sheet: "工作表 {{sheetName}}";
+  };
   scrollToBottom: string;
   scrollToBottomAria: string;
   welcome: {
