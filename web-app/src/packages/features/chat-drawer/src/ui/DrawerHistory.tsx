@@ -2,7 +2,7 @@
 import React from "react";
 import { useDrawerHistoryHook } from "../hook/useDrawerHistoryHook";
 import { useTranslation } from "@ming/i18n";
-import { Button, Dialog, Icon } from "@ming/ui-common";
+import { Button, Dialog, Icon, useClickThrottle } from "@ming/ui-common";
 
 export const DrawerHistory: React.FC = () => {
   const { t } = useTranslation("chat-drawer");
@@ -23,6 +23,9 @@ export const DrawerHistory: React.FC = () => {
     loadMore,
     isLoadingMore,
   } = useDrawerHistoryHook();
+  const throttledSelectChat = useClickThrottle(selectChat);
+  const throttledPin = useClickThrottle(pin);
+  const throttledUnpin = useClickThrottle(unpin);
 
   // 滚动接近底部时加载下一页：历史会话可能远超首屏加载的 20 条
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
@@ -86,7 +89,7 @@ export const DrawerHistory: React.FC = () => {
               >
                 <button
                   type="button"
-                  onClick={() => selectChat(item.conversationId)}
+                  onClick={() => throttledSelectChat(item.conversationId)}
                   className="h-full min-w-0 flex-1 truncate px-3 text-left focus-visible:outline-none"
                 >
                   {item.title}
@@ -96,7 +99,7 @@ export const DrawerHistory: React.FC = () => {
                     type="button"
                     title={t("history.unpin")}
                     aria-label={t("history.unpin")}
-                    onClick={() => unpin(item.conversationId)}
+                    onClick={() => throttledUnpin(item.conversationId)}
                     className="flex h-8 w-8 items-center justify-center rounded-lg text-blue-600 transition hover:bg-blue-50 hover:text-blue-700"
                   >
                     <Icon name="pin" className="h-4 w-4 fill-blue-100" />
@@ -106,7 +109,7 @@ export const DrawerHistory: React.FC = () => {
                     type="button"
                     title={t("history.pin")}
                     aria-label={t("history.pin")}
-                    onClick={() => pin(item.conversationId)}
+                    onClick={() => throttledPin(item.conversationId)}
                     className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 opacity-0 transition hover:bg-blue-50 hover:text-blue-600 group-hover:opacity-100 group-focus-within:opacity-100"
                   >
                     <Icon name="pin" className="h-4 w-4" />
@@ -164,6 +167,7 @@ export const DrawerHistory: React.FC = () => {
               <Button
                 variant="danger"
                 size="sm"
+                cooldownMs={400}
                 onClick={confirmDeleteHistory}
               >
                 {t("history.confirmDelete")}

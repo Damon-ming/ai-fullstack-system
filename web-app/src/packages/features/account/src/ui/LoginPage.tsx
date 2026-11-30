@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useLoginPageHook } from "../hook/AccountHook";
 import { useTranslation } from "@ming/i18n";
-import { Button, Icon, TextField } from "@ming/ui-common";
+import { Button, Icon, TextField, useClickThrottle } from "@ming/ui-common";
 
 export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
   const { t } = useTranslation("account");
@@ -25,6 +25,7 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
 
   const loading = status === "loading";
   const busy = loading || status === "success";
+  const throttledSubmit = useClickThrottle(handleSubmit);
 
   return (
     <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-blue-50 via-[#f5f7fc] to-slate-100 px-4 font-sans">
@@ -85,7 +86,7 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
               onChange={(e) => setPassword(e.target.value)}
               placeholder={t("login.passwordPlaceholder")}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !loading) void handleSubmit();
+                if (e.key === "Enter" && !loading) void throttledSubmit();
               }}
               className={`ui-text-field pr-16 ${passwordError ? "ui-text-field-error" : ""}`}
               disabled={loading}
@@ -130,7 +131,7 @@ export function LoginPage({ onSuccess }: Readonly<{ onSuccess: () => void }>) {
 
         {/* 登录按钮 */}
         <Button
-          onClick={() => void handleSubmit()}
+          onClick={() => void throttledSubmit()}
           variant={busy ? "secondary" : "primary"}
           disabled={busy}
           aria-label={busy ? t("login.submitting") : undefined}

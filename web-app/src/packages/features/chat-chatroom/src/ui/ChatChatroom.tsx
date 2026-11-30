@@ -14,7 +14,7 @@ import {
 import { useChatReferenceDisplayHook } from "../hook/useChatReferenceDisplayHook";
 import { useTranslation } from "@ming/i18n";
 import type { ChatMessage } from "../hook/types";
-import { Icon } from "@ming/ui-common";
+import { Icon, useClickThrottle } from "@ming/ui-common";
 
 /**
  * 单条消息内容渲染 —— 替代原嵌套三元，用早期返回扁平化分支。
@@ -115,6 +115,8 @@ export const ChatChatroom: React.FC = () => {
     downloadErrorFileId,
   } = useChatReferenceDisplayHook();
   const send = sendStream;
+  const throttledSend = useClickThrottle(send);
+  const throttledDownloadReference = useClickThrottle(downloadReference);
 
   const messageContainerRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
@@ -246,7 +248,7 @@ export const ChatChatroom: React.FC = () => {
                             }
                             onClick={() =>
                               reference.fileId &&
-                              void downloadReference(reference.fileId)
+                              void throttledDownloadReference(reference.fileId)
                             }
                             aria-label={`${t("downloadReference")}: ${display.fileName}`}
                             title={
@@ -369,7 +371,7 @@ export const ChatChatroom: React.FC = () => {
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
                   e.preventDefault();
-                  send();
+                  throttledSend();
                 }
               }}
               placeholder={t("input.placeholder")}
@@ -388,7 +390,7 @@ export const ChatChatroom: React.FC = () => {
             ) : (
               <button
                 type="button"
-                onClick={() => void send()}
+                onClick={() => void throttledSend()}
                 aria-label={t("input.sendAria")}
                 disabled={!input.trim()}
                 className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/20 transition-all hover:-translate-y-0.5 hover:shadow-lg active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:bg-none disabled:text-slate-400 disabled:shadow-none"

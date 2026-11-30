@@ -134,6 +134,7 @@ function TreeItem({
               variant="ghost"
               size="sm"
               role="menuitem"
+              cooldownMs={400}
               disabled={!node.file_id || downloadingFileId !== null}
               className="min-h-9 w-full justify-start rounded-lg px-3 py-1.5 text-left text-sm font-medium"
               onClick={() => {
@@ -328,6 +329,7 @@ export function CorpusModal() {
             <Button
               variant="danger"
               size="sm"
+              cooldownMs={400}
               disabled={deleting}
               onClick={() => void confirmDelete()}
             >

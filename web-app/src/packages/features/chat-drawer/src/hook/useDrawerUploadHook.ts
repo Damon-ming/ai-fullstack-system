@@ -4,6 +4,7 @@ import { uploadFiles as uploadFilesFromApi } from "@ming/feature-upload-api";
 import { useChatUploadStore } from "@ming/store/biz/upload-state";
 import { useTranslation } from "@ming/i18n";
 import { createLogger } from "@ming/core-log";
+import { useClickThrottle } from "@ming/ui-common";
 
 const log = createLogger("chat-drawer/upload");
 
@@ -95,10 +96,12 @@ export function useDrawerUploadHook() {
     }
   };
 
+  const throttledHandleUpload = useClickThrottle(handleUpload);
+
   return {
     upload,
     message,
-    handleUpload,
+    handleUpload: throttledHandleUpload,
     abortUpload,
     failedFiles: upload.failedFiles,
   };
