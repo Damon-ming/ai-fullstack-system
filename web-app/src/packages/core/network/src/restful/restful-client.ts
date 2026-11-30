@@ -1,5 +1,6 @@
 // web-app/src/packages/core/network/src/restful/restful-client.ts
 import axios, {
+  AxiosHeaders,
   AxiosHeaderValue,
   AxiosInstance,
   AxiosResponse,
@@ -29,10 +30,11 @@ export class RestfulClient {
   ): NormalizedRequest {
     const headers: Record<string, string> = {};
     if (cfg.headers) {
-      // AxiosHeaders 类型上没有 forEach 方法，直接调用会报编译错误。作者用 as any "骗过"编译器，让它允许调用。
-      (cfg.headers as any).forEach?.((value: AxiosHeaderValue, key: string) => {
-        if (value != null) headers[key] = String(value);
-      });
+      AxiosHeaders.from(cfg.headers).forEach(
+        (value: AxiosHeaderValue, key: string) => {
+          if (value != null) headers[key] = String(value);
+        },
+      );
     }
     return {
       url: cfg.url ?? "",
@@ -59,9 +61,11 @@ export class RestfulClient {
       target.responseType = normalized.responseType as any;
     if (normalized.signal) target.signal = normalized.signal;
     // 把一个对象，变成一个"键值对数组"，
+    const headers = AxiosHeaders.from(target.headers);
     Object.entries(normalized.headers).forEach(([key, value]) => {
-      (target.headers as any).set?.(key, value);
+      headers.set(key, value);
     });
+    target.headers = headers as InternalAxiosRequestConfig["headers"];
     return target;
   }
 
