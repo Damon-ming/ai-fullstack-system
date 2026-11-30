@@ -236,7 +236,13 @@ export function useLoginPageHook(
       setStatus("success");
       onSuccess();
     } catch (err: unknown) {
-      setSubmitError(getAccountErrorMessage(err, "登录失败，请稍后重试"));
+      const message = getAccountErrorMessage(err, "登录失败，请稍后重试");
+      if (err instanceof Error) {
+        log.error("登录失败", err);
+      } else {
+        log.warn("登录失败", { message });
+      }
+      setSubmitError(message);
       setStatus("error");
     }
   }, [phone, password, name, onSuccess]);

@@ -1,7 +1,6 @@
 // web-app/src/packages/core/network/src/restful/restful-client.ts
 import axios, {
   AxiosHeaders,
-  AxiosHeaderValue,
   AxiosInstance,
   AxiosResponse,
   InternalAxiosRequestConfig,
@@ -30,8 +29,8 @@ export class RestfulClient {
   ): NormalizedRequest {
     const headers: Record<string, string> = {};
     if (cfg.headers) {
-      AxiosHeaders.from(cfg.headers).forEach(
-        (value: AxiosHeaderValue, key: string) => {
+      Object.entries(AxiosHeaders.from(cfg.headers).toJSON()).forEach(
+        ([key, value]) => {
           if (value != null) headers[key] = String(value);
         },
       );
@@ -74,8 +73,12 @@ export class RestfulClient {
   ): NormalizedResponse<T> {
     const headers: Record<string, string> = {};
     if (response.headers) {
-      (response.headers as any).forEach?.((value: string, key: string) => {
-        headers[key] = value;
+      const responseHeaders = response.headers as unknown as {
+        toJSON?: () => Record<string, unknown>;
+      };
+      const sourceHeaders = responseHeaders.toJSON?.() ?? response.headers;
+      Object.entries(sourceHeaders).forEach(([key, value]) => {
+        headers[key] = String(value);
       });
     }
     return {

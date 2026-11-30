@@ -9,7 +9,9 @@ export function formatBody(body: unknown): string {
   if (body instanceof FormData) {
     const entries: string[] = [];
     body.forEach((value, key) => {
-      if (value instanceof File) {
+      if (isSensitiveKey(key)) {
+        entries.push(`${key}=[REDACTED]`);
+      } else if (value instanceof File) {
         entries.push(`${key}=<File:${value.name}(${value.size}B)>`);
       } else {
         entries.push(`${key}=${String(value).slice(0, 100)}`);
@@ -22,13 +24,19 @@ export function formatBody(body: unknown): string {
   }
   if (typeof body === "object") {
     try {
-      const json = JSON.stringify(body);
+      const json = JSON.stringify(body, (key, value: unknown) =>
+        isSensitiveKey(key) ? "[REDACTED]" : value,
+      );
       return json.length > 500 ? json.slice(0, 500) + "..." : json;
     } catch {
       return String(body);
     }
   }
   return String(body).slice(0, 200);
+}
+
+function isSensitiveKey(key: string): boolean {
+  return /password|token|secret|authorization|api[-_]?key/i.test(key);
 }
 
 /** 格式化耗时：毫秒 → 人类可读字符串 */
