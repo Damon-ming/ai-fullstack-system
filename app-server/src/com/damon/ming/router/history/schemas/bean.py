@@ -1,4 +1,6 @@
 # app-server/src/com/damon/ming/router/history/schemas/bean.py
+from typing import Any
+
 from pydantic import BaseModel, Field
 from src.com.damon.ming.schemas.response import BaseBizFailedData
 
@@ -12,6 +14,9 @@ class HistoryTurnItem(BaseModel):
     query: str = Field(..., description="用户提问")
     reasoning: str = Field("", description="推理过程（未开启推理时为空）")
     content: str = Field(..., description="助手回答正文")
+    references: list[dict[str, Any]] = Field(
+        default_factory=list, description="本轮检索到的来源"
+    )
     errorMsg: str = Field("", description="本轮异常提示（用户可见文案，成功时为空）")
     queryAt: str = Field("", description="提问时间 ISO8601")
     firstTokenAt: str = Field(

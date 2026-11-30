@@ -15,6 +15,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -25,7 +26,9 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from src.com.damon.ming.app.tables.base import _NOW, metadata
 
 # ---------------------------------------------------------------------------
@@ -72,6 +75,12 @@ history_turns = Table(
     # 推理走模型原生通道，未开启推理时为 NULL
     Column("reasoning", Text, nullable=True),
     Column("content", Text, nullable=False),
+    Column(
+        "references",
+        JSONB,
+        nullable=False,
+        server_default=text("'[]'::jsonb"),
+    ),
     # 流式轮次先创建 processing 记录，再逐包更新内容。
     Column("status", String(24), nullable=False),
     # 最近一次成功提交的 SSE 包元数据，用于安全识别事务重试。
@@ -106,6 +115,7 @@ class HistoryTurnRow:
     last_chunk_type: str | None
     last_chunk_hash: str | None
     reasoning: str | None = None
+    references: list[dict[str, Any]] | None = None
     error_msg: str | None = None
     query_at: datetime | None = None
     first_token_at: datetime | None = None

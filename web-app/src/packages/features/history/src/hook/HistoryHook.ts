@@ -44,6 +44,7 @@ interface HistoryTurnRecord {
   query?: unknown;
   reasoning?: unknown;
   content?: unknown;
+  references?: unknown;
   errorMsg?: unknown;
   queryAt?: unknown;
   firstTokenAt?: unknown;
@@ -96,6 +97,9 @@ function parseTurn(raw: unknown): HistoryTurn {
     query: parseStringValue(t.query),
     reasoning: parseStringValue(t.reasoning),
     content: parseStringValue(t.content),
+    references: Array.isArray(t.references)
+      ? (t.references as HistoryTurn["references"])
+      : [],
     errorMsg: parseStringValue(t.errorMsg),
     queryAt: parseStringValue(t.queryAt),
     firstTokenAt: parseStringValue(t.firstTokenAt),
@@ -155,6 +159,7 @@ export function turnsToChatMessages(
       messages.push({
         id: `${turn.turnId}_a`,
         content: turn.content,
+        references: turn.references.length ? turn.references : undefined,
         role: "assistant",
         reasoning: turn.reasoning || undefined,
         errorMsg: turn.errorMsg || undefined,

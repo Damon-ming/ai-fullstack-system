@@ -9,6 +9,7 @@
 """
 
 from datetime import datetime
+from typing import Any
 
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.history import history_store
@@ -31,6 +32,7 @@ def _turn_to_item(row) -> HistoryTurnItem:
         query=row.query,
         reasoning=row.reasoning or "",
         content=row.content,
+        references=row.references or [],
         errorMsg=row.error_msg or "",
         queryAt=iso_format(row.query_at),
         firstTokenAt=iso_format(row.first_token_at),
@@ -138,6 +140,7 @@ class HistoryService:
         reasoning_done_at: datetime | None,
         answered_at: datetime,
         error_msg: str | None = None,
+        references: list[dict[str, Any]] | None = None,
     ) -> str:
         """写入一轮对话。
 
@@ -159,6 +162,7 @@ class HistoryService:
             reasoning_done_at=reasoning_done_at,
             answered_at=answered_at,
             error_msg=error_msg,
+            references=references,
         )
 
     @staticmethod
@@ -200,7 +204,8 @@ class HistoryService:
         status: str,
         answered_at: datetime,
         error_msg: str | None = None,
+        references: list[dict[str, Any]] | None = None,
     ) -> bool:
         return history_store.finish_streaming_turn(
-            turn_id, status, answered_at, error_msg
+            turn_id, status, answered_at, error_msg, references
         )

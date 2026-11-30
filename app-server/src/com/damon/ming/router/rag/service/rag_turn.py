@@ -13,6 +13,7 @@ rag_router 把本轮交付内容喂进来：
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
+from typing import Any
 
 from src.com.damon.ming.ai.inference.base_inference import STREAM_TYPE_REASONING
 from src.com.damon.ming.app.thread_pools import run_in_pool
@@ -57,6 +58,7 @@ class RagTurnRecorder:
 
         self._content_parts: list[str] = []
         self._reasoning_parts: list[str] = []
+        self._references: list[dict[str, Any]] = []
         self._first_token_at: datetime | None = None
         self._reasoning_done_at: datetime | None = None
         self._answered_at: datetime | None = None
@@ -103,6 +105,10 @@ class RagTurnRecorder:
         self._error_msg = msg
         if msg:
             self._status = "failed"
+
+    def set_references(self, references: list[dict[str, Any]]) -> None:
+        """记录本轮回答使用的来源快照，随轮次一起持久化。"""
+        self._references = list(references)
 
     def skip_persistence(self) -> None:
         """跳过未交付给客户端的同步回答持久化。"""
@@ -227,7 +233,11 @@ class RagTurnRecorder:
         )
 
     async def finish_streaming(
-        self, status: str, at: datetime, error_msg: str | None = None
+        self,
+        status: str,
+        at: datetime,
+        error_msg: str | None = None,
+        references: list[dict[str, Any]] | None = None,
     ) -> bool:
         """将流式轮次从 processing 置为 completed/failed。"""
         if not self._streaming_started:
@@ -242,6 +252,7 @@ class RagTurnRecorder:
                     status,
                     at,
                     error_msg,
+                    references,
                 )
             )
         except Exception:
@@ -314,5 +325,6 @@ class RagTurnRecorder:
                 reasoning_done_at=self._reasoning_done_at,
                 answered_at=self.answered_at,
                 error_msg=self._error_msg,
+                references=self._references,
             )
         )

@@ -17,6 +17,7 @@ import hashlib
 import time
 from datetime import datetime
 from enum import Enum
+from typing import Any
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -343,6 +344,7 @@ def append_turn(
     reasoning_done_at: datetime | None,
     answered_at: datetime,
     error_msg: str | None,
+    references: list[dict[str, Any]] | None = None,
 ) -> str:
     """写入一轮问答，返回会话 id（写入被拒绝时返回空串）。
 
@@ -395,6 +397,7 @@ def append_turn(
                 query=query,
                 reasoning=reasoning or None,
                 content=content,
+                references=references or [],
                 status=status,
                 last_chunk_seq=0,
                 last_chunk_type=None,
@@ -454,6 +457,7 @@ def begin_streaming_turn(
                 query=query,
                 reasoning=None,
                 content="",
+                references=[],
                 status="processing",
                 last_chunk_seq=0,
                 last_chunk_type=None,
@@ -581,6 +585,7 @@ def finish_streaming_turn(
     status: str,
     answered_at: datetime,
     error_msg: str | None = None,
+    references: list[dict[str, Any]] | None = None,
 ) -> bool:
     """结束流式轮次；终态相同的重试按已成功处理。"""
     if status not in {"completed", "failed"}:
@@ -597,6 +602,7 @@ def finish_streaming_turn(
                 status=status,
                 error_msg=error_msg or None,
                 answered_at=answered_at,
+                references=references or [],
             )
         )
         if result.rowcount != 1:
@@ -605,6 +611,7 @@ def finish_streaming_turn(
                     history_turns.c.status,
                     history_turns.c.error_msg,
                     history_turns.c.answered_at,
+                    history_turns.c["references"],
                 ).where(history_turns.c.turn_id == turn_id)
             ).first()
             if not (
@@ -612,6 +619,7 @@ def finish_streaming_turn(
                 and existing.status == status
                 and existing.error_msg == (error_msg or None)
                 and existing.answered_at == answered_at
+                and existing._mapping["references"] == (references or [])
             ):
                 return False
 

@@ -1,4 +1,6 @@
 // web-app/src/packages/features/history/src/hook/types.ts
+import type { HistoryTurn } from "../api";
+
 /**
  * 模块内部 UI ↔ Hook 通讯类型（非网络请求）。
  */
@@ -8,6 +10,7 @@ export interface HistoryChatMessage {
   id: string;
   content: string;
   role: "user" | "assistant";
+  references?: HistoryTurn["references"];
   reasoning?: string;
   errorMsg?: string;
   turnId?: string;

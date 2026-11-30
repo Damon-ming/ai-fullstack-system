@@ -132,6 +132,11 @@ async def answer(request: Request, body: ChatRequest):
         ):
             recorder.record_token(token.type, token.content, now())
 
+        references_payload = [
+            reference.model_dump(mode="json") for reference in references
+        ]
+        recorder.set_references(references_payload)
+
         # ── 成功收尾：标记回答完成并落库（服务端写入，不依赖客户端回传） ──
         recorder.mark_answered(now())
         persist_ok = await recorder.persist()
@@ -159,10 +164,7 @@ async def answer(request: Request, body: ChatRequest):
                     "conversationId": recorder.conversation_id,
                     "queryAt": to_unix_timestamp(recorder.query_at),
                     "answeredAt": to_unix_timestamp(recorder.answered_at),
-                    "references": [
-                        reference.model_dump(mode="json")
-                        for reference in references
-                    ],
+                    "references": references_payload,
                 }
             ),
         )
@@ -366,7 +368,12 @@ async def stream_chat_generator(
         # 所有内容包均已逐包提交；完成状态成功提交后才允许发送 done。
         answered_at = now()
         recorder.mark_answered(answered_at)
-        if not await recorder.finish_streaming("completed", answered_at):
+        references_payload = [
+            reference.model_dump(mode="json") for reference in references
+        ]
+        if not await recorder.finish_streaming(
+            "completed", answered_at, references=references_payload
+        ):
             yield emitter.emit(
                 SseEventType.ERROR.value,
                 chat_error_event(
