@@ -13,6 +13,7 @@ from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
     ROW_START,
     SECTION_ID,
     SHEET_NAME,
+    SLIDE_INDEX,
 )
 from src.com.damon.ming.ai.rag.reference.models import RagReference
 
@@ -22,14 +23,19 @@ def _metadata_positive_int(metadata: dict[str, Any], key: str) -> int | None:
     return value if type(value) is int and value > 0 else None
 
 
+def _metadata_non_negative_int(metadata: dict[str, Any], key: str) -> int | None:
+    value = metadata.get(key)
+    return value if type(value) is int and value >= 0 else None
+
+
 def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
-    """按重排后的 section 顺序生成 PDF、CSV 或 XLSX 定位信息。"""
+    """按重排后的 section 顺序生成 PDF、CSV、XLSX 或 PPTX 定位信息。"""
     hits_by_section: dict[tuple[str, str], Any] = {}
     for node in raw_nodes:
         metadata = node.metadata
         file_name = metadata.get(FILE_NAME) or metadata.get(FILE_PATH) or ""
         file_type = Path(str(file_name)).suffix.lower()
-        if file_type not in {".pdf", ".csv", ".xlsx"}:
+        if file_type not in {".pdf", ".csv", ".xlsx", ".pptx"}:
             continue
 
         file_sha256 = metadata.get(FILE_SHA256)
@@ -63,6 +69,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
         page_start = None
         row_start = None
         sheet_name = None
+        slide_index = None
         if file_type == ".pdf":
             page_start = _metadata_positive_int(
                 hit_metadata, PAGE_START
@@ -72,6 +79,8 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
             if file_type == ".xlsx":
                 value = hit_metadata.get(SHEET_NAME)
                 sheet_name = value if isinstance(value, str) and value else None
+        elif file_type == ".pptx":
+            slide_index = _metadata_non_negative_int(hit_metadata, SLIDE_INDEX)
 
         references.append(
             RagReference(
@@ -82,6 +91,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
                 page_start=page_start,
                 row_start=row_start,
                 sheet_name=sheet_name,
+                slide_index=slide_index,
                 snippet=" ".join(hit.text.split())[:20],
             )
         )

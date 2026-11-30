@@ -12,6 +12,7 @@ class RagReference:
     page_start: int | None
     row_start: int | None
     sheet_name: str | None
+    slide_index: int | None
     snippet: str
 
 
