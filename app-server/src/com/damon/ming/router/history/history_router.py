@@ -19,6 +19,7 @@ from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.middleware.rate_limiter import limiter
 from src.com.damon.ming.router.history.history_store import (
+    DeleteHistoryResult,
     InvalidHistoryCursor,
     PinHistoryResult,
     UnpinHistoryResult,
@@ -204,10 +205,17 @@ def delete_history(
     """删除会话及其全部轮次。"""
     user_id = _user_id(request)
     try:
-        deleted = HistoryService.delete_history(
+        result = HistoryService.delete_history(
             conversation_id=conversation_id, user_id=user_id
         )
-        if not deleted:
+        if result == DeleteHistoryResult.IN_PROGRESS:
+            return BaseFailedResponse(
+                code=ErrorCode.HISTORY.IN_PROGRESS,
+                data=HistoryFailedData(
+                    error_msg=t(I18nKey.HISTORY_CONVERSATION_IN_PROGRESS)
+                ),
+            )
+        if result == DeleteHistoryResult.NOT_FOUND:
             return BaseFailedResponse(
                 code=ErrorCode.HISTORY.NOT_FOUND,
                 data=HistoryFailedData(error_msg=t(I18nKey.HISTORY_NO_PERMISSION)),

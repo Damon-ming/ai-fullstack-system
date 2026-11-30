@@ -12,6 +12,7 @@ export const DrawerHistory: React.FC = () => {
     loading,
     selectChat,
     deleteConfirmationId,
+    deleteError,
     requestDeleteHistory,
     cancelDeleteHistory,
     confirmDeleteHistory,
@@ -47,6 +48,11 @@ export const DrawerHistory: React.FC = () => {
   if (list.length === 0) {
     return (
       <div className="flex-1 overflow-y-auto px-4 py-8">
+        {deleteError && (
+          <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+            {deleteError}
+          </p>
+        )}
         <p className="text-center text-sm text-gray-400">
           {t("history.empty")}
         </p>
@@ -60,6 +66,11 @@ export const DrawerHistory: React.FC = () => {
         {t("history.title")}{" "}
         <span className="ml-1 text-gray-300">{list.length}</span>
       </div>
+      {deleteError && (
+        <p role="alert" className="mx-3 mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          {deleteError}
+        </p>
+      )}
       <nav className="space-y-3 px-2">
         {groups.map((group) => (
           <React.Fragment key={group.label}>

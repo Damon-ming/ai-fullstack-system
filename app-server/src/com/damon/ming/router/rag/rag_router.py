@@ -72,6 +72,7 @@ def _create_recorder(request: Request, body) -> RagTurnRecorder:
         query=body.query,
         query_at=now(),
         db_executor=get_database_pool(),
+        allow_create_conversation=not bool(body.conversationId),
     )
 
 

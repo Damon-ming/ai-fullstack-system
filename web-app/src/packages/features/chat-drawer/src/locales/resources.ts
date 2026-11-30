@@ -24,6 +24,7 @@ export interface ChatDrawerResources {
     delete: string;
     deleteConfirmTitle: string;
     deleteConfirmMessage: string;
+    deleteFailed: string;
     cancel: string;
     confirmDelete: string;
     loading: string;

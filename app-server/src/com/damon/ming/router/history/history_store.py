@@ -15,7 +15,7 @@
 
 import hashlib
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
@@ -43,6 +43,7 @@ from src.com.damon.ming.router.history.cursor_codec import (
     decode_cursor_payload,
     encode_cursor_payload,
 )
+from src.com.damon.ming.utils.time import now
 
 logger = pin("history.store")
 MAX_PINNED_CONVERSATIONS = 30
@@ -67,6 +68,14 @@ class UnpinHistoryResult(str, Enum):
     UNPINNED = "unpinned"
     ALREADY_UNPINNED = "already_unpinned"
     NOT_FOUND = "not_found"
+
+
+class DeleteHistoryResult(str, Enum):
+    """删除会话操作结果。"""
+
+    DELETED = "deleted"
+    NOT_FOUND = "not_found"
+    IN_PROGRESS = "in_progress"
 
 
 def _encode_cursor(query_at: datetime, turn_id: str) -> str:
@@ -345,6 +354,7 @@ def append_turn(
     answered_at: datetime,
     error_msg: str | None,
     references: list[dict[str, Any]] | None = None,
+    allow_create_conversation: bool = True,
 ) -> str:
     """写入一轮问答，返回会话 id（写入被拒绝时返回空串）。
 
@@ -366,22 +376,33 @@ def append_turn(
     """
     db = _db()
     with db.transaction() as conn:
-        statement = pg_insert(history_conversations).values(
-            id=conversation_id,
-            user_id=user_id,
-            title=title,
-            created_at=answered_at,
-            updated_at=answered_at,
-        )
-        rows = conn.execute(
-            statement.on_conflict_do_update(
-                index_elements=[history_conversations.c.id],
-                set_={
-                    history_conversations.c.updated_at: statement.excluded.updated_at
-                },
-                where=history_conversations.c.user_id == statement.excluded.user_id,
-            ).returning(history_conversations.c.id)
-        ).fetchall()
+        if allow_create_conversation:
+            statement = pg_insert(history_conversations).values(
+                id=conversation_id,
+                user_id=user_id,
+                title=title,
+                created_at=answered_at,
+                updated_at=answered_at,
+            )
+            rows = conn.execute(
+                statement.on_conflict_do_update(
+                    index_elements=[history_conversations.c.id],
+                    set_={
+                        history_conversations.c.updated_at: statement.excluded.updated_at
+                    },
+                    where=history_conversations.c.user_id == statement.excluded.user_id,
+                ).returning(history_conversations.c.id)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                history_conversations.update()
+                .where(
+                    history_conversations.c.id == conversation_id,
+                    history_conversations.c.user_id == user_id,
+                )
+                .values(updated_at=answered_at)
+                .returning(history_conversations.c.id)
+            ).fetchall()
         if not rows:
             logger.warning(
                 "会话不存在或不属于当前用户，已跳过轮次写入 | id=%s",
@@ -426,26 +447,38 @@ def begin_streaming_turn(
     title: str,
     query: str,
     query_at: datetime,
+    allow_create_conversation: bool = True,
 ) -> bool:
     """创建空的流式轮次；只有提交成功后调用方才能发送 start 事件。"""
 
     def _begin(conn) -> bool:
-        statement = pg_insert(history_conversations).values(
-            id=conversation_id,
-            user_id=user_id,
-            title=title,
-            created_at=query_at,
-            updated_at=query_at,
-        )
-        rows = conn.execute(
-            statement.on_conflict_do_update(
-                index_elements=[history_conversations.c.id],
-                set_={
-                    history_conversations.c.updated_at: statement.excluded.updated_at
-                },
-                where=history_conversations.c.user_id == statement.excluded.user_id,
-            ).returning(history_conversations.c.id)
-        ).fetchall()
+        if allow_create_conversation:
+            statement = pg_insert(history_conversations).values(
+                id=conversation_id,
+                user_id=user_id,
+                title=title,
+                created_at=query_at,
+                updated_at=query_at,
+            )
+            rows = conn.execute(
+                statement.on_conflict_do_update(
+                    index_elements=[history_conversations.c.id],
+                    set_={
+                        history_conversations.c.updated_at: statement.excluded.updated_at
+                    },
+                    where=history_conversations.c.user_id == statement.excluded.user_id,
+                ).returning(history_conversations.c.id)
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                history_conversations.update()
+                .where(
+                    history_conversations.c.id == conversation_id,
+                    history_conversations.c.user_id == user_id,
+                )
+                .values(updated_at=query_at)
+                .returning(history_conversations.c.id)
+            ).fetchall()
         if not rows:
             return False
 
@@ -514,6 +547,21 @@ def update_streaming_turn(
     chunk_hash = hashlib.sha256(chunk_content.encode("utf-8")).hexdigest()
 
     def _update(conn) -> bool:
+        conversation_id = conn.execute(
+            select(history_turns.c.conversation_id).where(
+                history_turns.c.turn_id == turn_id
+            )
+        ).scalar_one_or_none()
+        if conversation_id is None:
+            return False
+        conversation = conn.execute(
+            select(history_conversations.c.id)
+            .where(history_conversations.c.id == conversation_id)
+            .with_for_update()
+        ).first()
+        if conversation is None:
+            return False
+
         text_column = (
             history_turns.c.reasoning
             if event_type == "reasoning"
@@ -558,13 +606,6 @@ def update_streaming_turn(
                 and existing.status == "processing"
             )
 
-        conversation_id = conn.execute(
-            select(history_turns.c.conversation_id).where(
-                history_turns.c.turn_id == turn_id
-            )
-        ).scalar_one_or_none()
-        if conversation_id is None:
-            raise _StreamTurnUnavailable
         conv_result = conn.execute(
             history_conversations.update()
             .where(history_conversations.c.id == conversation_id)
@@ -592,6 +633,21 @@ def finish_streaming_turn(
         raise ValueError(f"Unsupported streaming turn status: {status}")
 
     def _finish(conn) -> bool:
+        conversation_id = conn.execute(
+            select(history_turns.c.conversation_id).where(
+                history_turns.c.turn_id == turn_id
+            )
+        ).scalar_one_or_none()
+        if conversation_id is None:
+            return False
+        conversation = conn.execute(
+            select(history_conversations.c.id)
+            .where(history_conversations.c.id == conversation_id)
+            .with_for_update()
+        ).first()
+        if conversation is None:
+            return False
+
         result = conn.execute(
             history_turns.update()
             .where(
@@ -633,25 +689,37 @@ def finish_streaming_turn(
 # ---------------------------------------------------------------------------
 
 
-def delete_history(conversation_id: str, user_id: int) -> bool:
-    """删除会话及其全部轮次。返回是否实际删除（False = 不存在或无权限）。
+def delete_history(conversation_id: str, user_id: int) -> DeleteHistoryResult:
+    """删除整个会话；近期仍在生成的会话暂不允许删除。
 
     存在性校验与两条 DELETE 在同一事务内提交：要么全删，要么全不删，
     不会出现「轮次已删、会话还在」的中间态。
     """
 
-    # 流式轮次从开始即有 processing 行，后续更新要求仍处于 processing；
-    # 若会话被删除，生成链路下一次更新会失败并停止，不会重新创建会话或轮次。
-
-    def _delete(conn) -> bool:
-        rows = conn.execute(
-            select(history_conversations.c.id).where(
+    def _delete(conn) -> DeleteHistoryResult:
+        conversation = conn.execute(
+            select(history_conversations.c.id)
+            .where(
                 history_conversations.c.id == conversation_id,
                 history_conversations.c.user_id == user_id,
             )
-        ).fetchall()
-        if not rows:
-            return False
+            .with_for_update()
+        ).first()
+        if conversation is None:
+            return DeleteHistoryResult.NOT_FOUND
+
+        active_cutoff = now() - timedelta(minutes=1)
+        recent_processing_turn = conn.execute(
+            select(history_turns.c.turn_id)
+            .where(
+                history_turns.c.conversation_id == conversation_id,
+                history_turns.c.status == "processing",
+                history_turns.c.query_at > active_cutoff,
+            )
+            .limit(1)
+        ).first()
+        if recent_processing_turn is not None:
+            return DeleteHistoryResult.IN_PROGRESS
 
         # turns 与 conversations 之间是逻辑外键，需显式级联
         conn.execute(
@@ -665,12 +733,12 @@ def delete_history(conversation_id: str, user_id: int) -> bool:
                 history_conversations.c.user_id == user_id,
             )
         )
-        return True
+        return DeleteHistoryResult.DELETED
 
-    deleted = _run_transaction(_delete)
-    if deleted:
+    result = _run_transaction(_delete)
+    if result == DeleteHistoryResult.DELETED:
         logger.info("历史会话已删除 | id=%s", conversation_id)
-    return deleted
+    return result
 
 
 def pin_history(conversation_id: str, user_id: int) -> PinHistoryResult:

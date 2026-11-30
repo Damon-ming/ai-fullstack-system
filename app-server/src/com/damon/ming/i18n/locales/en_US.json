@@ -30,6 +30,7 @@
 
   "history.not_found": "History record not found",
   "history.no_permission": "History record not found or no permission to delete",
+  "history.conversation_in_progress": "This conversation is still generating and cannot be deleted yet",
 
   "encrypt.unsupported_version": "Unsupported encryption version: {version}, supported: {supported}",
   "encrypt.decryption_failed": "Decryption failed",

@@ -168,6 +168,7 @@ class _History:
 
     NOT_FOUND = _build(detail=2, business=Business.HISTORY)  # 200008002
     DELETE_FAILED = _build(detail=3, business=Business.HISTORY)  # 200008003
+    IN_PROGRESS = _build(detail=4, business=Business.HISTORY)  # 200008004
 
 
 class _System:

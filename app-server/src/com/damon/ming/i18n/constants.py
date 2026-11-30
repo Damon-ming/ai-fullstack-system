@@ -50,6 +50,7 @@ class I18nKey(StrEnum):
     # ── 历史 ──
     HISTORY_NOT_FOUND = "history.not_found"
     HISTORY_NO_PERMISSION = "history.no_permission"
+    HISTORY_CONVERSATION_IN_PROGRESS = "history.conversation_in_progress"
 
     # ── 加密 ──
     ENCRYPT_UNSUPPORTED_VERSION = "encrypt.unsupported_version"

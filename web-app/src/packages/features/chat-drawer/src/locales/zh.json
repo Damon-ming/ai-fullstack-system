@@ -25,6 +25,7 @@
     "delete": "删除记录",
     "deleteConfirmTitle": "删除对话",
     "deleteConfirmMessage": "确定删除这条历史对话吗？删除后无法恢复。",
+    "deleteFailed": "删除对话失败，请稍后重试",
     "cancel": "取消",
     "confirmDelete": "删除",
     "loading": "加载中",

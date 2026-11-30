@@ -13,7 +13,10 @@ from typing import Any
 
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.history import history_store
-from src.com.damon.ming.router.history.history_store import PinHistoryResult
+from src.com.damon.ming.router.history.history_store import (
+    DeleteHistoryResult,
+    PinHistoryResult,
+)
 from src.com.damon.ming.router.history.schemas.bean import (
     HistoryDetailData,
     HistoryListData,
@@ -109,7 +112,7 @@ class HistoryService:
     def delete_history(
         conversation_id: str,
         user_id: int,
-    ) -> bool:
+    ) -> DeleteHistoryResult:
         """删除会话及其全部轮次。"""
         return history_store.delete_history(conversation_id, user_id)
 
@@ -141,6 +144,7 @@ class HistoryService:
         answered_at: datetime,
         error_msg: str | None = None,
         references: list[dict[str, Any]] | None = None,
+        allow_create_conversation: bool = True,
     ) -> str:
         """写入一轮对话。
 
@@ -163,6 +167,7 @@ class HistoryService:
             answered_at=answered_at,
             error_msg=error_msg,
             references=references,
+            allow_create_conversation=allow_create_conversation,
         )
 
     @staticmethod
@@ -173,9 +178,16 @@ class HistoryService:
         title: str,
         query: str,
         query_at: datetime,
+        allow_create_conversation: bool = True,
     ) -> bool:
         return history_store.begin_streaming_turn(
-            user_id, turn_id, conversation_id, title.strip(), query, query_at
+            user_id,
+            turn_id,
+            conversation_id,
+            title.strip(),
+            query,
+            query_at,
+            allow_create_conversation,
         )
 
     @staticmethod

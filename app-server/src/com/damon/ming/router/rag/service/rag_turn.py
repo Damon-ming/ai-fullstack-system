@@ -48,6 +48,7 @@ class RagTurnRecorder:
         query: str,
         query_at: datetime,
         db_executor: ThreadPoolExecutor,
+        allow_create_conversation: bool = True,
     ) -> None:
         self._user_id = user_id
         self._turn_id = turn_id
@@ -55,6 +56,7 @@ class RagTurnRecorder:
         self._query = query
         self._query_at = query_at
         self._db_executor = db_executor
+        self._allow_create_conversation = allow_create_conversation
 
         self._content_parts: list[str] = []
         self._reasoning_parts: list[str] = []
@@ -187,6 +189,7 @@ class RagTurnRecorder:
             title=self._query[:TITLE_MAX_LEN],
             query=self._query,
             query_at=self._query_at,
+            allow_create_conversation=self._allow_create_conversation,
         )
 
     async def persist_streaming_chunk(
@@ -326,5 +329,6 @@ class RagTurnRecorder:
                 answered_at=self.answered_at,
                 error_msg=self._error_msg,
                 references=self._references,
+                allow_create_conversation=self._allow_create_conversation,
             )
         )

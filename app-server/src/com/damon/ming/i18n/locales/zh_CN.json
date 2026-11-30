@@ -30,6 +30,7 @@
 
   "history.not_found": "历史记录不存在",
   "history.no_permission": "历史记录不存在或无权限删除",
+  "history.conversation_in_progress": "对话正在生成中，暂时无法删除",
 
   "encrypt.unsupported_version": "不支持的加密版本: {version}，支持: {supported}",
   "encrypt.decryption_failed": "解密失败",

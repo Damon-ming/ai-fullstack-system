@@ -223,9 +223,9 @@ export function useHistory() {
 
   const remove = useCallback(
     (id: string) => {
-      removeMutation.mutate(id);
+      return removeMutation.mutateAsync(id);
     },
-    [removeMutation],
+    [removeMutation.mutateAsync],
   );
 
   const pin = useCallback(

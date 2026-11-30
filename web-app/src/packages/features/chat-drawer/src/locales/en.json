@@ -25,6 +25,7 @@
     "delete": "Delete",
     "deleteConfirmTitle": "Delete conversation",
     "deleteConfirmMessage": "Delete this conversation? This action cannot be undone.",
+    "deleteFailed": "Failed to delete conversation. Please try again later.",
     "cancel": "Cancel",
     "confirmDelete": "Delete",
     "loading": "Loading",

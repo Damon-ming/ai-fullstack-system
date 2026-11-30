@@ -1,9 +1,11 @@
 // web-app/src/packages/features/chat-drawer/src/hook/useDrawerHistoryHook.ts
 import { useState } from "react";
+import { useTranslation } from "@ming/i18n";
 import { useHistory, useSelectConversation } from "@ming/feature-history-api";
 import { useHistoryStore } from "@ming/store/biz/history-state";
 
 export function useDrawerHistoryHook() {
+  const { t } = useTranslation("chat-drawer");
   const activeConversationId = useHistoryStore((s) => s.activeConversationId);
   const setActiveConversationId = useHistoryStore(
     (s) => s.setActiveConversationId,
@@ -11,6 +13,7 @@ export function useDrawerHistoryHook() {
   const [deleteConfirmationId, setDeleteConfirmationId] = useState<
     string | null
   >(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const {
     list,
     groups,
@@ -25,13 +28,24 @@ export function useDrawerHistoryHook() {
 
   const selectChat = useSelectConversation();
 
-  const deleteHistory = (id: string) => {
-    remove(id);
-    // 删除的是当前会话时必须清空 activeConversationId，否则下一轮发送会按该 id 重新建会话
-    if (activeConversationId === id) setActiveConversationId(null);
+  const deleteHistory = async (id: string) => {
+    setDeleteError(null);
+    try {
+      await remove(id);
+      // 只在服务端确认删除后清空当前会话，避免拒绝删除时丢失本地上下文。
+      if (activeConversationId === id) setActiveConversationId(null);
+    } catch (error) {
+      const payload = (error as { data?: { error_msg?: unknown } })?.data;
+      setDeleteError(
+        typeof payload?.error_msg === "string"
+          ? payload.error_msg
+          : t("history.deleteFailed"),
+      );
+    }
   };
 
   const requestDeleteHistory = (id: string) => {
+    setDeleteError(null);
     setDeleteConfirmationId(id);
   };
 
@@ -41,7 +55,7 @@ export function useDrawerHistoryHook() {
 
   const confirmDeleteHistory = () => {
     if (!deleteConfirmationId) return;
-    deleteHistory(deleteConfirmationId);
+    void deleteHistory(deleteConfirmationId);
     setDeleteConfirmationId(null);
   };
 
@@ -53,6 +67,7 @@ export function useDrawerHistoryHook() {
     selectChat,
     deleteHistory,
     deleteConfirmationId,
+    deleteError,
     requestDeleteHistory,
     cancelDeleteHistory,
     confirmDeleteHistory,
