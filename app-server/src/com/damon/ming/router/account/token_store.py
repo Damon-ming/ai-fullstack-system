@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from src.com.damon.ming.app.encryption.field_encryption import get_field_encryptor
 from src.com.damon.ming.app.tables.account_tables import (
-    UserRow,
+    UserProfileRow,
     devices,
     sessions,
     users,
@@ -152,16 +152,20 @@ def login_or_register(
 # ---------------------------------------------------------------------------
 
 
-def get_user_profile(user_id: int) -> UserRow | None:
+def get_user_profile(user_id: int) -> UserProfileRow | None:
     """根据 user_id 查询用户资料。"""
     with _db().engine.connect() as conn:
-        result = conn.execute(users.select().where(users.c.user_id == user_id))
+        result = conn.execute(
+            select(
+                users.c.user_id,
+                users.c.name,
+                users.c.nickname,
+            ).where(users.c.user_id == user_id)
+        )
         row = result.fetchone()
     if row is None:
         return None
-    values = dict(row._mapping)
-    values["phone"] = get_field_encryptor().decrypt(values["phone"])
-    return UserRow(**values)
+    return UserProfileRow(**row._mapping)
 
 
 def update_user_nickname(user_id: int, nickname: str) -> bool:

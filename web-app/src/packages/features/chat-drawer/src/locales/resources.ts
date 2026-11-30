@@ -28,7 +28,6 @@ export interface ChatDrawerResources {
     cancel: string;
     confirmDelete: string;
     loading: string;
-    empty: string;
   };
   account: {
     settings: string;

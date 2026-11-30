@@ -69,6 +69,15 @@ class UserRow:
     created_at: datetime | None = None
 
 
+@dataclass(frozen=True)
+class UserProfileRow:
+    """用户资料查询结果，不包含认证或手机号存储字段。"""
+
+    user_id: int
+    name: str
+    nickname: str
+
+
 # ---------------------------------------------------------------------------
 # devices 表
 # ---------------------------------------------------------------------------

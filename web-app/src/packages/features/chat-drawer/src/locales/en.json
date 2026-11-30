@@ -28,8 +28,7 @@
     "deleteFailed": "Failed to delete conversation. Please try again later.",
     "cancel": "Cancel",
     "confirmDelete": "Delete",
-    "loading": "Loading",
-    "empty": "No chat history"
+    "loading": "Loading"
   },
   "account": {
     "settings": "Settings ›"
