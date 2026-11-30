@@ -44,6 +44,8 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
             ".xlsx",
             ".pptx",
             ".md",
+            ".html",
+            ".htm",
         }:
             continue
 
@@ -91,7 +93,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
                 sheet_name = value if isinstance(value, str) and value else None
         elif file_type == ".pptx":
             slide_index = _metadata_non_negative_int(hit_metadata, SLIDE_INDEX)
-        elif file_type == ".md":
+        elif file_type in {".md", ".html", ".htm"}:
             value = hit_metadata.get(HEADING_PATH)
             if isinstance(value, str) and value.strip():
                 heading_path = value.strip()
