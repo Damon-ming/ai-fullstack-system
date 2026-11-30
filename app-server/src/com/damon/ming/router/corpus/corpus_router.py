@@ -10,7 +10,6 @@
 多用户共享知识库，所有登录用户看到同一份目录，不按用户过滤。
 """
 
-import base64
 import re
 from pathlib import Path
 
@@ -39,6 +38,7 @@ from src.com.damon.ming.schemas.response import (
     BaseFailedResponse,
     BaseSuccessResponse,
 )
+from src.com.damon.ming.utils.base64 import encode_base64
 from src.com.damon.ming.utils.file_stat import file_creation_time, file_size
 
 logger = pin("corpus.router")
@@ -226,7 +226,6 @@ async def download_corpus_file(file_id: str, request: Request):
         code=ErrorCode.OK,
         data={
             "fileName": download_name,
-            # todo 断点下载
-            "contentBase64": base64.b64encode(content).decode("ascii"),
+            "contentBase64": encode_base64(content),
         },
     )

@@ -16,7 +16,6 @@ AES-GCM 参数：
   - 附加认证数据（AAD）：当前为空，预留接口
 """
 
-import base64
 import hashlib
 import hmac
 import json
@@ -33,6 +32,7 @@ from src.com.damon.ming.encryption.constants import (
     INDEX_KEY_SIZE,
 )
 from src.com.damon.ming.encryption.v1.cipher_suite import CipherSuite
+from src.com.damon.ming.utils.base64 import decode_base64, encode_base64
 
 
 @dataclass(frozen=True)
@@ -120,16 +120,16 @@ class AesGcmEngine:
         # > `self` 是实例方法（对象）；`cls` 是类方法（类本身）。
         nonce, ciphertext = cls.encrypt(json_str.encode("utf-8"), aes_key)
         return EncryptedPayload(
-            encrypted=base64.b64encode(ciphertext).decode("ascii"),
-            nonce=base64.b64encode(nonce).decode("ascii"),
+            encrypted=encode_base64(ciphertext),
+            nonce=encode_base64(nonce),
             key_id=key_id,
         )
 
     @classmethod
     def decrypt_payload(cls, payload: EncryptedPayload, aes_key: bytes) -> str:
         """将 EncryptedPayload 解密为原始 JSON 字符串。"""
-        nonce = base64.b64decode(payload.nonce)
-        ciphertext = base64.b64decode(payload.encrypted)
+        nonce = decode_base64(payload.nonce)
+        ciphertext = decode_base64(payload.encrypted)
         plaintext = cls.decrypt(nonce, ciphertext, aes_key)
         return plaintext.decode("utf-8")
 
@@ -183,8 +183,8 @@ class CryptoEngine:
 
             ct = AESGCM(key).encrypt(actual_nonce, plaintext, aad)
             return EncryptedPayload(
-                encrypted=base64.b64encode(ct).decode("ascii"),
-                nonce=base64.b64encode(actual_nonce).decode("ascii"),
+                encrypted=encode_base64(ct),
+                nonce=encode_base64(actual_nonce),
                 key_id="",  # 调用方需自行填充
             )
 
@@ -198,8 +198,8 @@ class CryptoEngine:
 
             ct = AESGCM(key).encrypt(nonce, plaintext, aad)
             return EncryptedPayload(
-                encrypted=base64.b64encode(ct).decode("ascii"),
-                nonce=base64.b64encode(nonce).decode("ascii"),
+                encrypted=encode_base64(ct),
+                nonce=encode_base64(nonce),
                 key_id="",
             )
 
@@ -214,8 +214,8 @@ class CryptoEngine:
     ) -> bytes:
         """按套件解密。"""
         if suite in (CipherSuite.DATABASE_AES_GCM, CipherSuite.DATABASE_DETERMINISTIC):
-            nonce = base64.b64decode(payload.nonce)
-            ciphertext = base64.b64decode(payload.encrypted)
+            nonce = decode_base64(payload.nonce)
+            ciphertext = decode_base64(payload.encrypted)
             return AesGcmEngine.decrypt(nonce, ciphertext, key, aad)
 
         raise ValueError(f"CryptoEngine.decrypt 不支持套件: {suite}（{suite.value}）")
