@@ -22,10 +22,10 @@ RUN pnpm install --frozen-lockfile --no-optional=false
 # ── 构建时注入 ─────────────────────────────────────────────────────
 # FRONTEND_BUILD_ENV 构建参数（运行时不可变）：
 #   0 → vite build              → DEV=false → 锁定 release（生产流水线）
-#   1 → vite build --mode development → DEV=true  → localStorage 可切换（开发/预发）
+#   1 → NODE_ENV=development vite build --mode development → DEV=true → localStorage 可切换（开发/预发）
 ARG FRONTEND_BUILD_ENV=0
 RUN cd src/app/main && if [ "$FRONTEND_BUILD_ENV" = "1" ]; then \
-  pnpm exec vite build --mode development; \
+  NODE_ENV=development pnpm exec vite build --mode development; \
   else \
   pnpm exec vite build; \
   fi

@@ -61,7 +61,13 @@ logger = pin("account.router")
 router = APIRouter(prefix="/api/account", tags=["账号体系"])
 
 
-@router.post("/login/v1", response_model=BaseSuccessResponse[TokenResponseData])
+@router.post(
+    "/login/v1",
+    response_model=(
+        BaseSuccessResponse[TokenResponseData]
+        | BaseFailedResponse[BaseBizFailedData]
+    ),
+)
 @limiter.limit("5/minute")
 async def login(body: LoginRequest, request: Request):
     """
@@ -150,7 +156,13 @@ async def logout(request: Request):
     return BaseSuccessResponse(code=ErrorCode.OK, data={})
 
 
-@router.get("/profile/get/v1", response_model=BaseSuccessResponse[ProfileResponseData])
+@router.get(
+    "/profile/get/v1",
+    response_model=(
+        BaseSuccessResponse[ProfileResponseData]
+        | BaseFailedResponse[BaseBizFailedData]
+    ),
+)
 @limiter.limit("20/minute")
 async def get_profile(request: Request):
     """
@@ -176,7 +188,11 @@ async def get_profile(request: Request):
 
 
 @router.post(
-    "/profile/update/v1", response_model=BaseSuccessResponse[UpdateProfileResponseData]
+    "/profile/update/v1",
+    response_model=(
+        BaseSuccessResponse[UpdateProfileResponseData]
+        | BaseFailedResponse[BaseBizFailedData]
+    ),
 )
 @limiter.limit("20/minute")
 async def update_profile(body: UpdateProfileRequest, request: Request):
