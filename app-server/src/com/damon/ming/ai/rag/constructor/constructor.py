@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from llama_index.core.schema import TextNode
 from src.com.damon.ming.ai.rag.constructor.config import ConstructorConfig
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_ID,
     FILE_NAME,
     FILE_PATH,

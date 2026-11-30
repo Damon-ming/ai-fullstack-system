@@ -13,7 +13,7 @@ from collections import defaultdict
 from llama_index.core import Document
 from llama_index.core.node_parser import MarkdownNodeParser, TokenTextSplitter
 from llama_index.core.schema import TextNode
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     CHAR_END,
     CHAR_START,
     CHUNK_ID,

@@ -25,7 +25,7 @@ from pathlib import Path
 
 from llama_index.core import Document
 from pptx import Presentation
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,

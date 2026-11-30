@@ -3,7 +3,7 @@ from abc import ABC, abstractmethod
 from typing import Any
 
 from llama_index.core.schema import TextNode
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_SHA256,
     SECTION_ID,
 )

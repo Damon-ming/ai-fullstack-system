@@ -1,10 +1,11 @@
+# app-server/src/com/damon/ming/ai/rag/reference/builder.py
 """根据重排结果构造来源定位信息。"""
 
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_ID,
     FILE_NAME,
     FILE_PATH,

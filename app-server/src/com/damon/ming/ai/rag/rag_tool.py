@@ -29,11 +29,11 @@ from typing import Any
 from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
 from src.com.damon.ming.ai.rag.config import RagModuleConfig
 from src.com.damon.ming.ai.rag.constructor.constructor import SectionReconstructor
+from src.com.damon.ming.ai.rag.corpus.bootstrap import bootstrap_knowledge_index
+from src.com.damon.ming.ai.rag.corpus.index_service import KnowledgeIndexService
 from src.com.damon.ming.ai.rag.embedding import (
     EmbeddingGateway,
 )
-from src.com.damon.ming.ai.rag.knowledge.bootstrap import bootstrap_knowledge_index
-from src.com.damon.ming.ai.rag.knowledge.index_service import KnowledgeIndexService
 from src.com.damon.ming.ai.rag.reference import RagContext, ReferenceBuilder
 from src.com.damon.ming.ai.rag.rerank import create_rerankers
 from src.com.damon.ming.ai.rag.rerank.base_reranker import BaseReranker

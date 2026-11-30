@@ -2,7 +2,7 @@
 """构造用于向量与关键词索引的文本，不修改节点原文。"""
 
 from llama_index.core.schema import TextNode
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import SOURCE_CONTEXT
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import SOURCE_CONTEXT
 
 
 def node_text_for_search(node: TextNode) -> str:

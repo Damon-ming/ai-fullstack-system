@@ -5,7 +5,7 @@ import threading
 
 import torch
 from llama_index.core.schema import TextNode
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     HEADING_PATH,
 )
 from src.com.damon.ming.ai.rag.rerank import register_reranker

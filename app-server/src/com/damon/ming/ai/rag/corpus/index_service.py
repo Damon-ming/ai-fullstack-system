@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/knowledge/index_service.py
+# app-server/src/com/damon/ming/ai/rag/corpus/index_service.py
 """维护知识索引，并提供向量索引的应用层操作。"""
 
 from __future__ import annotations
@@ -10,20 +10,20 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 
 from llama_index.core.schema import Document, TextNode
-from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
-    BaseEmbeddingService,
-)
-from src.com.damon.ming.ai.rag.index.index_text import node_text_for_search
-from src.com.damon.ming.ai.rag.knowledge.bootstrap import (
+from src.com.damon.ming.ai.rag.corpus.bootstrap import (
     IndexSyncFailure,
     KnowledgeBootstrapResult,
 )
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_ID,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
 )
+from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
+    BaseEmbeddingService,
+)
+from src.com.damon.ming.ai.rag.index.index_text import node_text_for_search
 from src.com.damon.ming.ai.rag.retriever.bm25_index import BM25Index
 from src.com.damon.ming.ai.rag.source.manager import DataSourceManager
 from src.com.damon.ming.ai.rag.spliter.spliter import BaseDocumentSplitter

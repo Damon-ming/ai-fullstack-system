@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/knowledge/metadata_keys.py
+# app-server/src/com/damon/ming/ai/rag/corpus/metadata_keys.py
 """知识库 Document 和 TextNode 共用的 metadata 字段名。"""
 
 # 文件身份及磁盘位置。

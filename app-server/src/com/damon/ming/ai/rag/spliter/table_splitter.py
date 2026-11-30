@@ -7,7 +7,7 @@ from collections.abc import Callable
 from llama_index.core import Document
 from llama_index.core.node_parser import TokenTextSplitter
 from llama_index.core.schema import TextNode
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     CONTENT_TYPE,
     RECONSTRUCTION_SKIP_CHARS,
 )

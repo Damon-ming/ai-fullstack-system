@@ -25,7 +25,7 @@ from pathlib import Path
 
 from docx import Document
 from docx.document import Document as DocxDocumentType
-from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     CONTENT_TYPE,
     FILE_NAME,
     FILE_PATH,
