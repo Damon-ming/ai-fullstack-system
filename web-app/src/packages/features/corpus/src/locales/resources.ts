@@ -6,6 +6,8 @@ export interface CorpusResources {
     error: string;
     empty: string;
     fileCount: string;
+    collapseAll: string;
+    expandAll: string;
     delete: string;
     confirmDeleteTitle: string;
     confirmDelete: string;

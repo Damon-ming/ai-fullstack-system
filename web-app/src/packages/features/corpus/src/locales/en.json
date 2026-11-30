@@ -6,6 +6,8 @@
     "error": "Failed to load",
     "empty": "No files uploaded",
     "fileCount": "{{count}} files total",
+    "collapseAll": "Collapse all",
+    "expandAll": "Expand all",
     "delete": "Delete file",
     "confirmDeleteTitle": "Confirm file deletion",
     "confirmDelete": "Delete “{{name}}”? This action cannot be undone.",

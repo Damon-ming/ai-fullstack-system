@@ -17,6 +17,11 @@ function countFiles(node: CorpusNode): number {
   return node.children.reduce((count, child) => count + countFiles(child), 0);
 }
 
+function getCollapsiblePaths(node: CorpusNode): string[] {
+  if (node.type === "file" || node.children.length === 0) return [];
+  return [node.path, ...node.children.flatMap(getCollapsiblePaths)];
+}
+
 export function sortCorpusNodes(nodes: CorpusNode[]): CorpusNode[] {
   return [...nodes].sort((a, b) => {
     if (a.type !== b.type) return a.type === "directory" ? -1 : 1;
@@ -52,8 +57,12 @@ export function useCorpusModalHook() {
   );
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(
+    () => new Set(),
+  );
 
   const handleOpen = useCallback(() => {
+    setCollapsedPaths(new Set());
     openCorpus();
     refetch();
   }, [openCorpus, refetch]);
@@ -81,12 +90,36 @@ export function useCorpusModalHook() {
     () => (data?.data ? toViewNode(data.data.root) : null),
     [data],
   );
+  const collapsiblePaths = useMemo(
+    () => (treeData ? getCollapsiblePaths(treeData) : []),
+    [treeData],
+  );
+  const toggleDirectory = useCallback((path: string) => {
+    setCollapsedPaths((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }, []);
+  const collapseAll = useCallback(() => {
+    setCollapsedPaths(new Set(collapsiblePaths));
+  }, [collapsiblePaths]);
+  const expandAll = useCallback(() => {
+    setCollapsedPaths(new Set());
+  }, []);
 
   return {
     open,
     openCorpus: handleOpen,
     closeCorpus,
     treeData,
+    collapsedPaths,
+    toggleDirectory,
+    collapseAll,
+    expandAll,
+    allCollapsed: collapsiblePaths.every((path) => collapsedPaths.has(path)),
+    allExpanded: collapsiblePaths.every((path) => !collapsedPaths.has(path)),
     totalFileCount,
     isLoading,
     isError,

@@ -4,6 +4,8 @@ export type IconName =
   | "brand"
   | "collapse"
   | "expand"
+  | "collapseAll"
+  | "expandAll"
   | "newChat"
   | "search"
   | "upload"
@@ -28,6 +30,8 @@ const paths: Record<IconName, ReactNode> = {
   brand: <><path d="M12 2.8 14.7 9l6.5 1-4.7 4.5 1.1 6.4L12 17.8l-5.6 3.1 1.1-6.4L2.8 10l6.5-1L12 2.8Z" /><path d="m18.7 3 .5 1.5 1.5.5-1.5.5-.5 1.5-.5-1.5-1.5-.5 1.5-.5.5-1.5Z" /></>,
   collapse: <><path d="M4 5.5h16M4 12h16M4 18.5h16" /><path d="m9 8 4 4-4 4" /></>,
   expand: <path d="M4 6h16M4 12h16M4 18h16" />,
+  collapseAll: <><path d="M4 12h16M8 4l4 4 4-4M8 20l4-4 4 4" /></>,
+  expandAll: <><path d="M4 12h16M8 8l4-4 4 4M8 16l4 4 4-4" /></>,
   newChat: <><path d="M12 5v14M5 12h14" /><path d="M20 14v5a1 1 0 0 1-1 1h-5" /></>,
   search: <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.2 4.2" /></>,
   upload: <><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5" /><path d="M5 14.5v4A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5v-4" /></>,
