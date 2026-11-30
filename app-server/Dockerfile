@@ -13,6 +13,8 @@ WORKDIR /app-server
 # `rm -rf /var/lib/apt/lists/` 会下载一大堆索引缓存，占用镜像空间，构建完立刻删掉，**减少最终镜像大小**。
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
+    libgl1 \
+    libglib2.0-0 \
     libreoffice-calc \
     libreoffice-impress \
     libreoffice-writer \
