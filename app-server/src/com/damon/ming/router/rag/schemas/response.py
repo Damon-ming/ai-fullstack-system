@@ -81,6 +81,7 @@ class ChatReferenceData(BaseModel):
         None, description="CSV/XLSX 命中 chunk 起始数据行，从 1 开始"
     )
     slideIndex: int | None = Field(None, description="PPTX 命中幻灯片序号，从 0 开始")
+    headingPath: str | None = Field(None, description="Markdown 命中内容的标题层级路径")
     snippet: str = Field(..., description="命中 chunk 正文前 20 个字符")
     uploader: ChatReferenceUploaderData | None = Field(None, description="上传者信息")
 

@@ -56,6 +56,7 @@ async def _build_prompt_messages(
                 sheetName=reference.sheet_name,
                 rowStart=reference.row_start,
                 slideIndex=reference.slide_index,
+                headingPath=reference.heading_path,
                 snippet=reference.snippet,
                 uploader=(
                     ChatReferenceUploaderData(

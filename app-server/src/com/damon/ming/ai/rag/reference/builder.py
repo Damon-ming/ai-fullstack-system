@@ -8,6 +8,7 @@ from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
+    HEADING_PATH,
     PAGE,
     PAGE_START,
     ROW_START,
@@ -29,7 +30,7 @@ def _metadata_non_negative_int(metadata: dict[str, Any], key: str) -> int | None
 
 
 def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
-    """按重排后的 section 顺序生成 PDF、DOC、表格或 PPTX 定位信息。"""
+    """按重排后的 section 顺序生成各类文件的定位信息。"""
     hits_by_section: dict[tuple[str, str], Any] = {}
     for node in raw_nodes:
         metadata = node.metadata
@@ -42,6 +43,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
             ".csv",
             ".xlsx",
             ".pptx",
+            ".md",
         }:
             continue
 
@@ -77,6 +79,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
         row_start = None
         sheet_name = None
         slide_index = None
+        heading_path = None
         if file_type in {".pdf", ".doc", ".docx"}:
             page_start = _metadata_positive_int(
                 hit_metadata, PAGE_START
@@ -88,6 +91,10 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
                 sheet_name = value if isinstance(value, str) and value else None
         elif file_type == ".pptx":
             slide_index = _metadata_non_negative_int(hit_metadata, SLIDE_INDEX)
+        elif file_type == ".md":
+            value = hit_metadata.get(HEADING_PATH)
+            if isinstance(value, str) and value.strip():
+                heading_path = value.strip()
 
         references.append(
             RagReference(
@@ -99,6 +106,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
                 row_start=row_start,
                 sheet_name=sheet_name,
                 slide_index=slide_index,
+                heading_path=heading_path,
                 snippet=" ".join(hit.text.split())[:20],
             )
         )
