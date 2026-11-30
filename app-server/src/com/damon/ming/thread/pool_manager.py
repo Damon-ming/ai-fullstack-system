@@ -19,9 +19,17 @@
 用法：
   # 在 AppInitializer 中：
   pool_mgr = ThreadPoolManager()
-  pool_mgr.startup(group_limits={"rag": 17, "database": 3}, max_total_workers=20)
+  pool_mgr.startup(
+      group_limits={"rag": 15, "database": 3, "io": 4},
+      max_total_workers=23,
+      pool_configs={"database": {"default": 3}, "io": {"upload": 2, "download": 2}},
+  )
 
-  # AI 模块获取命名线程池：
+  # 按需获取已配置的线程池：
+  database = pool_mgr.get_pool("database", "default")
+  download = pool_mgr.get_pool("io", "download")
+
+  # RAG 模块按 AI 配置创建命名线程池：
   executor = pool_mgr.create_pool("rag", "retrieval", max_workers=4)
 
   # AppInitializer.shutdown 中：
@@ -42,8 +50,8 @@ logger = pin("thread.pool_manager")
 class ThreadPoolManager:
     """进程级线程池管理器 —— 统一管理所有 AI 子系统线程资源。
 
-    app/config/thread 配置全局资源组预算；组内池容量由所属模块配置。
-    管理器统一校验预算、统计状态并关闭所有池。
+    app/config/thread 配置全局预算及启动时创建的通用命名池；RAG 等模块可在资源组预算内
+    按需创建专用池。管理器统一校验预算、统计状态并关闭所有池。
 
     使用方式：
         # AppInitializer.startup 中：
@@ -72,12 +80,18 @@ class ThreadPoolManager:
                     cls._instance = instance
         return cls._instance
 
-    def startup(self, group_limits: dict[str, int], max_total_workers: int) -> None:
-        """初始化线程资源预算；各组件在此后按预算创建命名池。
+    def startup(
+        self,
+        group_limits: dict[str, int],
+        max_total_workers: int,
+        pool_configs: dict[str, dict[str, int]] | None = None,
+    ) -> None:
+        """初始化预算并创建配置声明的线程池。
 
         Args:
             group_limits: 各资源组 worker 上限，如 {"rag": 17, "database": 3}。
             max_total_workers: 进程级 worker 总上限。
+            pool_configs: 启动时创建的命名池，如 {"io": {"upload": 2}}。
         """
         with self._instance_lock:
             if self._initialized:
@@ -93,6 +107,24 @@ class ThreadPoolManager:
             if sum(group_limits.values()) > max_total_workers:
                 raise ValueError("线程资源组预算总和超过全局线程上限")
 
+            pool_configs = pool_configs or {}
+            configured_total = 0
+            for group, named_pools in pool_configs.items():
+                if group not in group_limits:
+                    raise ValueError(f"线程池配置引用了未声明的资源组: {group}")
+                if not isinstance(named_pools, dict):
+                    raise TypeError(f"线程池配置必须是键值对: {group}")
+                group_total = 0
+                for name, workers in named_pools.items():
+                    if not name or type(workers) is not int or workers <= 0:
+                        raise ValueError(f"线程池配置无效: {group}:{name}")
+                    group_total += workers
+                if group_total > group_limits[group]:
+                    raise ValueError(f"线程池配置超过资源组预算: {group}")
+                configured_total += group_total
+            if configured_total > max_total_workers:
+                raise ValueError("启动线程池配置超过全局 worker 上限")
+
             self._group_limits = dict(group_limits)
             self._max_total_workers = max_total_workers
             self._pool_configs: dict[str, int] = {}
@@ -101,6 +133,19 @@ class ThreadPoolManager:
             self._metrics_lock = threading.Lock()
 
             self._initialized = True
+            try:
+                for group, named_pools in pool_configs.items():
+                    for name, workers in named_pools.items():
+                        self._create_pool(group, name, workers)
+            except Exception:
+                for pool in self._pools.values():
+                    pool.shutdown(wait=False, cancel_futures=True)
+                self._pools.clear()
+                self._pool_configs.clear()
+                self._pool_metrics.clear()
+                self._group_limits.clear()
+                self._initialized = False
+                raise
             logger.info(
                 "ThreadPoolManager 初始化完成 | group_limits=%s | max_total=%d",
                 self._group_limits,

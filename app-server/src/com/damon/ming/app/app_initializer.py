@@ -150,11 +150,11 @@ class AppInitializer:
         """启动周期任务调度器；具体业务任务由各模块按需注册。"""
         from src.com.damon.ming.app.background import BackgroundTaskScheduler
         from src.com.damon.ming.app.config.background import BackgroundTaskConfigLoader
-        from src.com.damon.ming.app.thread_pools import create_background_pool
+        from src.com.damon.ming.app.thread_pools import get_background_pool
 
         config = BackgroundTaskConfigLoader().load()
         self.background_tasks = BackgroundTaskScheduler(
-            default_executor=create_background_pool(),
+            default_executor=get_background_pool(),
             startup_delay_seconds=config.startup_delay_seconds,
             interval_seconds=config.interval_seconds,
             batch_size=config.batch_size,
@@ -194,10 +194,8 @@ class AppInitializer:
         self.pool_mgr.startup(
             group_limits=budget.group_limits,
             max_total_workers=budget.max_total_workers,
+            pool_configs=budget.pool_configs,
         )
-        from src.com.damon.ming.app.thread_pools import create_io_pool
-
-        create_io_pool()
         logger.info("线程池管理器初始化完成")
 
     def _init_upload_config(self) -> None:
@@ -312,7 +310,7 @@ class AppInitializer:
         from src.com.damon.ming.app.encryption.field_key_material import KeyMaterial
         from src.com.damon.ming.app.encryption.field_key_store import PgFieldKeyStore
         from src.com.damon.ming.app.encryption.session_service import SessionService
-        from src.com.damon.ming.app.thread_pools import create_database_pool
+        from src.com.damon.ming.app.thread_pools import get_database_pool
         from src.com.damon.ming.encryption.v1.rsa_key_pair import RSAKeyPair
 
         self._enc_config = self._load_encryption_config()
@@ -335,7 +333,7 @@ class AppInitializer:
             kek=kek,
             ttl_seconds=ttl_seconds,
             key_store=key_store,
-            db_executor=create_database_pool(),
+            db_executor=get_database_pool(),
         )
         self.session_service.initialize()
 

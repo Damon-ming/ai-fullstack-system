@@ -13,36 +13,19 @@ def get_rag_pool_group() -> ThreadPoolGroup:
     return ThreadPoolManager().for_group("rag")
 
 
-def create_database_pool() -> ThreadPoolExecutor:
-    """创建统一的数据库线程池，使用 database 资源组的全部预算。"""
-    manager = ThreadPoolManager()
-    return manager.create_pool(
-        "database", "default", manager.get_group_limit("database")
-    )
-
-
 def get_database_pool() -> ThreadPoolExecutor:
     """获取启动阶段创建的统一数据库线程池。"""
     return ThreadPoolManager().get_pool("database", "default")
 
 
-def create_io_pool() -> ThreadPoolExecutor:
-    """创建全局共享的通用 I/O 线程池。"""
-    manager = ThreadPoolManager()
-    return manager.create_pool("io", "default", manager.get_group_limit("io"))
+def get_upload_pool() -> ThreadPoolExecutor:
+    """获取启动阶段创建的文件上传 I/O 线程池。"""
+    return ThreadPoolManager().get_pool("io", "upload")
 
 
-def get_io_pool() -> ThreadPoolExecutor:
-    """获取启动阶段创建的全局 I/O 线程池。"""
-    return ThreadPoolManager().get_pool("io", "default")
-
-
-def create_background_pool() -> ThreadPoolExecutor:
-    """创建周期后台任务专用线程池，避免占用请求 I/O 线程。"""
-    manager = ThreadPoolManager()
-    return manager.create_pool(
-        "background", "default", manager.get_group_limit("background")
-    )
+def get_download_pool() -> ThreadPoolExecutor:
+    """获取启动阶段创建的文件下载 I/O 线程池。"""
+    return ThreadPoolManager().get_pool("io", "download")
 
 
 def get_background_pool() -> ThreadPoolExecutor:

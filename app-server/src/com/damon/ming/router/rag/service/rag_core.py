@@ -62,6 +62,7 @@ async def _build_prompt_messages(
         )
         references.append(
             ChatReferenceData(
+                fileId=reference.file_id,
                 fileName=reference.file_name,
                 location=location_data,
                 snippet=reference.snippet,

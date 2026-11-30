@@ -269,6 +269,9 @@ importers:
       '@ming/data-layer':
         specifier: workspace:*
         version: link:../../data-layer
+      '@ming/feature-corpus-api':
+        specifier: workspace:*
+        version: link:../corpus-api
       '@ming/feature-upload-api':
         specifier: workspace:*
         version: link:../upload-api

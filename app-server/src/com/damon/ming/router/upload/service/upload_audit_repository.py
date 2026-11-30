@@ -107,6 +107,40 @@ def get_indexed_upload_record(file_id: str) -> dict | None:
     }
 
 
+def get_indexed_upload_download_record(file_id: str) -> dict | None:
+    """读取已入库文件下载信息和上传者姓名。"""
+    with get_default_db().engine.connect() as conn:
+        row = (
+            conn.execute(
+                select(
+                    upload_records.c.file_id,
+                    upload_records.c.user_id,
+                    upload_records.c.file_path,
+                    users.c.name,
+                )
+                .select_from(
+                    upload_records.join(
+                        users, upload_records.c.user_id == users.c.user_id
+                    )
+                )
+                .where(
+                    upload_records.c.file_id == file_id,
+                    upload_records.c.status == "indexed",
+                )
+            )
+            .mappings()
+            .first()
+        )
+    if row is None:
+        return None
+    return {
+        "file_id": row["file_id"],
+        "user_id": row["user_id"],
+        "file_path": row["file_path"],
+        "user_name": row["name"],
+    }
+
+
 def create_upload_records(records: list[dict]) -> None:
     """批量创建 processing 审计记录；整批失败时不应开始文件写入。"""
     if not records:

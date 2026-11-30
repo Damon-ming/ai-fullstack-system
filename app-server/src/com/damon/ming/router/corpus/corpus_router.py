@@ -10,11 +10,16 @@
 多用户共享知识库，所有登录用户看到同一份目录，不按用户过滤。
 """
 
+import base64
 import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from src.com.damon.ming.app.thread_pools import get_database_pool, run_in_pool
+from src.com.damon.ming.app.thread_pools import (
+    get_database_pool,
+    get_download_pool,
+    run_in_pool,
+)
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.log import pin
@@ -22,6 +27,7 @@ from src.com.damon.ming.middleware.rate_limiter import limiter
 from src.com.damon.ming.router.corpus.schemas.bean import CorpusNode
 from src.com.damon.ming.router.upload.service.upload_audit_repository import (
     get_indexed_file_ownership_map,
+    get_indexed_upload_download_record,
     get_indexed_upload_record,
     update_upload_record,
 )
@@ -187,3 +193,40 @@ async def delete_corpus_file(file_id: str, request: Request):
         finished=True,
     )
     return BaseSuccessResponse(code=ErrorCode.OK, data={})
+
+
+@router.get("/file/v1/{file_id}/download", response_model=None)
+@limiter.limit("30/minute")
+async def download_corpus_file(file_id: str, request: Request):
+    """下载已入库的知识库文件；knowledge base is shared among authenticated users."""
+    record = await run_in_pool(
+        get_database_pool(), get_indexed_upload_download_record, file_id
+    )
+    if record is None:
+        return BaseFailedResponse(
+            code=ErrorCode.AUTH.INVALID_SESSION,
+            data=BaseBizFailedData(error_msg="文件不存在或不可下载"),
+        )
+
+    file_path = Path(record["file_path"]).resolve()
+    corpus_dir = Path(request.app.state.config.system_config.corpus_dir).resolve()
+    if not file_path.is_relative_to(corpus_dir) or not file_path.is_file():
+        return BaseFailedResponse(
+            code=ErrorCode.UPLOAD.UPLOAD_FAILED,
+            data=BaseBizFailedData(error_msg="文件不存在或路径无效"),
+        )
+
+    disk_name = _UUID_PREFIX.sub("", file_path.name)
+    safe_user_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", record["user_name"]).strip(
+        " ."
+    )
+    download_name = f"{record['user_id']}-{safe_user_name or 'unknown'}_{disk_name}"
+    content = await run_in_pool(get_download_pool(), file_path.read_bytes)
+    return BaseSuccessResponse(
+        code=ErrorCode.OK,
+        data={
+            "fileName": download_name,
+            # todo 断点下载
+            "contentBase64": base64.b64encode(content).decode("ascii"),
+        },
+    )

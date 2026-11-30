@@ -19,6 +19,7 @@ export const useChatUiStore = createAppStore<ChatUiState>((set) => ({
 
 /** RAG 命中的文件来源及文件内定位信息。 */
 export interface ChatReference {
+  fileId?: string | null;
   fileName: string;
   location: {
     type: string;

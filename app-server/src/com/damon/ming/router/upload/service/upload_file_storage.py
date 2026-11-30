@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from src.com.damon.ming.app.thread_pools import get_io_pool, run_in_pool
+from src.com.damon.ming.app.thread_pools import get_upload_pool, run_in_pool
 from src.com.damon.ming.log import pin
 
 logger = pin("upload.file_store")
@@ -54,7 +54,7 @@ class UploadFileStorage:
     @staticmethod
     async def store_content(file_path: Path, content: bytes) -> None:
         write_task = asyncio.create_task(
-            run_in_pool(get_io_pool(), _write_file_sync, file_path, content)
+            run_in_pool(get_upload_pool(), _write_file_sync, file_path, content)
         )
         try:
             await asyncio.shield(write_task)

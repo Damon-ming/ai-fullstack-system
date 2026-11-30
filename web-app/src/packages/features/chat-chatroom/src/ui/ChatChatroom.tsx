@@ -48,7 +48,7 @@ function MessageBody({
     return (
       <>
         {message.reasoning && (
-            <div className="mb-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/80">
+          <div className="mb-3 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/80">
             <button
               type="button"
               onClick={() =>
@@ -108,7 +108,12 @@ export const ChatChatroom: React.FC = () => {
   const { input, setInput, sending, messages, setMessages, reason, setReason } =
     useChatMessageStateHook();
   const { sendStream, abortStream } = useChatSendStreamHook();
-  const { formatReference } = useChatReferenceDisplayHook();
+  const {
+    formatReference,
+    downloadReference,
+    downloadingFileId,
+    downloadErrorFileId,
+  } = useChatReferenceDisplayHook();
   const send = sendStream;
 
   const messageContainerRef = useRef<HTMLDivElement>(null);
@@ -206,9 +211,11 @@ export const ChatChatroom: React.FC = () => {
           {messages.map((message) => (
             <div
               key={message.id}
-            className={`group relative flex animate-ui-rise-in ${message.role === "user" ? "justify-end" : "justify-start"}`}
+              className={`group relative flex animate-ui-rise-in ${message.role === "user" ? "justify-end" : "justify-start"}`}
             >
-              <div className={`relative w-fit max-w-[92%] sm:max-w-[84%] ${message.role === "assistant" ? "max-w-[96%] sm:max-w-[92%]" : ""}`}>
+              <div
+                className={`relative w-fit max-w-[92%] sm:max-w-[84%] ${message.role === "assistant" ? "max-w-[96%] sm:max-w-[92%]" : ""}`}
+              >
                 <div
                   className={`whitespace-normal break-words rounded-[22px] px-5 py-4 text-[15px] leading-7 ${
                     message.role === "user"
@@ -231,9 +238,23 @@ export const ChatChatroom: React.FC = () => {
                       {message.references?.map((reference, index) => {
                         const display = formatReference(reference);
                         return (
-                          <article
+                          <button
+                            type="button"
                             key={`${reference.fileName}-${index}`}
-                            className="rounded-2xl border border-slate-200/80 bg-white/75 px-4 py-3 text-xs leading-relaxed text-slate-600 transition hover:border-blue-200 hover:bg-white hover:shadow-sm"
+                            disabled={
+                              !reference.fileId || downloadingFileId !== null
+                            }
+                            onClick={() =>
+                              reference.fileId &&
+                              void downloadReference(reference.fileId)
+                            }
+                            aria-label={`${t("downloadReference")}: ${display.fileName}`}
+                            title={
+                              reference.fileId
+                                ? t("downloadReference")
+                                : t("downloadReferenceFailed")
+                            }
+                            className="group/reference block w-full rounded-2xl border border-slate-200/80 bg-white/75 px-4 py-3 text-left text-xs leading-relaxed text-slate-600 transition duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:bg-white hover:shadow-md active:translate-y-0 active:scale-[0.99] disabled:cursor-default disabled:hover:translate-y-0 disabled:hover:shadow-none"
                           >
                             <div className="break-words font-semibold text-slate-700">
                               {display.uploaderLabel}
@@ -249,7 +270,20 @@ export const ChatChatroom: React.FC = () => {
                                 {display.snippet}
                               </p>
                             )}
-                          </article>
+                            {downloadingFileId === reference.fileId && (
+                              <span className="mt-1 block text-blue-600">
+                                {t("downloadingReference")}
+                              </span>
+                            )}
+                            {downloadErrorFileId === reference.fileId && (
+                              <span
+                                role="alert"
+                                className="mt-1 block text-rose-600"
+                              >
+                                {t("downloadReferenceFailed")}
+                              </span>
+                            )}
+                          </button>
                         );
                       })}
                     </section>
@@ -301,11 +335,13 @@ export const ChatChatroom: React.FC = () => {
 
       {/* ===== 底部输入区域 ===== */}
       <section
-          className={`flex w-full flex-col items-center px-4 pb-7 sm:px-7 ${
+        className={`flex w-full flex-col items-center px-4 pb-7 sm:px-7 ${
           messages.length === 0 ? "flex-1 justify-center" : "pt-3"
         }`}
       >
-        <div className={`w-full ${messages.length === 0 ? "max-w-[720px]" : "max-w-[800px]"}`}>
+        <div
+          className={`w-full ${messages.length === 0 ? "max-w-[720px]" : "max-w-[800px]"}`}
+        >
           {/* 深度思考开关 */}
           <div className="mb-2 flex justify-center">
             <button

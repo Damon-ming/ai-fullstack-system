@@ -6,6 +6,9 @@
   "copy": "复制",
   "copied": "已复制",
   "references": "参考资料",
+  "downloadReference": "下载参考文件",
+  "downloadingReference": "正在下载…",
+  "downloadReferenceFailed": "下载失败，请稍后重试",
   "referenceLocation": {
     "page": "第 {{start}} 页",
     "row": "第 {{start}} 行",

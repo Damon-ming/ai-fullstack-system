@@ -16,3 +16,18 @@ export async function fetchCorpusTree(): Promise<
 export async function deleteCorpusFile(fileId: string): Promise<void> {
   await dataApi.delete(`/api/corpus/file/v1/${encodeURIComponent(fileId)}`);
 }
+
+export interface CorpusFileDownload {
+  fileName: string;
+  contentBase64: string;
+}
+
+export async function downloadCorpusFile(
+  fileId: string,
+): Promise<CorpusFileDownload> {
+  const response = await dataApi.get<CorpusFileDownload>(
+    `/api/corpus/file/v1/${encodeURIComponent(fileId)}/download`,
+  );
+  if (!response.data) throw new Error("下载响应缺少文件数据");
+  return response.data;
+}

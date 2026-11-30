@@ -6,3 +6,4 @@
 export { CorpusModal } from "@ming/feature-corpus";
 export { useCorpusModalHook, formatFileSize } from "@ming/feature-corpus";
 export type { CorpusNode, CorpusTreeData } from "@ming/feature-corpus";
+export { downloadCorpusFile } from "@ming/feature-corpus";

@@ -84,6 +84,7 @@ class ChatReferenceLocationData(BaseModel):
 class ChatReferenceData(BaseModel):
     """本轮 RAG 命中的文件来源定位信息。"""
 
+    fileId: str | None = Field(None, description="来源文件 ID，用于下载原文件")
     fileName: str = Field(..., description="原始文件名")
     location: ChatReferenceLocationData | None = Field(
         None,
