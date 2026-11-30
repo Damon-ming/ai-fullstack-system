@@ -73,7 +73,9 @@ class ChatReferenceData(BaseModel):
     """本轮 RAG 命中的文件来源定位信息。"""
 
     fileName: str = Field(..., description="原始文件名")
-    pageStart: int | None = Field(None, description="命中 chunk 起始页，从 1 开始")
+    pageStart: int | None = Field(
+        None, description="PDF 页码或 Word 解析页段的起始位置，从 1 开始"
+    )
     sheetName: str | None = Field(None, description="XLSX 命中内容所在工作表")
     rowStart: int | None = Field(
         None, description="CSV/XLSX 命中 chunk 起始数据行，从 1 开始"

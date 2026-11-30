@@ -29,13 +29,20 @@ def _metadata_non_negative_int(metadata: dict[str, Any], key: str) -> int | None
 
 
 def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
-    """按重排后的 section 顺序生成 PDF、CSV、XLSX 或 PPTX 定位信息。"""
+    """按重排后的 section 顺序生成 PDF、DOC、表格或 PPTX 定位信息。"""
     hits_by_section: dict[tuple[str, str], Any] = {}
     for node in raw_nodes:
         metadata = node.metadata
         file_name = metadata.get(FILE_NAME) or metadata.get(FILE_PATH) or ""
         file_type = Path(str(file_name)).suffix.lower()
-        if file_type not in {".pdf", ".csv", ".xlsx", ".pptx"}:
+        if file_type not in {
+            ".pdf",
+            ".doc",
+            ".docx",
+            ".csv",
+            ".xlsx",
+            ".pptx",
+        }:
             continue
 
         file_sha256 = metadata.get(FILE_SHA256)
@@ -70,7 +77,7 @@ def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
         row_start = None
         sheet_name = None
         slide_index = None
-        if file_type == ".pdf":
+        if file_type in {".pdf", ".doc", ".docx"}:
             page_start = _metadata_positive_int(
                 hit_metadata, PAGE_START
             ) or _metadata_positive_int(hit_metadata, PAGE)
