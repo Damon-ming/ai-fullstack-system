@@ -13,11 +13,20 @@ from contextlib import aclosing
 
 from src.com.damon.ming.ai.inference.base_inference import StreamToken
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.router.rag.schemas.response import (
+    ChatReferenceData,
+    ChatReferenceUploaderData,
+)
+from src.com.damon.ming.router.upload.service.upload_service import (
+    UploadService,
+)
 
 logger = pin("chat.core")
 
 
-async def _build_prompt_messages(app_state, query: str) -> list[dict[str, str]]:
+async def _build_prompt_messages(
+    app_state, query: str
+) -> tuple[list[dict[str, str]], list[ChatReferenceData]]:
     """RAG 检索参考资料并构造标准 messages 数组。
 
     system prompt 保持纯净（只含指令），用户数据（参考资料 + 问题）全部放在
@@ -28,9 +37,32 @@ async def _build_prompt_messages(app_state, query: str) -> list[dict[str, str]]:
     # RAG 上下文处理在推理信号量外执行，由 rag_sem 做反压。
     async with app_state.ai.rag.rag_sem:
         logger.debug("开始执行 RAG 检索")
-        ref_content = await app_state.ai.rag.choreographer.build_rag_context(
+        rag_context = await app_state.ai.rag.choreographer.build_rag_context(
             query,
             context_max_tokens=app_state.ai.rag.config.context_max_tokens,
+        )
+
+    file_ids = [
+        reference.file_id for reference in rag_context.references if reference.file_id
+    ]
+    uploader_map = await UploadService.get_indexed_file_uploaders(file_ids)
+    references: list[ChatReferenceData] = []
+    for reference in rag_context.references:
+        uploader = uploader_map.get(reference.file_id or "")
+        references.append(
+            ChatReferenceData(
+                fileName=reference.file_name,
+                pageStart=reference.page_start,
+                snippet=reference.snippet,
+                uploader=(
+                    ChatReferenceUploaderData(
+                        userId=uploader["user_id"],
+                        name=uploader["name"],
+                    )
+                    if uploader
+                    else None
+                ),
+            )
         )
 
     chat_cfg = app_state.ai.rag.config.prompt
@@ -39,17 +71,22 @@ async def _build_prompt_messages(app_state, query: str) -> list[dict[str, str]]:
         {"role": "system", "content": chat_cfg.system_prompt},
         {
             "role": "user",
-            "content": f"{chat_cfg.ref_label}\n{ref_content}\n\n{chat_cfg.query_label}{query}",
+            "content": (
+                f"{chat_cfg.ref_label}\n{rag_context.text}\n\n"
+                f"{chat_cfg.query_label}{query}"
+            ),
         },
     ]
     logger.debug("prompt_messages:\n%s", prompt_messages)
-    return prompt_messages
+    return prompt_messages, references
 
 
 async def generate_answer(
     app_state,
     query: str,
     reason: bool,
+    *,
+    references_out: list[ChatReferenceData] | None = None,
 ) -> AsyncGenerator[StreamToken, None]:
     """Phase 2 全流程：RAG 检索 → prompt 组装 → 推理，逐 token 产出。
 
@@ -59,7 +96,9 @@ async def generate_answer(
     确保 infer_service 内部 finally 能正确关闭推理流。
     """
     async with asyncio.timeout(app_state.ai.rag.config.execution_timeout_seconds):
-        prompt_messages = await _build_prompt_messages(app_state, query)
+        prompt_messages, references = await _build_prompt_messages(app_state, query)
+        if references_out is not None:
+            references_out.extend(references)
         async with aclosing(
             app_state.ai.inference.gateway.get_inference().stream(
                 messages=prompt_messages, reason=reason

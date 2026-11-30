@@ -34,6 +34,7 @@ from src.com.damon.ming.ai.rag.embedding import (
 )
 from src.com.damon.ming.ai.rag.knowledge.bootstrap import bootstrap_knowledge_index
 from src.com.damon.ming.ai.rag.knowledge.index_service import KnowledgeIndexService
+from src.com.damon.ming.ai.rag.reference import RagContext, build_references
 from src.com.damon.ming.ai.rag.rerank import create_rerankers
 from src.com.damon.ming.ai.rag.rerank.base_reranker import BaseReranker
 from src.com.damon.ming.ai.rag.retriever import create_retrievers
@@ -209,7 +210,7 @@ class RagChoreographer:
         query: str,
         top_k: int | None = None,
         context_max_tokens: int | None = None,
-    ) -> str:
+    ) -> RagContext:
         """RAG 检索主流程。
 
         线程编排层：
@@ -229,7 +230,7 @@ class RagChoreographer:
         context_max_tokens 由调用方提供本轮参考资料的 token 预算。
 
         Returns:
-            检索结果文本。取消时抛出 asyncio.CancelledError。
+            检索上下文及 PDF 来源。取消时抛出 asyncio.CancelledError。
 
         Raises:
             asyncio.CancelledError: 客户端断开或超时时向上传播。
@@ -255,7 +256,7 @@ class RagChoreographer:
             )
             if not raw_nodes:
                 logger.info("RAG 检索无结果")
-                return ""
+                return RagContext(text="", references=())
 
             # ── 阶段 2: 章节重构 ──
             reconstructed_nodes = (
@@ -279,9 +280,10 @@ class RagChoreographer:
             )
             if not ranked_nodes:
                 logger.info("RAG 重排后无有效结果")
-                return ""
+                return RagContext(text="", references=())
 
             # ── 阶段 4: 拼接 ──
+            references = build_references(raw_nodes, ranked_nodes)
             full_text = self.section_recon.merge_nodes_to_text(ranked_nodes)
 
             # ── 阶段 5: 全局超限摘要 ──
@@ -302,7 +304,7 @@ class RagChoreographer:
                     )
 
             logger.info("RAG 检索完成 | context_length=%s", len(full_text))
-            return full_text
+            return RagContext(text=full_text, references=references)
 
         except asyncio.CancelledError:
             # 通知线程池中的 rerank 提前退出，避免无效计算

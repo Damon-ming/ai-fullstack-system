@@ -15,6 +15,9 @@ from src.com.damon.ming.router.upload.service.upload_audit_repository import (
     create_upload_records,
     update_upload_record,
 )
+from src.com.damon.ming.router.upload.service.upload_audit_repository import (
+    get_indexed_file_uploaders as query_indexed_file_uploaders,
+)
 from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
 )
@@ -28,6 +31,15 @@ MIB = 1024 * 1024
 
 class UploadService:
     """编排批量上传、向量入库、审计记录和失败回滚。"""
+
+    @staticmethod
+    async def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, dict]:
+        """批量查询已入库文件的上传者信息，供外部业务组装文件引用。"""
+        if not file_ids:
+            return {}
+        return await run_in_pool(
+            get_database_pool(), query_indexed_file_uploaders, file_ids
+        )
 
     @staticmethod
     async def batch_save_files(

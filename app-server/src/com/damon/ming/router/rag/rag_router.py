@@ -36,6 +36,7 @@ from src.com.damon.ming.router.rag.schemas.response import (
     BaseLLMSuccessData,
     BaseLLMSuccessResponse,
     ChatDeltaData,
+    ChatReferenceData,
 )
 from src.com.damon.ming.router.rag.service.rag_core import generate_answer
 from src.com.damon.ming.router.rag.service.rag_turn import RagTurnRecorder
@@ -122,7 +123,13 @@ async def answer(request: Request, body: ChatRequest):
             )
 
         # ── Phase 2: RAG + 推理（超时预算覆盖整段，见 generate_answer） ──
-        async for token in generate_answer(request.app.state, body.query, body.reason):
+        references: list[ChatReferenceData] = []
+        async for token in generate_answer(
+            request.app.state,
+            body.query,
+            body.reason,
+            references_out=references,
+        ):
             recorder.record_token(token.type, token.content, now())
 
         # ── 成功收尾：标记回答完成并落库（服务端写入，不依赖客户端回传） ──
@@ -152,6 +159,10 @@ async def answer(request: Request, body: ChatRequest):
                     "conversationId": recorder.conversation_id,
                     "queryAt": to_unix_timestamp(recorder.query_at),
                     "answeredAt": to_unix_timestamp(recorder.answered_at),
+                    "references": [
+                        reference.model_dump(mode="json")
+                        for reference in references
+                    ],
                 }
             ),
         )
@@ -316,7 +327,13 @@ async def stream_chat_generator(
             return
 
         # ── Phase 2: RAG + 推理（超时预算覆盖整段，见 generate_answer） ──
-        async for token in generate_answer(request.app.state, body.query, body.reason):
+        references: list[ChatReferenceData] = []
+        async for token in generate_answer(
+            request.app.state,
+            body.query,
+            body.reason,
+            references_out=references,
+        ):
             # 根据 token 类型发射不同事件：
             #   reasoning → event: "reasoning"（推理过程）
             #   content   → event: "delta"（正文回答）
@@ -360,7 +377,8 @@ async def stream_chat_generator(
 
         # ── done 事件（结束包） ──
         yield emitter.emit(
-            SseEventType.DONE.value, SseMessageFactory.done(recorder.answered_at)
+            SseEventType.DONE.value,
+            SseMessageFactory.done(recorder.answered_at, references=references),
         )
         logger.info("流式聊天请求完成 | lastEventId=%s", emitter.last_event_id)
 

@@ -64,9 +64,26 @@ class ChatDeltaData(BaseModel):
     content: str = ""
 
 
+class ChatReferenceUploaderData(BaseModel):
+    userId: int = Field(..., description="上传者用户 ID")
+    name: str = Field(..., description="上传者注册姓名")
+
+
+class ChatReferenceData(BaseModel):
+    """本轮 RAG 命中的 PDF 来源定位信息。"""
+
+    fileName: str = Field(..., description="原始文件名")
+    pageStart: int | None = Field(None, description="命中 chunk 起始页，从 1 开始")
+    snippet: str = Field(..., description="命中 chunk 正文前 20 个字符")
+    uploader: ChatReferenceUploaderData | None = Field(None, description="上传者信息")
+
+
 # 空结束数据
 class ChatDoneData(BaseModel):
     answeredAt: int = Field(..., description="回答完成时间戳 (Unix 秒)")
+    references: list[ChatReferenceData] = Field(
+        default_factory=list, description="本轮检索到的 PDF 来源"
+    )
 
     # `extra="ignore"`：允许传入模型定义之外的字段，静默忽略。
     # 未来 done 事件可能携带 summary / usage 等扩展信息，避免兼容性问题。

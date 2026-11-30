@@ -1,0 +1,73 @@
+"""根据重排结果构造来源定位信息。"""
+
+from pathlib import Path
+from typing import Any
+
+from src.com.damon.ming.ai.rag.knowledge.metadata_keys import (
+    FILE_ID,
+    FILE_NAME,
+    FILE_PATH,
+    FILE_SHA256,
+    PAGE,
+    PAGE_START,
+    SECTION_ID,
+)
+from src.com.damon.ming.ai.rag.reference.models import RagReference
+
+
+def _metadata_page(metadata: dict[str, Any], key: str) -> int | None:
+    value = metadata.get(key)
+    return value if type(value) is int and value > 0 else None
+
+
+def build_references(raw_nodes, ranked_nodes) -> tuple[RagReference, ...]:
+    """按重排后的 section 顺序，生成当前支持的 PDF 来源定位。"""
+    hits_by_section: dict[tuple[str, str], Any] = {}
+    for node in raw_nodes:
+        metadata = node.metadata
+        file_name = metadata.get(FILE_NAME) or metadata.get(FILE_PATH) or ""
+        if Path(str(file_name)).suffix.lower() != ".pdf":
+            continue
+
+        file_sha256 = metadata.get(FILE_SHA256)
+        section_id = metadata.get(SECTION_ID)
+        if not file_sha256 or not section_id:
+            continue
+
+        key = (str(file_sha256), str(section_id))
+        existing = hits_by_section.get(key)
+        if existing is None or (node.score or 0) > (existing.score or 0):
+            hits_by_section[key] = node
+
+    references: list[RagReference] = []
+    for ranked_node in ranked_nodes:
+        metadata = ranked_node.metadata
+        file_sha256 = metadata.get(FILE_SHA256)
+        section_id = metadata.get(SECTION_ID)
+        if not file_sha256 or not section_id:
+            continue
+
+        hit = hits_by_section.get((str(file_sha256), str(section_id)))
+        if hit is None:
+            continue
+
+        hit_metadata = hit.metadata
+        file_name = str(hit_metadata.get(FILE_NAME) or "")
+        if not file_name:
+            continue
+
+        page_start = _metadata_page(hit_metadata, PAGE_START) or _metadata_page(
+            hit_metadata, PAGE
+        )
+        references.append(
+            RagReference(
+                file_id=(
+                    str(hit_metadata[FILE_ID]) if hit_metadata.get(FILE_ID) else None
+                ),
+                file_name=file_name,
+                page_start=page_start,
+                snippet=" ".join(hit.text.split())[:20],
+            )
+        )
+
+    return tuple(references)

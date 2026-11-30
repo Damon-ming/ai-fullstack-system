@@ -5,11 +5,53 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from src.com.damon.ming.app.tables.account_tables import users
 from src.com.damon.ming.app.tables.upload_tables import upload_records
 from src.com.damon.ming.db import get_default_db
 from src.com.damon.ming.log import pin
 
 logger = pin("upload.store")
+
+
+def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, dict]:
+    """批量读取已索引文件的上传者 user_id 和注册姓名。"""
+    unique_file_ids = list(dict.fromkeys(file_id for file_id in file_ids if file_id))
+    if not unique_file_ids:
+        return {}
+
+    try:
+        with get_default_db().engine.connect() as conn:
+            rows = (
+                conn.execute(
+                    select(
+                        upload_records.c.file_id,
+                        upload_records.c.user_id,
+                        users.c.name,
+                    )
+                    .select_from(
+                        upload_records.join(
+                            users, upload_records.c.user_id == users.c.user_id
+                        )
+                    )
+                    .where(
+                        upload_records.c.file_id.in_(unique_file_ids),
+                        upload_records.c.status == "indexed",
+                    )
+                )
+                .mappings()
+                .all()
+            )
+        return {
+            row["file_id"]: {"user_id": row["user_id"], "name": row["name"]}
+            for row in rows
+        }
+    except Exception as exc:
+        logger.warning(
+            "批量查询来源上传者失败 | file_count=%d | error=%s",
+            len(unique_file_ids),
+            exc,
+        )
+        return {}
 
 
 def get_indexed_file_ownership_map() -> dict[str, dict]:
