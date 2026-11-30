@@ -70,10 +70,13 @@ class ChatReferenceUploaderData(BaseModel):
 
 
 class ChatReferenceData(BaseModel):
-    """本轮 RAG 命中的 PDF 来源定位信息。"""
+    """本轮 RAG 命中的文件来源定位信息。"""
 
     fileName: str = Field(..., description="原始文件名")
     pageStart: int | None = Field(None, description="命中 chunk 起始页，从 1 开始")
+    rowStart: int | None = Field(
+        None, description="CSV 命中 chunk 起始数据行，从 1 开始"
+    )
     snippet: str = Field(..., description="命中 chunk 正文前 20 个字符")
     uploader: ChatReferenceUploaderData | None = Field(None, description="上传者信息")
 
@@ -82,7 +85,7 @@ class ChatReferenceData(BaseModel):
 class ChatDoneData(BaseModel):
     answeredAt: int = Field(..., description="回答完成时间戳 (Unix 秒)")
     references: list[ChatReferenceData] = Field(
-        default_factory=list, description="本轮检索到的 PDF 来源"
+        default_factory=list, description="本轮检索到的文件来源"
     )
 
     # `extra="ignore"`：允许传入模型定义之外的字段，静默忽略。

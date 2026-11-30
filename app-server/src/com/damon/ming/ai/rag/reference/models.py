@@ -10,6 +10,7 @@ class RagReference:
     file_id: str | None
     file_name: str
     page_start: int | None
+    row_start: int | None
     snippet: str
 
 
