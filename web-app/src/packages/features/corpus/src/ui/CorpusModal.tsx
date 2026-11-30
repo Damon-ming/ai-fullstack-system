@@ -1,4 +1,5 @@
 // web-app/src/packages/features/corpus/src/ui/CorpusModal.tsx
+import { useEffect, useRef, useState } from "react";
 import { useCorpusModalHook } from "../hook";
 import { useTranslation } from "@ming/i18n";
 import type { CorpusViewNode } from "../hook";
@@ -12,6 +13,9 @@ function TreeItem({
   onDelete,
   collapsedPaths,
   onToggleDirectory,
+  onDownload,
+  downloadingFileId,
+  downloadErrorFileId,
 }: Readonly<{
   node: CorpusViewNode;
   depth: number;
@@ -19,8 +23,25 @@ function TreeItem({
   onDelete: (node: CorpusViewNode) => void;
   collapsedPaths: ReadonlySet<string>;
   onToggleDirectory: (path: string) => void;
+  onDownload: (fileId: string) => void;
+  downloadingFileId: string | null;
+  downloadErrorFileId: string | null;
 }>) {
   const { t } = useTranslation("corpus");
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!actionsOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!actionsRef.current?.contains(event.target as Node)) {
+        setActionsOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    return () =>
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+  }, [actionsOpen]);
 
   if (node.type === "directory") {
     const hasChildren = node.children.length > 0;
@@ -60,6 +81,9 @@ function TreeItem({
                 onDelete={onDelete}
                 collapsedPaths={collapsedPaths}
                 onToggleDirectory={onToggleDirectory}
+                onDownload={onDownload}
+                downloadingFileId={downloadingFileId}
+                downloadErrorFileId={downloadErrorFileId}
               />
             ))}
           </div>
@@ -70,7 +94,7 @@ function TreeItem({
 
   return (
     <div
-      className="group flex items-center gap-2.5 rounded-xl py-2 text-sm text-slate-500 transition hover:bg-slate-50"
+      className="group relative flex items-center gap-2.5 rounded-xl py-2 pr-9 text-sm text-slate-500 transition hover:bg-slate-50"
       style={{ paddingLeft: `${depth * 16 + 8}px` }}
     >
       <span className="w-5 shrink-0" />
@@ -82,16 +106,71 @@ function TreeItem({
       <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">
         {node.displaySize}
       </span>
-      {node.owner_id === currentUserId && node.file_id && (
+      <div
+        ref={actionsRef}
+        className="absolute right-1 top-1/2 -translate-y-1/2"
+      >
         <button
           type="button"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-300 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 focus:opacity-100"
-          title={t("corpus.delete")}
-          aria-label={`${t("corpus.delete")} ${node.name}`}
-          onClick={() => onDelete(node)}
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-100 transition hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+          title={t("corpus.fileActions")}
+          aria-label={`${t("corpus.fileActions")} ${node.name}`}
+          aria-haspopup="menu"
+          aria-expanded={actionsOpen}
+          onClick={() => setActionsOpen((open) => !open)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setActionsOpen(false);
+          }}
         >
-          <Icon name="close" className="h-4 w-4" />
+          <Icon name="moreVertical" className="h-4 w-4" />
         </button>
+        {actionsOpen && (
+          <div
+            role="menu"
+            aria-label={`${t("corpus.fileActions")} ${node.name}`}
+            className="absolute right-0 top-9 z-20 min-w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg shadow-slate-900/10 animate-ui-rise-in"
+          >
+            <Button
+              variant="ghost"
+              size="sm"
+              role="menuitem"
+              disabled={!node.file_id || downloadingFileId !== null}
+              className="min-h-9 w-full justify-start rounded-lg px-3 py-1.5 text-left text-sm font-medium"
+              onClick={() => {
+                if (node.file_id) onDownload(node.file_id);
+                setActionsOpen(false);
+              }}
+            >
+              <Icon name="download" className="h-4 w-4" />
+              {downloadingFileId === node.file_id
+                ? t("corpus.downloading")
+                : t("corpus.download")}
+            </Button>
+            {node.owner_id === currentUserId && node.file_id && (
+              <Button
+                variant="ghost"
+                size="sm"
+                role="menuitem"
+                className="min-h-9 w-full justify-start rounded-lg px-3 py-1.5 text-left text-sm font-medium text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                onClick={() => {
+                  onDelete(node);
+                  setActionsOpen(false);
+                }}
+              >
+                <Icon name="trash" className="h-4 w-4" />
+                {t("corpus.delete")}
+              </Button>
+            )}
+          </div>
+        )}
+      </div>
+      {downloadErrorFileId === node.file_id && (
+        <span
+          role="alert"
+          className="absolute right-10 top-1/2 -translate-y-1/2 text-[11px] text-rose-600"
+        >
+          {t("corpus.downloadError")}
+        </span>
       )}
     </div>
   );
@@ -118,6 +197,9 @@ export function CorpusModal() {
     confirmDelete,
     deleting,
     deleteError,
+    downloadFile,
+    downloadingFileId,
+    downloadErrorFileId,
   } = useCorpusModalHook();
 
   if (!open) return null;
@@ -195,6 +277,9 @@ export function CorpusModal() {
               onDelete={setPendingDelete}
               collapsedPaths={collapsedPaths}
               onToggleDirectory={toggleDirectory}
+              onDownload={(fileId) => void downloadFile(fileId)}
+              downloadingFileId={downloadingFileId}
+              downloadErrorFileId={downloadErrorFileId}
             />
           </>
         )}

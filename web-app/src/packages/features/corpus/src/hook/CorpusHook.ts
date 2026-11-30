@@ -2,7 +2,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { useAccountStore, useCorpusStore } from "@ming/store";
 import type { AccountState, CorpusState } from "@ming/store";
-import { deleteCorpusFile, useCorpusQuery } from "../api";
+import { deleteCorpusFile, downloadCorpusFile, useCorpusQuery } from "../api";
 import type { CorpusNode } from "../api";
 import type { CorpusViewNode } from "./types";
 /** 格式化文件大小，供 Hook 构造目录树展示数据。 */
@@ -57,6 +57,12 @@ export function useCorpusModalHook() {
   );
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [downloadingFileId, setDownloadingFileId] = useState<string | null>(
+    null,
+  );
+  const [downloadErrorFileId, setDownloadErrorFileId] = useState<string | null>(
+    null,
+  );
   const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(
     () => new Set(),
   );
@@ -81,6 +87,33 @@ export function useCorpusModalHook() {
       setDeleting(false);
     }
   }, [deleting, pendingDelete, refetch]);
+
+  const downloadFile = useCallback(
+    async (fileId: string) => {
+      if (downloadingFileId) return;
+      setDownloadingFileId(fileId);
+      setDownloadErrorFileId(null);
+      try {
+        const file = await downloadCorpusFile(fileId);
+        const binary = atob(file.contentBase64);
+        const bytes = Uint8Array.from(
+          binary,
+          (character) => character.codePointAt(0) ?? 0,
+        );
+        const url = URL.createObjectURL(new Blob([bytes]));
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = file.fileName;
+        anchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch {
+        setDownloadErrorFileId(fileId);
+      } finally {
+        setDownloadingFileId(null);
+      }
+    },
+    [downloadingFileId],
+  );
 
   const totalFileCount = useMemo(
     () => (data?.data ? countFiles(data.data.root) : 0),
@@ -129,5 +162,8 @@ export function useCorpusModalHook() {
     confirmDelete,
     deleting,
     deleteError,
+    downloadFile,
+    downloadingFileId,
+    downloadErrorFileId,
   };
 }

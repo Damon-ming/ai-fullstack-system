@@ -9,6 +9,10 @@ export interface CorpusResources {
     collapseAll: string;
     expandAll: string;
     delete: string;
+    download: string;
+    downloading: string;
+    downloadError: string;
+    fileActions: string;
     confirmDeleteTitle: string;
     confirmDelete: string;
     cancel: string;
