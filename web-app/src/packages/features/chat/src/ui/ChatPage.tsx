@@ -80,7 +80,9 @@ export const ChatPage: React.FC = () => {
                   ? "bg-blue-50 text-blue-500"
                   : upload.status === "success"
                     ? "bg-emerald-50 text-emerald-600"
-                    : "bg-red-50 text-red-500"
+                    : upload.status === "duplicate"
+                      ? "bg-amber-50 text-amber-600"
+                      : "bg-red-50 text-red-500"
               }`}
             >
               {upload.status === "uploading" ? (
@@ -99,7 +101,9 @@ export const ChatPage: React.FC = () => {
                 ? t("upload.uploading")
                 : upload.status === "success"
                   ? t("upload.success")
-                  : t("upload.error")}
+                  : upload.status === "duplicate"
+                    ? t("upload.fileExists")
+                    : t("upload.error")}
             </h2>
             {uploadMessage && (
               <p className="mt-2 text-sm leading-relaxed text-gray-500">
@@ -122,6 +126,22 @@ export const ChatPage: React.FC = () => {
                     <strong className="min-w-0 flex-1 truncate font-semibold text-gray-700">
                       {file.filename}
                     </strong>
+                  </div>
+                ))}
+              </div>
+            )}
+            {upload.duplicateFiles.length > 0 && (
+              <div className="mt-3 max-h-[150px] overflow-auto rounded-xl border border-amber-100 bg-amber-50/70 p-2 text-left">
+                {upload.duplicateFiles.map((file) => (
+                  <div
+                    key={file.filename}
+                    className="flex items-center gap-2 px-2 py-2 text-xs text-amber-700"
+                  >
+                    <Icon name="warning" className="h-4 w-4 shrink-0 text-amber-500" />
+                    <strong className="min-w-0 flex-1 truncate font-semibold">
+                      {file.filename}
+                    </strong>
+                    <span className="shrink-0">{t("upload.fileExists")}</span>
                   </div>
                 ))}
               </div>

@@ -272,7 +272,7 @@ export const ChatChatroom: React.FC = () => {
                       aria-label={t("references")}
                       className="mt-4 space-y-2.5"
                     >
-                      <h3 className="flex items-center gap-2 px-1 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
+                      <h3 className="flex items-center gap-2 px-1 text-sm font-semibold uppercase tracking-[0.12em] text-slate-400">
                         <span className="h-px w-4 bg-slate-300" />
                         {t("references")}
                       </h3>
@@ -295,7 +295,7 @@ export const ChatChatroom: React.FC = () => {
                                 ? t("downloadReference")
                                 : t("downloadReferenceFailed")
                             }
-                            className="group/reference block w-full rounded-2xl border border-slate-200/80 bg-white/75 px-4 py-3 text-left text-sm leading-relaxed text-slate-600 transition-[border-color,background-color,box-shadow] duration-200 enabled:hover:border-blue-300 enabled:hover:bg-white enabled:hover:shadow-md enabled:active:bg-blue-50/60 disabled:cursor-default"
+                            className="group/reference block w-full rounded-2xl border border-slate-200/80 bg-white/75 px-4 py-3 text-left text-base leading-relaxed text-slate-600 transition-[border-color,background-color,box-shadow] duration-200 enabled:hover:border-blue-300 enabled:hover:bg-white enabled:hover:shadow-md enabled:active:bg-blue-50/60 disabled:cursor-default"
                           >
                             <div className="break-words font-semibold text-slate-700">
                               {display.uploaderLabel}

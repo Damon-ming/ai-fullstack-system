@@ -25,9 +25,13 @@ export function chatUploadHook() {
       const duplicateFiles = res?.duplicate_files ?? [];
       const failedFiles = res?.failed_files ?? [];
       const status =
-        failedFiles.length > 0 && successFiles.length === 0
-          ? "error"
-          : "success";
+        successFiles.length > 0
+          ? "success"
+          : duplicateFiles.length === files.length &&
+              duplicateFiles.length > 0 &&
+              failedFiles.length === 0
+            ? "duplicate"
+            : "error";
       finishUpload(status, successFiles, duplicateFiles, failedFiles);
     } catch (e) {
       const errMsg = e instanceof Error ? e.message : "Upload failed";

@@ -3,7 +3,12 @@ import { createAppStore, type AppStoreSetter } from "../app-store";
 
 // Chat 上传交互状态：只负责上传流程和全局上传弹窗数据。
 // 不包含任何文案 —— 文案由 hook/UI 层根据 status + 结果数据通过 i18n 生成。
-export type UploadStatus = "idle" | "uploading" | "success" | "error";
+export type UploadStatus =
+  | "idle"
+  | "uploading"
+  | "success"
+  | "duplicate"
+  | "error";
 
 export interface ChatUploadFileResult {
   filename: string;
@@ -30,7 +35,7 @@ export interface ChatUploadState {
   };
   startUpload: (fileNames: string[]) => void;
   finishUpload: (
-    status: "success" | "error",
+    status: "success" | "duplicate" | "error",
     successFiles?: ChatUploadFileResult[],
     duplicateFiles?: ChatUploadDuplicateFile[],
     failedFiles?: ChatUploadFailedFile[],

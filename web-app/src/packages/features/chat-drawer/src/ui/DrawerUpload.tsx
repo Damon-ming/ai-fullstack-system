@@ -1,9 +1,6 @@
 import React from "react";
 import { UPLOAD_ACCEPT } from "@ming/feature-upload-api";
-import type {
-  ChatUploadDuplicateFile,
-  ChatUploadFailedFile,
-} from "@ming/store/biz/upload-state";
+import type { ChatUploadFailedFile } from "@ming/store/biz/upload-state";
 import { useDrawerUploadHook } from "../hook/useDrawerUploadHook";
 import { Icon } from "@ming/ui-common";
 import { useTranslation } from "@ming/i18n";
@@ -14,7 +11,8 @@ export const DrawerUpload: React.FC<{ collapsed?: boolean }> = ({
   const { t } = useTranslation("chat-drawer");
   const { message, handleUpload, abortUpload, upload, failedFiles } =
     useDrawerUploadHook();
-  const duplicateFiles = upload.duplicateFiles;
+  const hasDuplicateNotice =
+    upload.duplicateFiles.length > 0 && failedFiles.length === 0;
 
   if (upload.status === "uploading") {
     return (
@@ -42,7 +40,7 @@ export const DrawerUpload: React.FC<{ collapsed?: boolean }> = ({
         <span className="flex h-5 w-5 shrink-0 items-center justify-center text-slate-400 transition group-hover:text-blue-600">
           <Icon name="upload" className="h-[18px] w-[18px]" />
         </span>
-        <span className={`min-w-0 overflow-hidden whitespace-nowrap text-left transition-[opacity,max-width] duration-200 ${collapsed ? "max-w-0 flex-none opacity-0" : "max-w-[220px] flex-1 opacity-100"}`} aria-hidden={collapsed}>{upload.status === "error" ? t("upload.idle") : message}</span>
+        <span className={`min-w-0 overflow-hidden whitespace-nowrap text-left transition-[opacity,max-width] duration-200 ${collapsed ? "max-w-0 flex-none opacity-0" : "max-w-[220px] flex-1 opacity-100"}`} aria-hidden={collapsed}>{upload.status === "error" || hasDuplicateNotice ? t("upload.idle") : message}</span>
         <input
           hidden
           multiple
@@ -51,18 +49,6 @@ export const DrawerUpload: React.FC<{ collapsed?: boolean }> = ({
           onChange={(event) => handleUpload(event.target.files)}
         />
       </label>
-      {!collapsed && duplicateFiles.length > 0 && (
-        <div className="ml-3 mt-1 space-y-1 border-l-2 border-yellow-300 pl-3">
-          {duplicateFiles.map((f: ChatUploadDuplicateFile) => (
-            <p key={f.filename} className="text-xs text-yellow-600">
-              <span className="font-medium">{f.filename}</span>
-              <span className="ml-1 text-yellow-500">
-                — 已存在，跳过；来源：{f.uploader_folder}
-              </span>
-            </p>
-          ))}
-        </div>
-      )}
       {!collapsed && upload.status === "success" && failedFiles.length > 0 && (
         <div className="ml-3 mt-1 space-y-1 border-l-2 border-red-300 pl-3">
           {failedFiles.map((f: ChatUploadFailedFile) => (

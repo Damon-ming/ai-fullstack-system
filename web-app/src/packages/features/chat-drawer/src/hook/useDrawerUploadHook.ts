@@ -37,6 +37,11 @@ export function useDrawerUploadHook() {
         return t("upload.uploading");
       case "error":
         return upload.failedFiles[0]?.error || t("upload.error");
+      case "duplicate":
+        return t("upload.success_with_duplicates", {
+          success_count: "0",
+          duplicate_count: String(upload.duplicateFiles.length),
+        } as any);
       case "success": {
         const { successFiles, duplicateFiles, failedFiles } = upload;
         if (failedFiles.length > 0) {
@@ -77,6 +82,14 @@ export function useDrawerUploadHook() {
 
     startUpload(files.map((file) => file.name));
     try {
+      // 先让 loading 弹窗完成一次渲染，再进行可能同步失败的本地校验。
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      if (controller.signal.aborted) {
+        abortControllerRef.current = null;
+        closeUpload();
+        return;
+      }
+
       const response = await uploadFilesFromApi(files, controller.signal);
       if (controller.signal.aborted) {
         log.debug("upload aborted by user");
@@ -93,12 +106,16 @@ export function useDrawerUploadHook() {
       const failedFiles = Array.isArray(response?.failed_files)
         ? response.failed_files
         : [];
-      // HTTP/业务外壳成功只表示批量上传请求已处理；单文件结果仍需判断。
-      // 所有文件都失败时，弹窗应展示失败状态，而不是绿色的“上传完成”。
+      // 有任意成功文件时展示成功；只有全部文件重复时展示黄色重复状态；
+      // 其余无成功结果（失败或响应结果缺失）按失败处理。
       const status =
-        failedFiles.length > 0 && successFiles.length === 0
-          ? "error"
-          : "success";
+        successFiles.length > 0
+          ? "success"
+          : duplicateFiles.length === files.length &&
+              duplicateFiles.length > 0 &&
+              failedFiles.length === 0
+            ? "duplicate"
+            : "error";
       finishUpload(status, successFiles, duplicateFiles, failedFiles);
     } catch (error) {
       if (error instanceof UploadFileSizeError) {
