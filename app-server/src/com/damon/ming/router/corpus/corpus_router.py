@@ -93,7 +93,7 @@ def _build_tree(
             return None
 
         return CorpusNode(
-            name=node_path.name or "corpus",
+            display_name=node_path.name or "corpus",
             type="directory",
             path=rel_path,
             children=children,
@@ -112,15 +112,20 @@ def _build_tree(
 
     # 剥除 UUID_ 前缀，恢复原始文件名用于展示
     display_name = _UUID_PREFIX.sub("", node_path.name)
+    file_metadata = (ownership_map or {}).get(str(node_path), {})
+    file_sha256 = file_metadata.get("file_sha256")
+    if file_sha256:
+        file_path = Path(display_name)
+        display_name = f"{file_path.stem}_{file_sha256[:8].lower()}{file_path.suffix}"
 
     return CorpusNode(
-        name=display_name,
+        display_name=display_name,
         type="file",
         path=rel_path,
         size=size,
         created_at=created_iso,
-        file_id=(ownership_map or {}).get(str(node_path), {}).get("file_id"),
-        owner_id=(ownership_map or {}).get(str(node_path), {}).get("owner_id"),
+        file_id=file_metadata.get("file_id"),
+        owner_id=file_metadata.get("owner_id"),
     )
 
 

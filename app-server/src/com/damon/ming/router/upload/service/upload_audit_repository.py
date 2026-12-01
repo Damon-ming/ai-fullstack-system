@@ -67,6 +67,7 @@ def get_indexed_file_ownership_map() -> dict[str, dict]:
                         upload_records.c.file_path,
                         upload_records.c.user_id,
                         upload_records.c.file_id,
+                        upload_records.c.file_sha256,
                     ).where(upload_records.c.status == "indexed")
                 )
                 .mappings()
@@ -76,6 +77,7 @@ def get_indexed_file_ownership_map() -> dict[str, dict]:
             row["file_path"]: {
                 "owner_id": row["user_id"],
                 "file_id": row["file_id"],
+                "file_sha256": row["file_sha256"],
             }
             for row in rows
             if row["file_path"]

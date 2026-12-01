@@ -16,7 +16,9 @@ class CorpusNode(BaseModel):
     type="file" 时 children 为空列表，文件属性挂在节点上。
     """
 
-    name: str = Field(..., description="节点名称（原始文件名或目录名）")
+    display_name: str = Field(
+        ..., description="展示名称（文件名附加 SHA 前缀；目录名保持原样）"
+    )
     type: str = Field(..., description="节点类型：directory | file")
     path: str = Field("", description="相对 knowldeges/ 的路径，用于前端定位")
     size: int = Field(0, description="文件大小（bytes），目录为 0")

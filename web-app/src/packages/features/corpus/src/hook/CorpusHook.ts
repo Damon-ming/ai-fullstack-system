@@ -26,7 +26,9 @@ function getCollapsiblePaths(node: CorpusNode): string[] {
 export function sortCorpusNodes(nodes: CorpusNode[]): CorpusNode[] {
   return [...nodes].sort((a, b) => {
     if (a.type !== b.type) return a.type === "directory" ? -1 : 1;
-    if (a.type === "directory") return a.name.localeCompare(b.name);
+    if (a.type === "directory") {
+      return a.display_name.localeCompare(b.display_name);
+    }
     return (Date.parse(b.created_at) || 0) - (Date.parse(a.created_at) || 0);
   });
 }

@@ -5,8 +5,8 @@
 
 /** 知识库目录树节点 */
 export interface CorpusNode {
-  /** 节点名称（原始文件名或目录名） */
-  name: string;
+  /** 展示名称（文件名附加 SHA 前缀；目录名保持原样） */
+  display_name: string;
   /** 节点类型：directory | file */
   type: "directory" | "file";
   /** 相对 corpus_dir 的 POSIX 路径 */

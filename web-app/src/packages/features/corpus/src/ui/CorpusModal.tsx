@@ -28,6 +28,7 @@ function TreeItem({
   downloadErrorFileId: string | null;
 }>) {
   const { t } = useTranslation("corpus");
+  const displayName = node.display_name;
   const [actionsOpen, setActionsOpen] = useState(false);
   const [actionsOpenUp, setActionsOpenUp] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -90,7 +91,7 @@ function TreeItem({
             name="folder"
             className="h-[18px] w-[18px] shrink-0 text-amber-500"
           />
-          <span className="truncate font-medium">{node.name}</span>
+          <span className="truncate font-medium">{node.display_name}</span>
         </button>
         {expanded && hasChildren && (
           <div>
@@ -121,7 +122,7 @@ function TreeItem({
     >
       <span className="w-5 shrink-0" />
       <Icon name="file" className="h-[18px] w-[18px] shrink-0 text-blue-400" />
-      <span className="flex-1 truncate text-slate-700">{node.name}</span>
+      <span className="flex-1 truncate text-slate-700">{displayName}</span>
       <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
         {node.uploadDate}
       </span>
@@ -137,7 +138,7 @@ function TreeItem({
             type="button"
             className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-100 transition hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
             title={t("corpus.fileActions")}
-            aria-label={`${t("corpus.fileActions")} ${node.name}`}
+            aria-label={`${t("corpus.fileActions")} ${displayName}`}
             aria-haspopup="menu"
             aria-expanded={actionsOpen}
             onClick={toggleActions}
@@ -150,7 +151,7 @@ function TreeItem({
           {actionsOpen && (
             <div
               role="menu"
-              aria-label={`${t("corpus.fileActions")} ${node.name}`}
+              aria-label={`${t("corpus.fileActions")} ${displayName}`}
               className={`absolute right-0 z-20 min-w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg shadow-slate-900/10 animate-ui-rise-in ${actionsOpenUp ? "bottom-full mb-1" : "top-full mt-1"}`}
             >
               <Button
