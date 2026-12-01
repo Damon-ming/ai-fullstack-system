@@ -27,7 +27,7 @@ logger = pin("chat.core")
 
 async def _build_prompt_messages(
     app_state, query: str
-) -> tuple[list[dict[str, str]], list[ChatReferenceData]]:
+) -> tuple[list[dict[str, str]] | None, list[ChatReferenceData]]:
     """RAG 检索参考资料并构造标准 messages 数组。
 
     system prompt 保持纯净（只含指令），用户数据（参考资料 + 问题）全部放在
@@ -42,6 +42,10 @@ async def _build_prompt_messages(
             query,
             context_max_tokens=app_state.ai.rag.config.context_max_tokens,
         )
+
+    if not rag_context.text.strip():
+        logger.info("RAG 未检索到可用资料，跳过主推理，返回固定提示")
+        return None, []
 
     file_ids = [
         reference.file_id for reference in rag_context.references if reference.file_id
@@ -111,6 +115,11 @@ async def generate_answer(
         prompt_messages, references = await _build_prompt_messages(app_state, query)
         if references_out is not None:
             references_out.extend(references)
+        if prompt_messages is None:
+            yield StreamToken(
+                content=app_state.ai.rag.config.prompt.no_relevant_materials_response
+            )
+            return
         async with aclosing(
             app_state.ai.inference.gateway.get_inference().stream(
                 messages=prompt_messages, reason=reason

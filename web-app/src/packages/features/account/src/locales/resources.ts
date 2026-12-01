@@ -14,7 +14,6 @@ export interface AccountResources {
   };
   dialog: {
     title: string;
-    hint: string;
     displayName: string;
     cancel: string;
     save: string;

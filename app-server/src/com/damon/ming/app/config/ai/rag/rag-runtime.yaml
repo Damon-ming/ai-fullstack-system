@@ -10,6 +10,7 @@ rag:
   prompt:
     ref_label: "参考资料："
     query_label: "问题："
+    no_relevant_materials_response: "语料库没有相关资料。"
     system_prompt: |
       你是基于知识库的问答助手，严格遵守规则：
       1. 仅使用 user message 中【参考资料】部分的内容回答；

@@ -19,9 +19,15 @@ class RagPromptConfig:
     ref_label: str
     query_label: str
     system_prompt: str
+    no_relevant_materials_response: str
 
     def __post_init__(self) -> None:
-        for name in ("ref_label", "query_label", "system_prompt"):
+        for name in (
+            "ref_label",
+            "query_label",
+            "system_prompt",
+            "no_relevant_materials_response",
+        ):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"rag.prompt.{name} 必须是非空字符串")
@@ -35,6 +41,9 @@ class RagPromptConfig:
                 ref_label=raw["ref_label"],
                 query_label=raw["query_label"],
                 system_prompt=raw["system_prompt"],
+                no_relevant_materials_response=raw[
+                    "no_relevant_materials_response"
+                ],
             )
         except KeyError as exc:
             raise ValueError(f"rag.prompt 缺少必填字段: {exc}") from exc

@@ -1,8 +1,118 @@
 // web-app/src/packages/features/chat-drawer/src/ui/DrawerHistory.tsx
 import React from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useDrawerHistoryHook } from "../hook/useDrawerHistoryHook";
 import { useTranslation } from "@ming/i18n";
 import { Button, Dialog, Icon, useClickThrottle } from "@ming/ui-common";
+import type { HistoryItem } from "@ming/feature-history-api";
+
+interface HistoryConversationItemProps {
+  item: Pick<HistoryItem, "conversationId" | "title" | "isPinned">;
+  isActive: boolean;
+  labels: {
+    actions: string;
+    pin: string;
+    unpin: string;
+    delete: string;
+  };
+  onSelect: (conversationId: string) => void;
+  onPin: (conversationId: string) => void;
+  onUnpin: (conversationId: string) => void;
+  onDelete: (conversationId: string) => void;
+}
+
+const HistoryConversationItem: React.FC<HistoryConversationItemProps> = ({
+  item,
+  isActive,
+  labels,
+  onSelect,
+  onPin,
+  onUnpin,
+  onDelete,
+}) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const menuId = useId();
+
+  useEffect(() => {
+    if (!menuOpen) return;
+
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [menuOpen]);
+
+  const runAction = (action: (conversationId: string) => void) => {
+    setMenuOpen(false);
+    action(item.conversationId);
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className={`group relative flex min-h-10 w-full items-center rounded-xl text-sm transition duration-200 ${
+        isActive
+          ? "bg-white font-semibold text-blue-700 shadow-sm ring-1 ring-blue-100"
+          : "text-slate-600 hover:bg-white/80 hover:text-slate-900"
+      }`}
+    >
+      <button
+        type="button"
+        onClick={() => runAction(onSelect)}
+        className="h-full min-w-0 flex-1 truncate px-3 text-left focus-visible:outline-none"
+      >
+        {item.title}
+      </button>
+      <button
+        type="button"
+        title={labels.actions}
+        aria-label={labels.actions}
+        aria-haspopup="true"
+        aria-expanded={menuOpen}
+        aria-controls={menuId}
+        onClick={() => setMenuOpen((open) => !open)}
+        className="mr-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 opacity-100 transition duration-150 hover:bg-slate-100 hover:text-slate-700 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100"
+      >
+        <Icon name="moreVertical" className="h-4 w-4" />
+      </button>
+      {menuOpen && (
+        <div
+          id={menuId}
+          className="absolute right-1 top-[calc(100%+4px)] z-30 min-w-44 rounded-xl border border-slate-200/90 bg-white p-1.5 text-slate-700 shadow-xl shadow-slate-900/10 ring-1 ring-black/5"
+        >
+          <button
+            type="button"
+            onClick={() => runAction(item.isPinned ? onUnpin : onPin)}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-blue-50 hover:text-blue-700 focus-visible:bg-blue-50 focus-visible:outline-none"
+          >
+            <Icon name="pin" className="h-4 w-4 shrink-0" />
+            <span>{item.isPinned ? labels.unpin : labels.pin}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => runAction(onDelete)}
+            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-rose-600 transition-colors hover:bg-rose-50 focus-visible:bg-rose-50 focus-visible:outline-none"
+          >
+            <Icon name="trash" className="h-4 w-4 shrink-0" />
+            <span>{labels.delete}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const DrawerHistory: React.FC = () => {
   const { t } = useTranslation("chat-drawer");
@@ -79,52 +189,21 @@ export const DrawerHistory: React.FC = () => {
               {group.isPinnedGroup ? t("history.pinned") : group.label}
             </div>
             {group.items.map((item) => (
-              <div
+              <HistoryConversationItem
                 key={item.conversationId}
-                className={`group flex min-h-10 w-full items-center rounded-xl text-sm transition duration-200 ${
-                  activeConversationId === item.conversationId
-                    ? "bg-white font-semibold text-blue-700 shadow-sm ring-1 ring-blue-100"
-                    : "text-slate-600 hover:bg-white/80 hover:text-slate-900"
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => throttledSelectChat(item.conversationId)}
-                  className="h-full min-w-0 flex-1 truncate px-3 text-left focus-visible:outline-none"
-                >
-                  {item.title}
-                </button>
-                {item.isPinned ? (
-                  <button
-                    type="button"
-                    title={t("history.unpin")}
-                    aria-label={t("history.unpin")}
-                    onClick={() => throttledUnpin(item.conversationId)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-blue-600 transition hover:bg-blue-50 hover:text-blue-700"
-                  >
-                    <Icon name="pin" className="h-4 w-4 fill-blue-100" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    title={t("history.pin")}
-                    aria-label={t("history.pin")}
-                    onClick={() => throttledPin(item.conversationId)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 opacity-0 transition hover:bg-blue-50 hover:text-blue-600 group-hover:opacity-100 group-focus-within:opacity-100"
-                  >
-                    <Icon name="pin" className="h-4 w-4" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  title={t("history.delete")}
-                  aria-label={t("history.delete")}
-                  onClick={() => requestDeleteHistory(item.conversationId)}
-                  className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 opacity-0 transition hover:bg-rose-50 hover:text-rose-600 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100"
-                >
-                  <Icon name="trash" className="h-4 w-4" />
-                </button>
-              </div>
+                item={item}
+                isActive={activeConversationId === item.conversationId}
+                labels={{
+                  actions: t("history.actions"),
+                  pin: t("history.pin"),
+                  unpin: t("history.unpin"),
+                  delete: t("history.delete"),
+                }}
+                onSelect={throttledSelectChat}
+                onPin={throttledPin}
+                onUnpin={throttledUnpin}
+                onDelete={requestDeleteHistory}
+              />
             ))}
           </React.Fragment>
         ))}

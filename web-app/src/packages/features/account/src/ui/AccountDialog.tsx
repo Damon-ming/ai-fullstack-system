@@ -36,9 +36,6 @@ export function AccountDialog() {
       >
         {t("dialog.title")}
       </h2>
-      <p className="mb-6 mt-2 text-sm leading-relaxed text-slate-400">
-        {t("dialog.hint")}
-      </p>
       <TextField
         label={t("dialog.displayName")}
         value={draftNickname}
@@ -52,11 +49,10 @@ export function AccountDialog() {
       )}
       <div className="mt-5 flex justify-between gap-3">
         <Button
-          variant="ghost"
+          variant="dangerGhost"
           size="sm"
           cooldownMs={400}
           onClick={() => void logout()}
-          className="text-rose-600 hover:bg-rose-50 hover:text-rose-700"
         >
           {t("dialog.logout")}
         </Button>

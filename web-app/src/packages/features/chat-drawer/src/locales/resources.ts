@@ -21,6 +21,7 @@ export interface ChatDrawerResources {
   history: {
     title: string;
     pinned: string;
+    actions: string;
     pin: string;
     unpin: string;
     delete: string;

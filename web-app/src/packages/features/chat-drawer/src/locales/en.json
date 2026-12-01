@@ -21,6 +21,7 @@
   "history": {
     "title": "Recent Chats",
     "pinned": "Pinned",
+    "actions": "More actions",
     "pin": "Pin conversation",
     "unpin": "Unpin conversation",
     "delete": "Delete",

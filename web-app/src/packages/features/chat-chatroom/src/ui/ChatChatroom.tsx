@@ -216,13 +216,13 @@ export const ChatChatroom: React.FC = () => {
               className={`group relative flex animate-ui-rise-in ${message.role === "user" ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`relative w-fit max-w-[92%] sm:max-w-[84%] ${message.role === "assistant" ? "max-w-[96%] sm:max-w-[92%]" : ""}`}
+                className={`relative w-fit max-w-[33.333%] ${message.role === "assistant" ? "max-w-[66.667%]" : ""}`}
               >
                 <div
-                  className={`whitespace-normal break-words rounded-[22px] px-5 py-4 text-[15px] leading-7 ${
+                  className={`whitespace-normal break-words [overflow-wrap:anywhere] rounded-2xl p-4 text-[15px] leading-7 ${
                     message.role === "user"
-                      ? "rounded-br-md bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-900/10"
-                      : "rounded-bl-md border border-white bg-white/85 text-slate-800 shadow-[0_8px_30px_-22px_rgba(15,23,42,0.32)] ring-1 ring-slate-200/60 backdrop-blur-sm"
+                      ? "bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-900/10"
+                      : "border border-white bg-white/85 text-slate-800 shadow-[0_8px_30px_-22px_rgba(15,23,42,0.32)] ring-1 ring-slate-200/60 backdrop-blur-sm"
                   }`}
                 >
                   <MessageBody message={message} setMessages={setMessages} />
@@ -292,7 +292,7 @@ export const ChatChatroom: React.FC = () => {
                   )}
                 {message.timestamp !== undefined && !message.pending && (
                   <div
-                    className={`mt-2 px-1 text-[11px] font-medium text-slate-400 ${
+                    className={`mt-2 px-1 text-[13px] font-medium text-slate-400 ${
                       message.role === "user" ? "text-right" : "text-left"
                     }`}
                   >

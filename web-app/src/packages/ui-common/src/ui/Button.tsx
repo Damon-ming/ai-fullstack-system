@@ -1,7 +1,12 @@
 import { useCallback, useRef } from "react";
 import type { ButtonHTMLAttributes } from "react";
 
-export type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
+export type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "danger"
+  | "dangerGhost"
+  | "ghost";
 
 export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant;
@@ -17,6 +22,8 @@ const variants: Record<ButtonVariant, string> = {
     "bg-slate-100 text-slate-600 hover:bg-slate-200 active:scale-[0.98]",
   danger:
     "bg-rose-600 text-white shadow-md shadow-rose-600/20 hover:bg-rose-700 active:scale-[0.98]",
+  dangerGhost:
+    "text-rose-600 hover:bg-rose-50 hover:text-rose-700 active:scale-[0.98]",
   ghost: "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
 };
 

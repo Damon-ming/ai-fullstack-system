@@ -21,6 +21,7 @@
   "history": {
     "title": "最近对话",
     "pinned": "置顶",
+    "actions": "更多操作",
     "pin": "置顶对话",
     "unpin": "取消置顶",
     "delete": "删除记录",

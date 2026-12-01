@@ -13,7 +13,6 @@
   },
   "dialog": {
     "title": "Account Info",
-    "hint": "Changes are saved to your account.",
     "displayName": "Nickname",
     "cancel": "Cancel",
     "save": "Save",

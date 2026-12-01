@@ -13,7 +13,6 @@
   },
   "dialog": {
     "title": "账户信息",
-    "hint": "修改后会保存到账号。",
     "displayName": "昵称",
     "cancel": "取消",
     "save": "保存",
