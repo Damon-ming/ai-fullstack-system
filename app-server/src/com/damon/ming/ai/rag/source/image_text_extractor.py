@@ -14,6 +14,7 @@
 """
 
 import base64
+import re
 import threading
 from pathlib import Path
 
@@ -32,6 +33,37 @@ _ocr_device: str | None = None
 
 # VLM 降级阈值：OCR 文字少于此值时启用 VLM
 VLM_FALLBACK_THRESHOLD = 20
+
+
+def get_embedded_image_path(
+    source_path: str,
+    output_dir: str,
+    source_sha256: str,
+    position_name: str,
+    position_number: int,
+    image_number: int,
+    extension: str,
+) -> str:
+    """构造按图片格式和来源文档分层的内嵌图片路径。"""
+    normalized_extension = re.sub(r"[^a-z0-9]", "", extension.lower()) or "bin"
+    if normalized_extension in {"jpg", "jpe", "jpeg"}:
+        normalized_extension = "jpeg"
+
+    original_stem = re.sub(r"^[0-9a-fA-F]{32}_", "", Path(source_path).stem)
+    source_name = (
+        re.sub(r"[^\w.-]+", "_", original_stem, flags=re.UNICODE).strip("._")
+        or "document"
+    )
+    source_directory = (
+        Path(output_dir)
+        / normalized_extension
+        / f"{source_name}_{source_sha256[:8].lower()}"
+    )
+    source_directory.mkdir(parents=True, exist_ok=True)
+    return str(
+        source_directory
+        / f"{position_name}{position_number}_img{image_number}.{normalized_extension}"
+    )
 
 
 def configure_ocr(device: str) -> None:
@@ -149,7 +181,7 @@ def _vlm_describe(image_path: str, model_name: str) -> str:
 
 
 def extract_images_from_pdf_page(
-    pdf_path: str, page_no: int, output_dir: str
+    pdf_path: str, page_no: int, output_dir: str, pdf_sha256: str
 ) -> list[str]:
     """从 PDF 指定页面提取图片，保存到磁盘。
 
@@ -157,6 +189,7 @@ def extract_images_from_pdf_page(
         pdf_path: PDF 文件路径。
         page_no: 页码（0-based）。
         output_dir: 图片保存目录。
+        pdf_sha256: 来源 PDF 的 SHA256。
 
     Returns:
         保存的图片文件路径列表。
@@ -171,8 +204,6 @@ def extract_images_from_pdf_page(
         page = doc[page_no]
         images = page.get_images(full=True)
 
-        Path(output_dir).mkdir(parents=True, exist_ok=True)
-
         for img_idx, img_info in enumerate(images):
             xref = img_info[0]
             base_image = doc.extract_image(xref)
@@ -182,10 +213,15 @@ def extract_images_from_pdf_page(
             image_bytes = base_image["image"]
             ext = base_image.get("ext", "png")
 
-            # 文件名：{pdf_sha256[:8]}_page{page_no+1}_img{idx+1}.ext
-            pdf_name = Path(pdf_path).stem
-            image_filename = f"{pdf_name}_page{page_no + 1}_img{img_idx + 1}.{ext}"
-            image_path = str(Path(output_dir) / image_filename)
+            image_path = get_embedded_image_path(
+                source_path=pdf_path,
+                output_dir=output_dir,
+                source_sha256=pdf_sha256,
+                position_name="page",
+                position_number=page_no + 1,
+                image_number=img_idx + 1,
+                extension=ext,
+            )
 
             with open(image_path, "wb") as f:
                 f.write(image_bytes)
@@ -203,14 +239,15 @@ def extract_images_from_pdf_page(
 
 
 def extract_images_from_docx(
-    document, output_dir: str, file_stem: str
+    document, output_dir: str, source_path: str, source_sha256: str
 ) -> list[tuple[str, int]]:
     """提取 DOCX 正文（含表格）中的图片及其段落序号。
 
     Args:
         document: 已加载的 python-docx 文档。
         output_dir: 图片保存目录。
-        file_stem: 原始 DOCX 文件名（不含扩展名）。
+        source_path: DOCX 文件路径，用于生成来源目录名。
+        source_sha256: DOCX 文件 SHA256，用于区分同名文档。
 
     Returns:
         (保存的图片路径, 0-based 段落序号) 列表。
@@ -219,7 +256,6 @@ def extract_images_from_docx(
     try:
         from docx.oxml.ns import qn
 
-        Path(output_dir).mkdir(parents=True, exist_ok=True)
         body_paragraphs = list(document.element.body.iter(qn("w:p")))
         for paragraph_index, paragraph in enumerate(body_paragraphs):
             for image_index, image_element in enumerate(paragraph.xpath(".//a:blip")):
@@ -229,18 +265,22 @@ def extract_images_from_docx(
                     continue
 
                 ext = Path(str(image_part.partname)).suffix.lstrip(".") or "png"
-                image_filename = (
-                    f"{file_stem}_paragraph{paragraph_index + 1}_img"
-                    f"{image_index + 1}.{ext}"
+                image_path = get_embedded_image_path(
+                    source_path=source_path,
+                    output_dir=output_dir,
+                    source_sha256=source_sha256,
+                    position_name="paragraph",
+                    position_number=paragraph_index + 1,
+                    image_number=image_index + 1,
+                    extension=ext,
                 )
-                image_path = str(Path(output_dir) / image_filename)
                 with open(image_path, "wb") as image_file:
                     image_file.write(image_part.blob)
                 images.append((image_path, paragraph_index))
 
     except Exception as e:
         logger.exception(
-            f"[ImageTextExtractor] DOCX 图片提取失败: {file_stem} | error={e!s}"
+            f"[ImageTextExtractor] DOCX 图片提取失败: {source_path} | error={e!s}"
         )
 
     return images

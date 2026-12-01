@@ -78,7 +78,7 @@ class TextPdfParser(BasePdfParser):
                 image_paths: list[str] = []
                 if self.enable_image_extract:
                     page_images = extract_images_from_pdf_page(
-                        file_path, page_idx, self.images_dir
+                        file_path, page_idx, self.images_dir, file_sha256
                     )
                     for img_path in page_images:
                         img_text = extract_image_text(img_path, self.vlm_model)

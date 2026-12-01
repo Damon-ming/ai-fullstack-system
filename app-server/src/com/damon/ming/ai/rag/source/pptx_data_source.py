@@ -154,7 +154,12 @@ class LocalPptxDataSource(BaseDataSource):
         return tables
 
     def _extract_images_from_slide(
-        self, slide, output_dir: str, slide_idx: int, file_stem: str
+        self,
+        slide,
+        output_dir: str,
+        slide_idx: int,
+        source_path: str,
+        source_sha256: str,
     ) -> tuple[list[str], list[str]]:
         """从幻灯片中提取图片，OCR 返回文本列表和路径列表。
 
@@ -168,6 +173,7 @@ class LocalPptxDataSource(BaseDataSource):
         try:
             from src.com.damon.ming.ai.rag.source.image_text_extractor import (
                 extract_image_text,
+                get_embedded_image_path,
             )
 
             # 遍历 slide XML 找所有图片关系 ID
@@ -180,8 +186,6 @@ class LocalPptxDataSource(BaseDataSource):
 
             if not blip_embeds:
                 return image_texts, image_paths
-
-            Path(output_dir).mkdir(parents=True, exist_ok=True)
 
             for img_idx, r_id in enumerate(blip_embeds):
                 try:
@@ -209,10 +213,15 @@ class LocalPptxDataSource(BaseDataSource):
                     elif "wmf" in content_type:
                         ext = "wmf"
 
-                    image_filename = (
-                        f"{file_stem}_slide{slide_idx + 1}_img{img_idx + 1}.{ext}"
+                    image_path = get_embedded_image_path(
+                        source_path=source_path,
+                        output_dir=output_dir,
+                        source_sha256=source_sha256,
+                        position_name="slide",
+                        position_number=slide_idx + 1,
+                        image_number=img_idx + 1,
+                        extension=ext,
                     )
-                    image_path = str(Path(output_dir) / image_filename)
 
                     with open(image_path, "wb") as f:
                         f.write(image_bytes)
@@ -331,9 +340,12 @@ class LocalPptxDataSource(BaseDataSource):
                 image_texts: list[str] = []
                 all_image_paths: list[str] = []
                 if self._extract_images:
-                    file_stem = Path(file_path).stem
                     image_texts, all_image_paths = self._extract_images_from_slide(
-                        slide, self._images_dir, slide_idx, file_stem
+                        slide,
+                        self._images_dir,
+                        slide_idx,
+                        file_path,
+                        file_sha256,
                     )
 
                 # 合并页面文本

@@ -7,7 +7,6 @@
 """
 
 import os
-from pathlib import Path
 
 import fitz
 from llama_index.core import Document
@@ -20,7 +19,10 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
-from src.com.damon.ming.ai.rag.source.image_text_extractor import extract_image_text
+from src.com.damon.ming.ai.rag.source.image_text_extractor import (
+    extract_image_text,
+    get_embedded_image_path,
+)
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
 
@@ -66,10 +68,15 @@ class ScannedPdfParser(BasePdfParser):
 
                     image_bytes = base_image["image"]
                     ext = base_image.get("ext", "png")
-                    pdf_name = Path(file_path).stem
-                    image_filename = f"{pdf_name}_page{page_no}_img{img_idx + 1}.{ext}"
-                    image_path = str(Path(self.images_dir) / image_filename)
-                    Path(self.images_dir).mkdir(parents=True, exist_ok=True)
+                    image_path = get_embedded_image_path(
+                        source_path=file_path,
+                        output_dir=self.images_dir,
+                        source_sha256=file_sha256,
+                        position_name="page",
+                        position_number=page_no,
+                        image_number=img_idx + 1,
+                        extension=ext,
+                    )
 
                     with open(image_path, "wb") as f:
                         f.write(image_bytes)

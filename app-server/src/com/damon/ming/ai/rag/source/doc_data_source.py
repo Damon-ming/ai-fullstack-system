@@ -277,7 +277,7 @@ class LocalDocDataSource(BaseDataSource):
                 )
 
                 docx_images = extract_images_from_docx(
-                    doc, self._images_dir, Path(file_path).stem
+                    doc, self._images_dir, file_path, file_sha256
                 )
                 from docx.oxml.ns import qn
 
