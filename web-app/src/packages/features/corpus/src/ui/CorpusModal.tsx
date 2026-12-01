@@ -346,7 +346,9 @@ export function CorpusModal() {
             id="corpus-delete-message"
             className="mt-2 break-all text-sm text-slate-500"
           >
-            {t("corpus.confirmDelete", { name: pendingDelete.name })}
+            {t("corpus.confirmDelete", {
+              name: pendingDelete.display_name,
+            })}
           </p>
           {deleteError && (
             <p role="alert" className="mt-3 text-sm text-rose-600">
