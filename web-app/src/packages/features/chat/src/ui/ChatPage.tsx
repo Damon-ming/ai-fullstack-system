@@ -17,7 +17,6 @@ export const ChatPage: React.FC = () => {
     closeSearch,
     loadHistory,
     upload,
-    uploadMessage,
     closeUpload,
     abortUpload,
     corpusOpen,
@@ -105,9 +104,9 @@ export const ChatPage: React.FC = () => {
                     ? t("upload.fileExists")
                     : t("upload.error")}
             </h2>
-            {uploadMessage && (
+            {upload.fileNames.length > 0 && (
               <p className="mt-2 text-sm leading-relaxed text-gray-500">
-                {uploadMessage}
+                {t("upload.totalCount", { count: upload.fileNames.length })}
               </p>
             )}
             {upload.status === "uploading" && upload.fileNames.length > 0 && (
@@ -115,35 +114,58 @@ export const ChatPage: React.FC = () => {
                 {upload.fileNames.join("、")}
               </small>
             )}
-            {upload.successFiles.length > 0 && (
-              <div className="mt-4 max-h-[150px] overflow-auto rounded-xl border border-gray-100 bg-gray-50 p-2 text-left">
-                {upload.successFiles.map((file) => (
-                  <div
-                    key={file.file_id || file.filename}
-                    className="flex items-center gap-2 px-2 py-2 text-xs text-gray-500"
-                  >
-                    <Icon name="check" className="h-4 w-4 shrink-0 text-emerald-500" />
-                    <strong className="min-w-0 flex-1 truncate font-semibold text-gray-700">
-                      {file.filename}
-                    </strong>
-                  </div>
-                ))}
-              </div>
-            )}
-            {upload.duplicateFiles.length > 0 && (
-              <div className="mt-3 max-h-[150px] overflow-auto rounded-xl border border-amber-100 bg-amber-50/70 p-2 text-left">
-                {upload.duplicateFiles.map((file) => (
-                  <div
-                    key={file.filename}
-                    className="flex items-center gap-2 px-2 py-2 text-xs text-amber-700"
-                  >
-                    <Icon name="warning" className="h-4 w-4 shrink-0 text-amber-500" />
-                    <strong className="min-w-0 flex-1 truncate font-semibold">
-                      {file.filename}
-                    </strong>
-                    <span className="shrink-0">{t("upload.fileExists")}</span>
-                  </div>
-                ))}
+            {upload.status !== "uploading" && upload.fileNames.length > 0 && (
+              <div className="mt-4 max-h-[210px] divide-y divide-gray-100 overflow-auto rounded-xl border border-gray-100 bg-gray-50 p-2 text-left">
+                {upload.fileNames.map((fileName, index) => {
+                  const failedFile = upload.failedFiles.find(
+                    (file) => file.filename === fileName,
+                  );
+                  const outcome = upload.successFiles.some(
+                    (file) => file.filename === fileName,
+                  )
+                    ? "success"
+                    : upload.failedFiles.some(
+                          (file) => file.filename === fileName,
+                        )
+                      ? "failed"
+                      : upload.duplicateFiles.some(
+                            (file) => file.filename === fileName,
+                          )
+                        ? "duplicate"
+                        : "failed";
+                  const outcomeLabel =
+                    outcome === "success"
+                      ? t("upload.fileSuccess")
+                      : outcome === "duplicate"
+                        ? t("upload.fileDuplicate")
+                        : t("upload.fileFailed");
+                  const outcomeClassName =
+                    outcome === "success"
+                      ? "bg-emerald-50 text-emerald-700"
+                      : outcome === "duplicate"
+                        ? "bg-amber-50 text-amber-700"
+                        : "bg-rose-50 text-rose-700";
+
+                  return (
+                    <div key={`${fileName}-${index}`} className="px-2 py-2">
+                      <div className="flex items-center gap-3 text-sm">
+                        <span className="min-w-0 flex-1 truncate text-gray-700">
+                          {index + 1}. {fileName}
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold ${outcomeClassName}`}
+                        >
+                          {outcomeLabel}
+                        </span>
+                      </div>
+                      {failedFile?.error && (
+                        <p className="mt-1 break-words pl-4 text-xs leading-relaxed text-rose-500">
+                          {failedFile.error}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
             {upload.status === "uploading" ? (

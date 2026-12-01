@@ -7,6 +7,10 @@
     "error": "Upload failed",
     "fileExists": "Already exists",
     "fileIndexing": "Indexing",
+    "totalCount": "Total files: {{count}}",
+    "fileSuccess": "Succeeded",
+    "fileFailed": "Failed",
+    "fileDuplicate": "Duplicate",
     "close": "OK"
   }
 }

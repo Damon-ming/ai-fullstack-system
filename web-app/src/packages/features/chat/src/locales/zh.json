@@ -7,6 +7,10 @@
     "error": "上传失败",
     "fileExists": "已存在",
     "fileIndexing": "更新中",
+    "totalCount": "上传总数：{{count}}",
+    "fileSuccess": "成功",
+    "fileFailed": "失败",
+    "fileDuplicate": "重复",
     "close": "知道了"
   }
 }

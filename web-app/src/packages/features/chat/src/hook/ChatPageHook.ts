@@ -36,7 +36,7 @@ export function useChatPageHook() {
   const closeUpload = useChatUploadStore(
     (state: ChatUploadState) => state.closeUpload,
   );
-  const { abortUpload, message: uploadMessage } = useDrawerUploadHook();
+  const { abortUpload } = useDrawerUploadHook();
   const corpusOpen = useCorpusStore((state: CorpusState) => state.open);
   const closeCorpus = useCorpusStore((state: CorpusState) => state.closeCorpus);
 
@@ -54,7 +54,6 @@ export function useChatPageHook() {
     closeSearch,
     loadHistory,
     upload,
-    uploadMessage,
     closeUpload,
     abortUpload,
     corpusOpen,
