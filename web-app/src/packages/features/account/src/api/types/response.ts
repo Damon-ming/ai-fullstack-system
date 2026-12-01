@@ -15,7 +15,7 @@ export interface LoginResponse {
 export interface ProfileResponse {
   user_id: number;
   /** 首次注册时填写的姓名 */
-  name: string;
+  user_name: string;
   /** 可修改的昵称 */
   nickname: string;
 }

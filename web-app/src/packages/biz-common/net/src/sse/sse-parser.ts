@@ -112,7 +112,11 @@ export class SseParser<T = any> {
         status: "error",
         error: this.errorPayload ?? {
           code: ErrorCode.SYSTEM.UNKNOWN,
-          data: { error_msg: "CLIENT:服务暂不可用，请稍后重试" },
+          data: {
+            // todo 多语言问题
+            error_msg: "CLIENT:服务暂不可用，请稍后重试",
+            result: null,
+          },
         },
       };
     } finally {

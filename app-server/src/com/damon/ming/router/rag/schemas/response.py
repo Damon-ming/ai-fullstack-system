@@ -1,9 +1,14 @@
 # app-server/src/com/damon/ming/router/rag/schemas/response.py
 
-from typing import Any, Generic, TypeVar
+from typing import TypeVar
 
 from pydantic import BaseModel, Field
 from src.com.damon.ming.exception.error_codes import ErrorCode
+from src.com.damon.ming.schemas.response import (
+    BaseBizFailedData,
+    BaseFailedResponse,
+    BaseSuccessResponse,
+)
 
 # 定义泛型，用于包裹具体的业务数据
 T = TypeVar("T")
@@ -13,48 +18,35 @@ F = TypeVar("F")
 # ================= 1. 响应外壳 =================
 # 注意：code 使用统一分段码（详见 exception/error_codes.py）
 # 成功: 100000000, 业务错误: 200000000+
-class BaseLLMSuccessResponse(BaseModel, Generic[T]):
-    """全局统一成功响应结构 (code: 100000000)"""
-
-    code: int = Field(ErrorCode.OK, description="业务状态码")
-    data: T | None = Field(None, description="成功业务数据")
+class BaseLLMSuccessResponse(BaseSuccessResponse[T]):
+    """RAG 成功响应，沿用全局统一成功结构。"""
 
 
-class BaseLLMFailedResponse(BaseModel, Generic[F]):
-    """全局统一失败响应结构 (code: 200000000+)"""
+class BaseLLMFailedResponse(BaseFailedResponse[F]):
+    """RAG 失败响应，沿用全局统一失败结构。"""
 
     code: int = Field(
         ErrorCode.CHAT.UNKNOWN, description="业务状态码（默认 CHAT.UNKNOWN）"
     )
-    data: F | None = Field(None, description="失败业务数据")
 
 
-# ================= 2. 业务数据基类 =================
+class ChatFailureResult(BaseModel):
+    """聊天失败时可选返回的业务信息。"""
 
-
-class BaseLLMSuccessData(BaseModel):
-    # ...:必填字段，无默认值
-    data: Any = Field(..., description="返回llm结果，为LLM输出的结构化json对象")
-
-
-class BaseLLMFailedData(BaseModel):
-    """全局失败业务数据基类：可放全局通用的错误附加信息"""
-
-    error_msg: str = Field(..., description="全局错误描述")
-    # 会话 id：拦截 / 失败轮次也可能已落库，回传后客户端才能把后续轮次追加到同一会话
     conversationId: str | None = Field(
         None, description="会话 id（失败轮次已落库时下发）"
     )
 
 
+class BaseLLMFailedData(BaseBizFailedData[ChatFailureResult]):
+    """聊天失败响应数据，error_msg 为公共字段。"""
+
+
 StreamDataT = TypeVar("StreamDataT")
 
 
-class StreamMessage(BaseModel, Generic[StreamDataT]):
+class StreamMessage(BaseLLMSuccessResponse[StreamDataT]):
     """SSE单条消息基础封装 —— 事件类型由 SSE 协议外层 event: 字段决定，不嵌入 JSON"""
-
-    code: int
-    data: StreamDataT | None = None
 
 
 # 增量分片数据模型 —— 统一用 content 承载文本，事件类型区分语义
@@ -92,6 +84,19 @@ class ChatReferenceData(BaseModel):
     )
     snippet: str = Field(..., description="命中 chunk 正文前 20 个字符")
     uploader: ChatReferenceUploaderData | None = Field(None, description="上传者信息")
+
+
+class ChatAnswerData(BaseModel):
+    """同步问答的业务结果。"""
+
+    content: str = Field(..., description="回答正文")
+    reasoning: str = Field("", description="推理过程；未开启推理时为空串")
+    conversationId: str = Field(..., description="会话 id")
+    queryAt: int = Field(..., description="提问时间戳 (Unix 秒)")
+    answeredAt: int = Field(..., description="回答完成时间戳 (Unix 秒)")
+    references: list[ChatReferenceData] = Field(
+        default_factory=list, description="本轮检索到的文件来源"
+    )
 
 
 # 空结束数据

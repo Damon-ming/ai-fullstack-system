@@ -33,11 +33,12 @@ from src.com.damon.ming.router.rag.preflight import (
 )
 from src.com.damon.ming.router.rag.schemas.bean import ChatRequest
 from src.com.damon.ming.router.rag.schemas.response import (
-    BaseLLMSuccessData,
     BaseLLMSuccessResponse,
+    ChatAnswerData,
     ChatDeltaData,
     ChatReferenceData,
 )
+from src.com.damon.ming.schemas.response import BaseBizSuccessData
 from src.com.damon.ming.router.rag.service.rag_core import generate_answer
 from src.com.damon.ming.router.rag.service.rag_turn import RagTurnRecorder
 from src.com.damon.ming.router.rag.sse import (
@@ -156,17 +157,17 @@ async def answer(request: Request, body: ChatRequest):
 
         # 外层统一返回：conversationId 必须回传，客户端才能把后续轮次追加到同一会话。
         # reasoning 与流式链路同口径：模型未进思考模式时为空串。
-        return BaseLLMSuccessResponse[BaseLLMSuccessData](
+        return BaseLLMSuccessResponse[ChatAnswerData](
             code=ErrorCode.OK,
-            data=BaseLLMSuccessData(
-                data={
-                    "content": recorder.content,
-                    "reasoning": recorder.reasoning,
-                    "conversationId": recorder.conversation_id,
-                    "queryAt": to_unix_timestamp(recorder.query_at),
-                    "answeredAt": to_unix_timestamp(recorder.answered_at),
-                    "references": references_payload,
-                }
+            data=BaseBizSuccessData(
+                result=ChatAnswerData(
+                    content=recorder.content,
+                    reasoning=recorder.reasoning,
+                    conversationId=recorder.conversation_id,
+                    queryAt=to_unix_timestamp(recorder.query_at),
+                    answeredAt=to_unix_timestamp(recorder.answered_at),
+                    references=references_payload,
+                )
             ),
         )
     except TimeoutError:

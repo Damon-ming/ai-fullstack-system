@@ -19,7 +19,7 @@ export function useSearchModalHook() {
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void searchHistory({ keyword: normalized }).then((response) => {
-        if (!cancelled) setResults(response.data ?? []);
+        if (!cancelled) setResults(response.data?.result?.items ?? []);
       }).catch(() => { if (!cancelled) setResults([]); });
     }, 250);
     return () => {

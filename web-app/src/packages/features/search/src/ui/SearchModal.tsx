@@ -1,4 +1,4 @@
-// search/src/ui/SearchModal.tsx
+// web-app/src/packages/features/search/src/ui/SearchModal.tsx
 // Search requests are scoped to the authenticated user's server-side history.
 import { useSearchModalHook } from "../hook/useSearchModalHook";
 import { useTranslation } from "@ming/i18n";
@@ -7,6 +7,16 @@ import { Dialog, Icon, useClickThrottle } from "@ming/ui-common";
 type SearchModalProps = Readonly<{
   onSelect: (id: string) => void;
 }>;
+
+function formatUpdatedAt(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+
+  const pad = (part: number) => String(part).padStart(2, "0");
+  const datePart = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  const timePart = `${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+  return `${datePart} ${timePart}`;
+}
 
 export function SearchModal({ onSelect }: SearchModalProps) {
   const { t } = useTranslation("search");
@@ -32,22 +42,16 @@ export function SearchModal({ onSelect }: SearchModalProps) {
               id="history-search-title"
               className="m-0 text-lg font-semibold tracking-tight text-slate-800"
             >
-              {t("search.placeholder")}
+              {t("search.title")}
             </h2>
-            <p className="mt-0.5 text-xs text-slate-400">⌘ K</p>
           </div>
         </div>
-        <div className="relative">
-          <Icon
-            name="search"
-            className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400"
-          />
+        <div>
           <input
             autoFocus
             value={keyword}
             onChange={(event) => setKeyword(event.target.value)}
-            placeholder={t("search.placeholder")}
-            className="ui-text-field pl-12"
+            className="ui-text-field"
           />
         </div>
       </div>
@@ -62,16 +66,13 @@ export function SearchModal({ onSelect }: SearchModalProps) {
             key={item.conversationId}
             type="button"
             onClick={() => throttledSelect(item.conversationId)}
-            className="group flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left text-slate-700 transition duration-200 hover:bg-blue-50/80"
+            className="group flex w-full items-center rounded-2xl px-4 py-3.5 text-left text-slate-700 transition duration-200 hover:bg-blue-50/80"
           >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400 transition group-hover:bg-white group-hover:text-blue-600">
-              <Icon name="file" className="h-[18px] w-[18px]" />
-            </span>
             <strong className="min-w-0 flex-1 truncate text-sm font-medium">
               {item.title}
             </strong>
             <small className="shrink-0 text-xs text-slate-400">
-              {item.updatedAt}
+              {formatUpdatedAt(item.updatedAt)}
             </small>
           </button>
         ))}

@@ -1,6 +1,6 @@
 {
   "search": {
-    "placeholder": "Search conversations...",
+    "title": "Search conversation history",
     "noResults": "No matching conversations"
   }
 }

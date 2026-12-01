@@ -43,16 +43,27 @@ export interface BaseRequest {
   signature?: string;
 }
 
+/** 成功响应 data：公共包装字段 + 具体业务 result。 */
+export interface BizApiSuccessData<T = any> {
+  result: T | null;
+}
+
+/** 失败响应 data：公共错误字段 + 可选的具体错误 result。 */
+export interface BizApiFailedData<T = any> {
+  error_msg: string;
+  result: T | null;
+}
+
 /** 业务层包装后的完整响应 = 底层 http 壳 + 后端业务体 */
 export interface BizApiSuccessResponse<T = any> {
   code: number;
-  data?: T;
+  data?: BizApiSuccessData<T> | null;
 }
 
 /**
  * 前端统一错误响应 —— 由 BizRestClient.requestWrap 构造。
  *
- * 错误信息优先级（统一在 data.error_msg）：
+ * 错误信息优先级（统一在 data.error_msg），业务错误详情放在 data.result：
  *   1. 服务端 data.error_msg（原始错误描述）
  *   2. HTTP 状态码文案（服务端未返回结构化 body 时）
  *   3. 客户端兜底文案（网络异常等纯客户端场景，带 CLIENT: 前缀）
@@ -61,5 +72,5 @@ export interface BizApiSuccessResponse<T = any> {
  */
 export interface BizApiErrorResponse<ErrData = any> {
   code: number;
-  data?: ErrData;
+  data?: BizApiFailedData<ErrData> | null;
 }

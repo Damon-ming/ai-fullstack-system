@@ -13,16 +13,16 @@ from src.com.damon.ming.encryption.constants import (
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
-from src.com.damon.ming.schemas.response import BaseBizFailedData, BaseFailedResponse
+from src.com.damon.ming.schemas.response import EmptyFailedResponse
 from starlette.responses import JSONResponse
 
 
 def _failed(status_code: int, code: int, i18n_key: str, **i18n_params) -> JSONResponse:
     return JSONResponse(
         status_code=status_code,
-        content=BaseFailedResponse(
+        content=EmptyFailedResponse.from_error(
             code=code,
-            data=BaseBizFailedData(error_msg=t(i18n_key, **i18n_params)),
+            error_msg=t(i18n_key, **i18n_params),
         ).model_dump(),
     )
 

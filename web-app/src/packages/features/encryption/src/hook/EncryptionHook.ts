@@ -39,10 +39,10 @@ export async function exchangeKeys(): Promise<EncryptionSession> {
   // 1. 获取服务端 RSA 公钥
   const [pubErr, pubResp] = await fetchPublicKey();
   if (pubErr) throw pubErr;
-  if (!pubResp?.data) {
+  if (!pubResp?.data?.result) {
     throw new Error("获取公钥失败: 服务端未返回有效公钥");
   }
-  const { publicKey: publicKeyPem } = pubResp.data;
+  const { publicKey: publicKeyPem } = pubResp.data.result;
 
   // 2. 生成 AES-256 密钥，用 RSA 公钥加密
   const { rawKeyBytes } = await generateAesKey();
@@ -59,10 +59,10 @@ export async function exchangeKeys(): Promise<EncryptionSession> {
   // 4. 注册会话，获取 keyId
   const [sessErr, sessionResp] = await registerSession(encryptedKeyB64);
   if (sessErr) throw sessErr;
-  if (!sessionResp?.data) {
+  if (!sessionResp?.data?.result) {
     throw new Error("会话注册失败: 服务端未返回有效会话信息");
   }
-  const sessionRes = sessionResp.data;
+  const sessionRes = sessionResp.data.result;
 
   // 5. 构造会话（预留 5 分钟缓冲）
   return {

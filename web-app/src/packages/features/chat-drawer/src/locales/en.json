@@ -33,7 +33,8 @@
     "loading": "Loading"
   },
   "account": {
-    "settings": "Settings ›"
+    "settings": "Settings ›",
+    "logout": "Sign out"
   },
   "collapsed": {
     "newChat": "New Chat",

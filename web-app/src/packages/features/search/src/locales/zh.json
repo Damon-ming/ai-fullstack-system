@@ -1,6 +1,6 @@
 {
   "search": {
-    "placeholder": "搜索历史对话内容...",
+    "title": "搜索历史对话",
     "noResults": "没有找到匹配的对话"
   }
 }

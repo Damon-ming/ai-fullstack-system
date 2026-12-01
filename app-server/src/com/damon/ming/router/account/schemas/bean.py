@@ -63,7 +63,7 @@ class ProfileResponseData(BaseModel):
     """用户资料响应数据。"""
 
     user_id: int = Field(..., ge=100000, le=999999, description="六位用户编号")
-    name: str = Field(..., description="首次注册时填写的姓名")
+    user_name: str = Field(..., description="首次注册时填写的姓名")
     nickname: str = Field(..., description="可修改的昵称")
 
 

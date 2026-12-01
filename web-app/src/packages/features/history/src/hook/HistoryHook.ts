@@ -27,7 +27,7 @@ const log = createLogger("feature-history/hook");
 
 // 内部类型 —— 用于数据解包函数参数（后端统一 camelCase，无需双口径兼容）
 interface DataEnvelope {
-  data?: unknown;
+  data?: { result?: unknown } | null;
 }
 interface HistoryApiRecord {
   conversationId?: unknown;
@@ -70,7 +70,7 @@ function parseQueryAt(raw: unknown): number | undefined {
 }
 
 function unpackDetail(res: DataEnvelope | undefined): unknown {
-  const d = res?.data as { conversation?: unknown };
+  const d = res?.data?.result as { conversation?: unknown } | undefined;
   return d?.conversation ?? d;
 }
 
@@ -207,10 +207,10 @@ export function useHistory() {
   const list = useMemo(
     () =>
       [
-        ...((pages?.[0]?.data as { pinned?: unknown[] } | undefined)?.pinned ??
+        ...((pages?.[0]?.data?.result as { pinned?: unknown[] } | undefined)?.pinned ??
           []),
         ...(pages ?? []).flatMap((page) => {
-          const data = page.data as { items?: unknown[] } | undefined;
+          const data = page.data?.result as { items?: unknown[] } | undefined;
           return data?.items ?? [];
         }),
       ].map(parseListRecord),
@@ -298,7 +298,7 @@ export function useHistory() {
       // Cursor pagination is sequential: each next cursor comes from the current response.
       // eslint-disable-next-line no-await-in-loop
       const res = await fetchList(cursor, limit);
-      const data = res.data as
+      const data = res.data?.result as
         | {
             pinned?: unknown[];
             items?: unknown[];

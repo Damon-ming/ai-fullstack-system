@@ -131,17 +131,18 @@ export async function login(
 
   const res = await loginApi(request);
 
-  if (!res.data?.token) {
+  const loginData = res.data?.result;
+  if (!loginData?.token) {
     throw new Error("登录失败: 服务端未返回有效 token");
   }
 
-  setStoredToken(res.data.token);
+  setStoredToken(loginData.token);
 
   log.info("登录完成", {
-    is_new: res.data.is_new,
+    is_new: loginData.is_new,
   });
 
-  return { token: res.data.token, isNew: res.data.is_new ?? false };
+  return { token: loginData.token, isNew: loginData.is_new ?? false };
 }
 
 /** 重新登录（清除缓存后重新登录）。 */
@@ -278,11 +279,11 @@ export function useAccount(fetchOnMount = true) {
     let active = true;
     fetchProfile()
       .then((res) => {
-        const data = res.data;
+        const data = res.data?.result;
         if (active && data) {
           setProfile({
             userId: data.user_id,
-            name: data.name,
+            name: data.user_name,
             nickname: data.nickname,
             avatarText: data.nickname.slice(0, 1).toUpperCase(),
           });
@@ -300,7 +301,7 @@ export function useAccount(fetchOnMount = true) {
     const normalized = nickname.trim();
     if (!normalized) return profile;
     const res = await updateProfile({ nickname: normalized });
-    const savedNickname = res.data?.nickname;
+    const savedNickname = res.data?.result?.nickname;
     if (!savedNickname) {
       throw new Error("更新失败: 服务端未返回昵称");
     }

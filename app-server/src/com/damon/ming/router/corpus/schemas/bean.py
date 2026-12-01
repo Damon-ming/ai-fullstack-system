@@ -26,3 +26,16 @@ class CorpusNode(BaseModel):
     children: list["CorpusNode"] = Field(
         default_factory=list, description="子节点（仅 directory 类型）"
     )
+
+
+class CorpusTreeData(BaseModel):
+    """知识库目录树响应数据。"""
+
+    root: CorpusNode
+
+
+class CorpusFileDownloadData(BaseModel):
+    """知识库文件下载数据。"""
+
+    fileName: str
+    contentBase64: str

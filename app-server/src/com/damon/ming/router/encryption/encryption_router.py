@@ -22,10 +22,14 @@ from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.middleware.rate_limiter import limiter
+from src.com.damon.ming.router.encryption.schemas import (
+    EncryptionSessionResponseData,
+    PublicKeyResponseData,
+)
 from src.com.damon.ming.schemas.response import (
-    BaseBizFailedData,
-    BaseFailedResponse,
+    BaseBizSuccessData,
     BaseSuccessResponse,
+    EmptyFailedResponse,
 )
 
 logger = pin("encryption.router")
@@ -44,12 +48,15 @@ async def get_public_key(request: Request):
     """
     sm = request.app.state.encryption.session_service
     pem = sm.get_public_key_pem()
-    return BaseSuccessResponse(
+    return BaseSuccessResponse[PublicKeyResponseData](
         code=ErrorCode.OK,
-        data={
-            "publicKey": pem.decode("utf-8"),
-            "algorithm": "RSA-OAEP-256",
-        },
+        data=BaseBizSuccessData(
+            result=PublicKeyResponseData(
+                # todo判断有没有泄露风险
+                publicKey=pem.decode("utf-8"),
+                algorithm="RSA-OAEP-256",
+            )
+        ),
     )
 
 
@@ -88,21 +95,21 @@ async def register_session(
         )
     except ValueError as e:
         logger.warning("会话注册失败（密钥格式错误）: %s", e)
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.ENCRYPT.INVALID_KEY_FORMAT,
-            data=BaseBizFailedData(error_msg=t(I18nKey.ENCRYPT_INVALID_KEY_FORMAT)),
+            error_msg=t(I18nKey.ENCRYPT_INVALID_KEY_FORMAT),
         )
     except EncryptionError:
         logger.warning("会话注册失败（密钥格式错误）")
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.ENCRYPT.INVALID_KEY_FORMAT,
-            data=BaseBizFailedData(error_msg=t(I18nKey.ENCRYPT_INVALID_KEY_FORMAT)),
+            error_msg=t(I18nKey.ENCRYPT_INVALID_KEY_FORMAT),
         )
     except Exception:
         logger.exception("会话注册失败")
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.ENCRYPT.SESSION_REG_FAILED,
-            data=BaseBizFailedData(error_msg=t(I18nKey.ENCRYPT_SESSION_REG_FAILED)),
+            error_msg=t(I18nKey.ENCRYPT_SESSION_REG_FAILED),
         )
 
     logger.info(
@@ -110,10 +117,12 @@ async def register_session(
         enc_session.key_id[:12] + "...",
         client.session_id[:8] + "...",
     )
-    return BaseSuccessResponse(
+    return BaseSuccessResponse[EncryptionSessionResponseData](
         code=ErrorCode.OK,
-        data={
-            "keyId": enc_session.key_id,
-            "expiresIn": enc_session.ttl_seconds,
-        },
+        data=BaseBizSuccessData(
+            result=EncryptionSessionResponseData(
+                keyId=enc_session.key_id,
+                expiresIn=enc_session.ttl_seconds,
+            )
+        ),
     )

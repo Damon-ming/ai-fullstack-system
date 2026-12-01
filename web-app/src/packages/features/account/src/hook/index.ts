@@ -8,6 +8,7 @@ export {
   validateLoginForm,
 } from "./AccountHook";
 export { useAccountDialogHook } from "./useAccountDialogHook";
+export { useAccountLogoutHook } from "./useAccountLogoutHook";
 export { createAuthInterceptors } from "./auth-interceptors";
 export { invalidateLocalSession, useSessionInvalidation } from "./session-lifecycle";
 export type {

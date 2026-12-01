@@ -1,6 +1,7 @@
 export interface ChatChatroomResources {
   reasoning: string;
-  reasoningAria: string;
+  generatingAnswer: string;
+  generatingAnswerAria: string;
   reasoningProcess: string;
   reasonToggle: string;
   copy: string;

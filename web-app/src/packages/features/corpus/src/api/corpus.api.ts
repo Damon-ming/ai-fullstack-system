@@ -28,6 +28,6 @@ export async function downloadCorpusFile(
   const response = await dataApi.get<CorpusFileDownload>(
     `/api/corpus/file/v1/${encodeURIComponent(fileId)}/download`,
   );
-  if (!response.data) throw new Error("下载响应缺少文件数据");
-  return response.data;
+  if (!response.data?.result) throw new Error("下载响应缺少文件数据");
+  return response.data.result;
 }

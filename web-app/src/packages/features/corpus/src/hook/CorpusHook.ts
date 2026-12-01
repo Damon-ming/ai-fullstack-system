@@ -118,11 +118,11 @@ export function useCorpusModalHook() {
   );
 
   const totalFileCount = useMemo(
-    () => (data?.data ? countFiles(data.data.root) : 0),
+    () => (data?.data?.result ? countFiles(data.data.result.root) : 0),
     [data],
   );
   const treeData = useMemo(
-    () => (data?.data ? toViewNode(data.data.root) : null),
+    () => (data?.data?.result ? toViewNode(data.data.result.root) : null),
     [data],
   );
   const collapsiblePaths = useMemo(

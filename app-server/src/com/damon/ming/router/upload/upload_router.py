@@ -14,9 +14,9 @@ from src.com.damon.ming.router.upload.schemas.bean import (
 )
 from src.com.damon.ming.router.upload.service.upload_service import UploadService
 from src.com.damon.ming.schemas.response import (
-    BaseBizFailedData,
-    BaseFailedResponse,
+    BaseBizSuccessData,
     BaseSuccessResponse,
+    EmptyFailedResponse,
 )
 
 logger = pin("upload.router")
@@ -42,9 +42,9 @@ async def save_files(
             get_database_pool(), AccountService.get_name_by_user_id, user_id
         )
         if user_name is None:
-            return BaseFailedResponse(
+            return EmptyFailedResponse.from_error(
                 code=ErrorCode.AUTH.INVALID_SESSION,
-                data=BaseBizFailedData(error_msg="用户不存在"),
+                error_msg="用户不存在",
             )
         choreographer = request.app.state.ai.rag.choreographer
         # 逐文件原子提交：写盘 + 向量库入库，任一步失败则回滚该文件
@@ -67,12 +67,17 @@ async def save_files(
             duplicate_files=result["duplicate_files"],
             failed_files=result["failed_files"],
         )
-        return BaseSuccessResponse(code=ErrorCode.OK, data=response_data)
+        return BaseSuccessResponse[FileUploadResponse](
+            code=ErrorCode.OK,
+            data=BaseBizSuccessData(result=response_data),
+        )
 
     except asyncio.CancelledError:
         logger.warning("【统计】文件上传请求被客户端主动取消（断网/关闭页面/强制结束）")
         raise
     except Exception as e:
         logger.exception("文件上传请求失败")
-        fail_data = BaseBizFailedData(error_msg=get_safe_error_message(e))
-        return BaseFailedResponse(code=ErrorCode.UPLOAD.UPLOAD_FAILED, data=fail_data)
+        return EmptyFailedResponse.from_error(
+            code=ErrorCode.UPLOAD.UPLOAD_FAILED,
+            error_msg=get_safe_error_message(e),
+        )

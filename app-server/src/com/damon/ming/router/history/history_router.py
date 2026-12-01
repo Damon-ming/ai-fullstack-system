@@ -8,7 +8,7 @@
   DELETE /api/history/v1/{conversation_id}  删除会话及其轮次
 
 所有接口从 request.state.client.user_id 获取用户身份，数据按 user_id 隔离。
-响应 data 直接承载业务负载（列表返回数组、详情返回对象），与前端解包口径一致。
+响应 data.result 承载业务负载，成功与失败都复用统一的 data 包装结构。
 """
 
 from fastapi import APIRouter, HTTPException, Path, Query, Request
@@ -25,10 +25,18 @@ from src.com.damon.ming.router.history.history_store import (
     UnpinHistoryResult,
 )
 from src.com.damon.ming.router.history.schemas.bean import (
-    HistoryFailedData,
+    HistoryDeleteData,
+    HistoryDetailData,
+    HistoryListData,
+    HistoryPinData,
+    HistorySearchData,
 )
 from src.com.damon.ming.router.history.service.history_service import HistoryService
-from src.com.damon.ming.schemas.response import BaseFailedResponse, BaseSuccessResponse
+from src.com.damon.ming.schemas.response import (
+    BaseBizSuccessData,
+    BaseSuccessResponse,
+    EmptyFailedResponse,
+)
 
 logger = pin("history.router")
 
@@ -55,15 +63,18 @@ def list_history(
     """游标分页获取当前用户的会话列表（按更新时间倒序）。"""
     user_id = _user_id(request)
     try:
-        items = HistoryService.list_history(user_id=user_id, limit=limit, cursor=cursor)
-        return BaseSuccessResponse(code=ErrorCode.OK, data=items)
+        data = HistoryService.list_history(user_id=user_id, limit=limit, cursor=cursor)
+        return BaseSuccessResponse[HistoryListData](
+            code=ErrorCode.OK,
+            data=BaseBizSuccessData(result=data),
+        )
     except InvalidHistoryCursor as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("历史记录列表查询失败")
-        fail_data = HistoryFailedData(error_msg=get_safe_error_message(e))
-        return BaseFailedResponse(
-            code=ErrorCode.SYSTEM.DATABASE_FAILURE, data=fail_data
+        return EmptyFailedResponse.from_error(
+            code=ErrorCode.SYSTEM.DATABASE_FAILURE,
+            error_msg=get_safe_error_message(e),
         )
 
 
@@ -77,17 +88,23 @@ def search_history(
     """Search current user's conversations by title, query, or answer text."""
     normalized_keyword = keyword.strip()
     if not normalized_keyword:
-        return BaseSuccessResponse(code=ErrorCode.OK, data=[])
+        return BaseSuccessResponse[HistorySearchData](
+            code=ErrorCode.OK,
+            data=BaseBizSuccessData(result=HistorySearchData()),
+        )
     try:
         items = HistoryService.search_history(
             _user_id(request), normalized_keyword, limit
         )
-        return BaseSuccessResponse(code=ErrorCode.OK, data=items)
+        return BaseSuccessResponse[HistorySearchData](
+            code=ErrorCode.OK,
+            data=BaseBizSuccessData(result=HistorySearchData(items=items)),
+        )
     except Exception as e:
         logger.exception("历史记录搜索失败")
-        fail_data = HistoryFailedData(error_msg=get_safe_error_message(e))
-        return BaseFailedResponse(
-            code=ErrorCode.SYSTEM.DATABASE_FAILURE, data=fail_data
+        return EmptyFailedResponse.from_error(
+            code=ErrorCode.SYSTEM.DATABASE_FAILURE,
+            error_msg=get_safe_error_message(e),
         )
 
 
@@ -114,18 +131,21 @@ def get_history(
             cursor=cursor,
         )
         if detail is None:
-            return BaseFailedResponse(
+            return EmptyFailedResponse.from_error(
                 code=ErrorCode.HISTORY.NOT_FOUND,
-                data=HistoryFailedData(error_msg=t(I18nKey.HISTORY_NOT_FOUND)),
+                error_msg=t(I18nKey.HISTORY_NOT_FOUND),
             )
-        return BaseSuccessResponse(code=ErrorCode.OK, data=detail)
+        return BaseSuccessResponse[HistoryDetailData](
+            code=ErrorCode.OK,
+            data=BaseBizSuccessData(result=detail),
+        )
     except InvalidHistoryCursor as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
     except Exception as e:
         logger.exception("历史记录详情查询失败")
-        fail_data = HistoryFailedData(error_msg=get_safe_error_message(e))
-        return BaseFailedResponse(
-            code=ErrorCode.SYSTEM.DATABASE_FAILURE, data=fail_data
+        return EmptyFailedResponse.from_error(
+            code=ErrorCode.SYSTEM.DATABASE_FAILURE,
+            error_msg=get_safe_error_message(e),
         )
 
 
@@ -147,23 +167,25 @@ def pin_history(
             user_id=_user_id(request),
         )
         if result == PinHistoryResult.NOT_FOUND:
-            return BaseFailedResponse(
+            return EmptyFailedResponse.from_error(
                 code=ErrorCode.HISTORY.NOT_FOUND,
-                data=HistoryFailedData(error_msg=t(I18nKey.HISTORY_NOT_FOUND)),
+                error_msg=t(I18nKey.HISTORY_NOT_FOUND),
             )
         if result == PinHistoryResult.LIMIT_REACHED:
             raise HTTPException(status_code=409, detail="最多置顶 30 个会话")
-        return BaseSuccessResponse(
+        return BaseSuccessResponse[HistoryPinData](
             code=ErrorCode.OK,
-            data={"conversationId": conversation_id, "isPinned": True},
+            data=BaseBizSuccessData(
+                result=HistoryPinData(conversationId=conversation_id, isPinned=True)
+            ),
         )
     except HTTPException:
         raise
     except Exception as e:
         logger.exception("历史会话置顶状态更新失败")
-        fail_data = HistoryFailedData(error_msg=get_safe_error_message(e))
-        return BaseFailedResponse(
-            code=ErrorCode.SYSTEM.DATABASE_FAILURE, data=fail_data
+        return EmptyFailedResponse.from_error(
+            code=ErrorCode.SYSTEM.DATABASE_FAILURE,
+            error_msg=get_safe_error_message(e),
         )
 
 
@@ -180,19 +202,21 @@ def unpin_history(
             user_id=_user_id(request),
         )
         if result == UnpinHistoryResult.NOT_FOUND:
-            return BaseFailedResponse(
+            return EmptyFailedResponse.from_error(
                 code=ErrorCode.HISTORY.NOT_FOUND,
-                data=HistoryFailedData(error_msg=t(I18nKey.HISTORY_NOT_FOUND)),
+                error_msg=t(I18nKey.HISTORY_NOT_FOUND),
             )
-        return BaseSuccessResponse(
+        return BaseSuccessResponse[HistoryPinData](
             code=ErrorCode.OK,
-            data={"conversationId": conversation_id, "isPinned": False},
+            data=BaseBizSuccessData(
+                result=HistoryPinData(conversationId=conversation_id, isPinned=False)
+            ),
         )
     except Exception as e:
         logger.exception("历史会话取消置顶失败")
-        fail_data = HistoryFailedData(error_msg=get_safe_error_message(e))
-        return BaseFailedResponse(
-            code=ErrorCode.SYSTEM.DATABASE_FAILURE, data=fail_data
+        return EmptyFailedResponse.from_error(
+            code=ErrorCode.SYSTEM.DATABASE_FAILURE,
+            error_msg=get_safe_error_message(e),
         )
 
 
@@ -209,21 +233,24 @@ def delete_history(
             conversation_id=conversation_id, user_id=user_id
         )
         if result == DeleteHistoryResult.IN_PROGRESS:
-            return BaseFailedResponse(
+            return EmptyFailedResponse.from_error(
                 code=ErrorCode.HISTORY.IN_PROGRESS,
-                data=HistoryFailedData(
-                    error_msg=t(I18nKey.HISTORY_CONVERSATION_IN_PROGRESS)
-                ),
+                error_msg=t(I18nKey.HISTORY_CONVERSATION_IN_PROGRESS),
             )
         if result == DeleteHistoryResult.NOT_FOUND:
-            return BaseFailedResponse(
+            return EmptyFailedResponse.from_error(
                 code=ErrorCode.HISTORY.NOT_FOUND,
-                data=HistoryFailedData(error_msg=t(I18nKey.HISTORY_NO_PERMISSION)),
+                error_msg=t(I18nKey.HISTORY_NO_PERMISSION),
             )
-        return BaseSuccessResponse(
-            code=ErrorCode.OK, data={"deleted_id": conversation_id}
+        return BaseSuccessResponse[HistoryDeleteData](
+            code=ErrorCode.OK,
+            data=BaseBizSuccessData(
+                result=HistoryDeleteData(deleted_id=conversation_id)
+            ),
         )
     except Exception as e:
         logger.exception("历史记录删除失败")
-        fail_data = HistoryFailedData(error_msg=get_safe_error_message(e))
-        return BaseFailedResponse(code=ErrorCode.HISTORY.DELETE_FAILED, data=fail_data)
+        return EmptyFailedResponse.from_error(
+            code=ErrorCode.HISTORY.DELETE_FAILED,
+            error_msg=get_safe_error_message(e),
+        )

@@ -1,6 +1,6 @@
 export interface SearchResources {
   search: {
-    placeholder: string;
+    title: string;
     noResults: string;
   };
 }

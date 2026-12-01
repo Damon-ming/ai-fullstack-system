@@ -53,10 +53,8 @@ export async function login(
 }
 
 /** 撤销当前设备的服务端会话。 */
-export async function logout(): Promise<
-  DataApiResponse<Record<string, never>>
-> {
-  return dataApi.post<Record<string, never>>("/api/account/logout/v1");
+export async function logout(): Promise<DataApiResponse<null>> {
+  return dataApi.post<null>("/api/account/logout/v1");
 }
 
 /** 获取当前用户资料。 */

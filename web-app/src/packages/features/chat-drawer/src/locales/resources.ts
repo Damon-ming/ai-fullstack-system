@@ -34,6 +34,7 @@ export interface ChatDrawerResources {
   };
   account: {
     settings: string;
+    logout: string;
   };
   collapsed: {
     newChat: string;

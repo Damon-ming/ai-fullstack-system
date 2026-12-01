@@ -8,6 +8,8 @@ export type { INetClient, SseDecryptData } from "@ming/biz-common-net"; // re-ex
 
 // 网络层类型继续从这里导出（这一层本来就是类型门面）
 export type {
+  BizApiSuccessData,
+  BizApiFailedData,
   BizApiSuccessResponse,
   BizApiErrorResponse,
   BizResult,

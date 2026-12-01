@@ -51,9 +51,10 @@ from src.com.damon.ming.router.account.token_store import (
     update_user_nickname,
 )
 from src.com.damon.ming.schemas.response import (
-    BaseBizFailedData,
-    BaseFailedResponse,
+    BaseBizSuccessData,
     BaseSuccessResponse,
+    EmptyFailedResponse,
+    EmptySuccessResponse,
 )
 
 logger = pin("account.router")
@@ -63,10 +64,7 @@ router = APIRouter(prefix="/api/account", tags=["账号体系"])
 
 @router.post(
     "/login/v1",
-    response_model=(
-        BaseSuccessResponse[TokenResponseData]
-        | BaseFailedResponse[BaseBizFailedData]
-    ),
+    response_model=(BaseSuccessResponse[TokenResponseData] | EmptyFailedResponse),
 )
 @limiter.limit("5/minute")
 async def login(body: LoginRequest, request: Request):
@@ -87,9 +85,9 @@ async def login(body: LoginRequest, request: Request):
         or not ua_profile.platform
         or not ua_profile.screen
     ):
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.VALIDATION.PARAM_FORMAT,
-            data=BaseBizFailedData(error_msg="缺少有效的 X-Client-UA 设备信息"),
+            error_msg="缺少有效的 X-Client-UA 设备信息",
         )
 
     # 1. 登录或自动注册
@@ -104,14 +102,14 @@ async def login(body: LoginRequest, request: Request):
         )
     except ValueError as e:
         if str(e) == "PHONE_PASSWORD_MISMATCH":
-            return BaseFailedResponse(
+            return EmptyFailedResponse.from_error(
                 code=ErrorCode.ACCOUNT.PHONE_PASSWORD_MISMATCH,
-                data=BaseBizFailedData(error_msg="手机号或密码错误"),
+                error_msg="手机号或密码错误",
             )
         if str(e) == "NAME_REQUIRED":
-            return BaseFailedResponse(
+            return EmptyFailedResponse.from_error(
                 code=ErrorCode.VALIDATION.PARAM_FORMAT,
-                data=BaseBizFailedData(error_msg="首次注册需要填写姓名"),
+                error_msg="首次注册需要填写姓名",
             )
         raise
 
@@ -137,31 +135,30 @@ async def login(body: LoginRequest, request: Request):
         device_id[:12] + "..." if device_id else "",
     )
 
-    return BaseSuccessResponse(
+    return BaseSuccessResponse[TokenResponseData](
         code=ErrorCode.OK,
-        data=TokenResponseData(
-            token=token,
-            is_new=is_new,
+        data=BaseBizSuccessData(
+            result=TokenResponseData(
+                token=token,
+                is_new=is_new,
+            )
         ),
     )
 
 
-@router.post("/logout/v1", response_model=BaseSuccessResponse[dict])
+@router.post("/logout/v1", response_model=EmptySuccessResponse)
 @limiter.limit("20/minute")
 async def logout(request: Request):
     """退出当前设备，立即撤销其会话 token。"""
     await run_in_pool(
         get_database_pool(), revoke_session, request.state.client.session_id
     )
-    return BaseSuccessResponse(code=ErrorCode.OK, data={})
+    return EmptySuccessResponse(code=ErrorCode.OK)
 
 
 @router.get(
     "/profile/get/v1",
-    response_model=(
-        BaseSuccessResponse[ProfileResponseData]
-        | BaseFailedResponse[BaseBizFailedData]
-    ),
+    response_model=(BaseSuccessResponse[ProfileResponseData] | EmptyFailedResponse),
 )
 @limiter.limit("20/minute")
 async def get_profile(request: Request):
@@ -174,15 +171,19 @@ async def get_profile(request: Request):
     client = request.state.client
     user = get_user_profile(client.user_id)
     if user is None:
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
-            data=BaseBizFailedData(error_msg="用户不存在"),
+            error_msg="用户不存在",
         )
 
-    return BaseSuccessResponse(
+    return BaseSuccessResponse[ProfileResponseData](
         code=ErrorCode.OK,
-        data=ProfileResponseData(
-            name=user.user_name, nickname=user.nickname, user_id=user.user_id
+        data=BaseBizSuccessData(
+            result=ProfileResponseData(
+                user_name=user.user_name,
+                nickname=user.nickname,
+                user_id=user.user_id,
+            )
         ),
     )
 
@@ -190,8 +191,7 @@ async def get_profile(request: Request):
 @router.post(
     "/profile/update/v1",
     response_model=(
-        BaseSuccessResponse[UpdateProfileResponseData]
-        | BaseFailedResponse[BaseBizFailedData]
+        BaseSuccessResponse[UpdateProfileResponseData] | EmptyFailedResponse
     ),
 )
 @limiter.limit("20/minute")
@@ -206,16 +206,16 @@ async def update_profile(body: UpdateProfileRequest, request: Request):
     nickname = body.nickname
     updated = update_user_nickname(client.user_id, nickname)
     if not updated:
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
-            data=BaseBizFailedData(error_msg="用户不存在"),
+            error_msg="用户不存在",
         )
 
     logger.info("用户资料已更新 | user_id=%s nickname=%s", client.user_id, nickname)
 
-    return BaseSuccessResponse(
+    return BaseSuccessResponse[UpdateProfileResponseData](
         code=ErrorCode.OK,
-        data=UpdateProfileResponseData(nickname=nickname),
+        data=BaseBizSuccessData(result=UpdateProfileResponseData(nickname=nickname)),
     )
 
 

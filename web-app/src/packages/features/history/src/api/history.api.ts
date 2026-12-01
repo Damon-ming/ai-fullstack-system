@@ -14,7 +14,12 @@
 import { dataApi } from "@ming/data-layer";
 import type { DataApiResponse } from "@ming/data-layer";
 import { createLogger } from "@ming/core-log";
-import type { HistoryDetailData, HistoryListData, HistoryPinData } from "./types";
+import type {
+  HistoryDeleteData,
+  HistoryDetailData,
+  HistoryListData,
+  HistoryPinData,
+} from "./types";
 
 const log = createLogger("history/api");
 
@@ -46,9 +51,11 @@ export async function fetchTurns(
 
 export async function removeFromServer(
   id: string,
-): Promise<DataApiResponse<void>> {
+): Promise<DataApiResponse<HistoryDeleteData>> {
   log.debug("remove history", { id });
-  return dataApi.delete<void>(`/api/history/v1/${encodeURIComponent(id)}`);
+  return dataApi.delete<HistoryDeleteData>(
+    `/api/history/v1/${encodeURIComponent(id)}`,
+  );
 }
 
 export async function pinOnServer(

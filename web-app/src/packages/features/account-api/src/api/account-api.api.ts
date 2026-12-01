@@ -6,6 +6,7 @@
 export {
   useAccount,
   useAccountDialogHook,
+  useAccountLogoutHook,
   useLoginPageHook,
   login,
   reloginWithPassword,

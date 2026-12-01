@@ -97,5 +97,5 @@ export async function uploadFiles(
     throw new Error(`上传失败: ${result.code}`);
   }
   log.debug("upload finished", { fileCount: files.length });
-  return result.data!;
+  return result.data!.result!;
 }

@@ -58,3 +58,7 @@ export interface HistoryPinData {
   conversationId: string;
   isPinned: boolean;
 }
+
+export interface HistoryDeleteData {
+  deleted_id: string;
+}

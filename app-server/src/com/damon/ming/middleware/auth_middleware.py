@@ -18,7 +18,7 @@ from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.middleware.ua_fingerprint import compute_device_id
 from src.com.damon.ming.router.account.service.account_service import AccountService
-from src.com.damon.ming.schemas.response import BaseBizFailedData, BaseFailedResponse
+from src.com.damon.ming.schemas.response import EmptyFailedResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -54,9 +54,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
             )
             return JSONResponse(
                 status_code=401,
-                content=BaseFailedResponse(
+                content=EmptyFailedResponse.from_error(
                     code=ErrorCode.AUTH.MISSING_TOKEN,
-                    data=BaseBizFailedData(error_msg=t(I18nKey.AUTH_MISSING_TOKEN)),
+                    error_msg=t(I18nKey.AUTH_MISSING_TOKEN),
                 ).model_dump(),
             )
 
@@ -70,9 +70,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
             logger.warning("认证失败: 设备指纹不匹配 | path=%s", request.url.path)
             return JSONResponse(
                 status_code=401,
-                content=BaseFailedResponse(
+                content=EmptyFailedResponse.from_error(
                     code=ErrorCode.AUTH.INVALID_SESSION,
-                    data=BaseBizFailedData(error_msg=t(I18nKey.AUTH_INVALID_SESSION)),
+                    error_msg=t(I18nKey.AUTH_INVALID_SESSION),
                 ).model_dump(),
             )
 
@@ -81,9 +81,9 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if identity is None:
             return JSONResponse(
                 status_code=401,
-                content=BaseFailedResponse(
+                content=EmptyFailedResponse.from_error(
                     code=ErrorCode.AUTH.INVALID_TOKEN,
-                    data=BaseBizFailedData(error_msg=t(I18nKey.AUTH_INVALID_TOKEN)),
+                    error_msg=t(I18nKey.AUTH_INVALID_TOKEN),
                 ).model_dump(),
             )
         # identity == (user_id, session_id)

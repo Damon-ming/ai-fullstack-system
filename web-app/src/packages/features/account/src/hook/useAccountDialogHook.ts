@@ -1,8 +1,6 @@
 // account/src/hook/useAccountDialogHook.ts
 import { useAccountStore } from "@ming/store/biz/account-state";
 import { useAccount } from "./AccountHook";
-import { logout as logoutApi } from "../api";
-import { invalidateLocalSession } from "./session-lifecycle";
 import { useState } from "react";
 import { useTranslation } from "@ming/i18n";
 
@@ -19,7 +17,6 @@ export function useAccountDialogHook() {
   const closeDialog = useAccountStore((s) => s.closeDialog);
   const { update } = useAccount(false);
   const { t } = useTranslation("account");
-  const [logoutError, setLogoutError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -37,17 +34,6 @@ export function useAccountDialogHook() {
     }
   };
 
-  const logout = async () => {
-    setLogoutError("");
-    try {
-      await logoutApi();
-      invalidateLocalSession();
-      closeDialog();
-    } catch {
-      setLogoutError(t("dialog.logoutError"));
-    }
-  };
-
   return {
     open,
     draftNickname,
@@ -56,7 +42,5 @@ export function useAccountDialogHook() {
     save,
     saveError,
     saving,
-    logout,
-    logoutError,
   };
 }

@@ -5,6 +5,7 @@ import { ErrorCode, isSuccess } from "../error-code";
 import type {
   BizApiSuccessResponse,
   BizApiErrorResponse,
+  BizApiFailedData,
 } from "../shared/types";
 import type { BizRequestCallbacks, BizRequestConfig, BizResult } from "./types";
 import {
@@ -49,29 +50,33 @@ export class BizRestClient {
       if (httpCode < 200 || httpCode >= 300) {
         errRes = buildHttpCodeError<F>(
           httpCode,
-          bizBody as Record<string, any>,
+          bizBody as unknown as Record<string, any>,
         );
       }
       // HTTP 2xx + 有 body → 拆包业务码
       else if (bizBody && typeof bizBody.code === "number") {
         const { code, data } = bizBody;
         if (isSuccess(code)) {
-          successRes = { code, data: data as T };
+          successRes = { code, data };
         } else {
           // 服务端业务失败码 → 确保 data.error_msg 有值
           // 优先级：data.error_msg（服务端原始描述）> getServerSafeMessage（子系统兜底文案）
+          const failureData = data as unknown as
+            | Record<string, unknown>
+            | null
+            | undefined;
           const errorMsg =
-            data &&
-            typeof data === "object" &&
-            typeof (data as Record<string, unknown>).error_msg === "string"
-              ? ((data as Record<string, unknown>).error_msg as string)
+            failureData &&
+            typeof failureData === "object" &&
+            typeof failureData.error_msg === "string"
+              ? failureData.error_msg
               : getServerSafeMessage(code);
           errRes = {
             code,
             data: {
-              ...(data as Record<string, unknown>),
               error_msg: errorMsg,
-            } as F,
+              result: (failureData?.result as F | null | undefined) ?? null,
+            } as BizApiFailedData<F>,
           };
         }
       }
@@ -79,7 +84,6 @@ export class BizRestClient {
       else {
         successRes = {
           code: ErrorCode.OK,
-          data: undefined as unknown as T,
         };
       }
     } catch (error) {

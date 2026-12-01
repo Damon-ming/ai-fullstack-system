@@ -32,11 +32,7 @@ export interface ChatRoomResult {
   /** 本轮 RAG 检索命中的来源 */
   references?: ChatReference[];
 }
-/** 后端 data 层：data 字段包裹 LLM 返回值（与 BaseLLMSuccessData 结构对齐） */
-export interface ChatRoomSyncData {
-  data: ChatRoomResult;
-}
-export type ChatRoomApiResponse = DataApiResponse<ChatRoomSyncData>;
+export type ChatRoomApiResponse = DataApiResponse<ChatRoomResult>;
 
 /**
  * SSE 事件类型 —— 由 SSE 协议外层 event: 字段决定，
@@ -72,10 +68,16 @@ export interface ChatDeltaData {
 }
 /**
  * SSE 错误事件数据 —— 与后端 BaseFailedResponse.data 对齐
- * 后端格式: { error_msg: string }
+ * 后端格式: { error_msg: string, result?: T | null }
  */
 export interface ChatSseErrorData {
   error_msg: string;
+  result: { conversationId?: string | null } | null;
+}
+
+/** SSE 成功事件复用普通接口的 data.result 包装。 */
+export interface ChatSseSuccessData<T> {
+  result: T | null;
 }
 /**
  * SSE 消息体 —— JSON payload 解析结果。
@@ -84,9 +86,9 @@ export interface ChatSseErrorData {
 export interface ChatSseMessage {
   code: number;
   data:
-    | ChatStartData
-    | ChatDoneData
-    | ChatDeltaData
+    | ChatSseSuccessData<ChatStartData>
+    | ChatSseSuccessData<ChatDoneData>
+    | ChatSseSuccessData<ChatDeltaData>
     | ChatSseErrorData
     | Record<string, never>;
 }

@@ -45,17 +45,14 @@ export function useChatSendNormalHook() {
     const userMsgId = `user-${Date.now()}`;
     const assistantMsgId = `assistant-${Date.now()}`;
     const clientQueryAt = Math.floor(Date.now() / 1000);
-    // 占位文案：服务端尚未交付正文时展示，结束后按实际交付情况清理
-    const placeholder = t("reasoning");
-
     // 预先插入消息，补充role
     setMessages((items) => [
       ...items,
       { id: userMsgId, content: query, role: "user" },
-      // pending 标记占位态，避免依赖「content === 占位文案」的字符串比较
+      // 占位提示由 UI 根据 pending 渲染，不写入正文，避免错误时残留。
       {
         id: assistantMsgId,
-        content: placeholder,
+        content: "",
         role: "assistant",
         pending: true,
       },
@@ -72,7 +69,7 @@ export function useChatSendNormalHook() {
       };
       const res = await sendChatRoomMessageFn(req, controller.signal);
       log.debug("sendNormal succeeded");
-      const result = res.data?.data;
+      const result = res.data?.result;
       if (result) {
         // 新会话：服务端生成的 conversationId 作为后续轮次的追加目标
         if (!activeConversationId && result.conversationId) {
@@ -105,7 +102,10 @@ export function useChatSendNormalHook() {
       }
       const err = e as {
         code?: number;
-        data?: { error_msg?: string; conversationId?: string };
+        data?: {
+          error_msg?: string;
+          result?: { conversationId?: string | null } | null;
+        };
       };
       const errMsg = resolveChatErrorMessage(err ?? {}, {
         network: t("error.network"),
@@ -117,7 +117,7 @@ export function useChatSendNormalHook() {
         err?.code === ErrorCode.CHAT.INPUT_BLOCKED ||
         err?.code === ErrorCode.CHAT.GUARDRAIL_BLOCKED;
       // 失败轮次服务端已落库（finally 兜底）：回填会话 id，后续轮次追加到同一会话
-      const conversationId = err?.data?.conversationId;
+      const conversationId = err?.data?.result?.conversationId;
       if (conversationId && !activeConversationId) {
         setActiveConversationId(conversationId);
       }

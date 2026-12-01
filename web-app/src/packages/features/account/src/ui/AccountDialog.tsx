@@ -18,8 +18,6 @@ export function AccountDialog() {
     save,
     saveError,
     saving,
-    logout,
-    logoutError,
   } = useAccountDialogHook();
 
   if (!open) return null;
@@ -36,38 +34,27 @@ export function AccountDialog() {
       >
         {t("dialog.title")}
       </h2>
-      <TextField
-        label={t("dialog.displayName")}
-        value={draftNickname}
-        maxLength={64}
-        autoFocus
-        onChange={(event) => setDraftNickname(event.target.value)}
-      />
+      <div className="mt-6">
+        <TextField
+          label={t("dialog.displayName")}
+          value={draftNickname}
+          maxLength={64}
+          autoFocus
+          onChange={(event) => setDraftNickname(event.target.value)}
+        />
+      </div>
       {saveError && <p className="mt-4 text-sm text-red-600">{saveError}</p>}
-      {logoutError && (
-        <p className="mt-4 text-sm text-red-600">{logoutError}</p>
-      )}
-      <div className="mt-5 flex justify-between gap-3">
-        <Button
-          variant="dangerGhost"
-          size="sm"
-          cooldownMs={400}
-          onClick={() => void logout()}
-        >
-          {t("dialog.logout")}
+      <div className="mt-6 flex justify-end gap-3">
+        <Button variant="secondary" size="sm" onClick={closeDialog}>
+          {t("dialog.cancel")}
         </Button>
-        <div className="flex gap-3">
-          <Button variant="secondary" size="sm" onClick={closeDialog}>
-            {t("dialog.cancel")}
-          </Button>
-          <Button
-            cooldownMs={400}
-            onClick={() => void save()}
-            disabled={saving || !draftNickname.trim()}
-          >
-            {t("dialog.save")}
-          </Button>
-        </div>
+        <Button
+          cooldownMs={400}
+          onClick={() => void save()}
+          disabled={saving || !draftNickname.trim()}
+        >
+          {t("dialog.save")}
+        </Button>
       </div>
     </Dialog>
   );

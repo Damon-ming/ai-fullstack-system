@@ -220,7 +220,7 @@ class PGVectorStore(BaseVectorStore):
         # 避免主键冲突导致整批插入回滚（启动重建 / 去重击穿场景）
         insert_sql = (
             f"INSERT INTO {table} (id, document, metadata, embedding) "  # nosec B608 — table 经 _sanitize_identifier 白名单校验
-            "VALUES (:id, :document, :metadata::jsonb, :embedding::vector) "
+            "VALUES (:id, :document, CAST(:metadata AS JSONB), CAST(:embedding AS vector)) "
             "ON CONFLICT (id) DO NOTHING"
         )
 
@@ -253,10 +253,10 @@ class PGVectorStore(BaseVectorStore):
 
         where_clause, where_params = self._build_metadata_filter(metadata_filter)
         sql = (
-            "SELECT id, document, metadata, embedding <=> :vec::vector AS distance "
+            "SELECT id, document, metadata, embedding <=> CAST(:vec AS vector) AS distance "
             f"FROM {table} "
             f"{where_clause} "  # nosec B608 — where_clause 用 bind params
-            "ORDER BY embedding <=> :vec::vector "
+            "ORDER BY embedding <=> CAST(:vec AS vector) "
             "LIMIT :limit"
         )
 

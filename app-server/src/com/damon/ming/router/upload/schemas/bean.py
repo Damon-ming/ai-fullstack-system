@@ -1,6 +1,5 @@
 # app-server/src/com/damon/ming/router/upload/schemas/bean.py
 from pydantic import BaseModel, Field
-from src.com.damon.ming.schemas.response import BaseBizSuccessData
 
 
 # ================= 1. 文件上传响应 =================
@@ -25,7 +24,7 @@ class FileUploadFailedItem(BaseModel):
     error: str = Field(..., description="失败原因")
 
 
-class FileUploadResponse(BaseBizSuccessData):
+class FileUploadResponse(BaseModel):
     """文件上传响应：成功 + 重复 + 失败"""
 
     success_files: list[FileUploadItem] = Field(

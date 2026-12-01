@@ -215,21 +215,13 @@ export function CorpusModal() {
       panelClassName="flex max-h-[82vh] max-w-2xl flex-col overflow-hidden"
     >
       {/* 头部 */}
-      <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5 sm:px-7">
+      <div className="flex items-center border-b border-slate-100 px-6 py-5 sm:px-7">
         <h2
           id="corpus-title"
           className="text-lg font-semibold tracking-tight text-slate-800"
         >
           {t("corpus.title")}
         </h2>
-        <button
-          type="button"
-          className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-          onClick={closeCorpus}
-          aria-label={t("corpus.close")}
-        >
-          <Icon name="close" className="h-4 w-4" />
-        </button>
       </div>
 
       {/* 内容 */}

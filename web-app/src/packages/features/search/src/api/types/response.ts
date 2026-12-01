@@ -5,3 +5,7 @@ export interface SearchResultItem {
   updatedAt: string;
   isPinned: boolean;
 }
+
+export interface SearchHistoryData {
+  items: SearchResultItem[];
+}

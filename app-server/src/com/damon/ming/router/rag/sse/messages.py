@@ -14,12 +14,15 @@ from datetime import datetime
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.router.rag.schemas.response import (
     BaseLLMFailedData,
+    BaseLLMFailedResponse,
     ChatDeltaData,
     ChatDoneData,
+    ChatFailureResult,
     ChatReferenceData,
     ChatStartData,
     StreamMessage,
 )
+from src.com.damon.ming.schemas.response import BaseBizSuccessData
 from src.com.damon.ming.utils.time import to_unix_timestamp
 
 
@@ -46,7 +49,7 @@ class SseMessageFactory:
         )
         msg = StreamMessage[ChatStartData](
             code=ErrorCode.OK,
-            data=data,
+            data=BaseBizSuccessData(result=data),
         )
         return json.dumps(msg.model_dump(mode="json"), ensure_ascii=False)
 
@@ -55,7 +58,7 @@ class SseMessageFactory:
         """构造 delta 事件消息 —— 增量分片"""
         msg = StreamMessage[ChatDeltaData](
             code=ErrorCode.OK,
-            data=data,
+            data=BaseBizSuccessData(result=data),
         )
         return json.dumps(msg.model_dump(mode="json"), ensure_ascii=False)
 
@@ -67,9 +70,11 @@ class SseMessageFactory:
         """构造 done 事件，携带回答完成时间及本轮来源。"""
         msg = StreamMessage[ChatDoneData](
             code=ErrorCode.OK,
-            data=ChatDoneData(
-                answeredAt=to_unix_timestamp(answered_at),
-                references=references or [],
+            data=BaseBizSuccessData(
+                result=ChatDoneData(
+                    answeredAt=to_unix_timestamp(answered_at),
+                    references=references or [],
+                )
             ),
         )
         return json.dumps(msg.model_dump(mode="json"), ensure_ascii=False)
@@ -77,7 +82,7 @@ class SseMessageFactory:
     @staticmethod
     def error(biz_code: int, data: BaseLLMFailedData) -> str:
         """构造 error 事件消息 —— 业务 / 系统异常"""
-        msg = StreamMessage[BaseLLMFailedData](
+        msg = BaseLLMFailedResponse[ChatFailureResult](
             code=biz_code,
             data=data,
         )

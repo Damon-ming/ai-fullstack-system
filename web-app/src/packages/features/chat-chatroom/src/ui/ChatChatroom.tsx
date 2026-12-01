@@ -21,7 +21,7 @@ const COMPOSER_MAX_HEIGHT = 200;
 
 /**
  * 单条消息内容渲染 —— 替代原嵌套三元，用早期返回扁平化分支。
- * - 占位消息（"正在思考中..."）：展示脉冲动画
+ * - 占位消息：展示生成中提示和脉冲动画
  * - 助手正文：可选 reasoning 面板 + 正文 Markdown
  * - 用户消息：纯文本
  */
@@ -39,8 +39,8 @@ function MessageBody({
   // 分支 1：流式占位 —— 服务端尚未返回正文 / 推理，且未出错
   if (message.pending && !message.reasoning && !message.errorMsg) {
     return (
-      <span aria-label={t("reasoningAria")}>
-        {t("reasoning")}
+      <span aria-label={t("generatingAnswerAria")}>
+        {t("generatingAnswer")}
         <span className="inline-flex min-w-[1.2em] animate-pulse">...</span>
       </span>
     );
@@ -124,8 +124,7 @@ export const ChatChatroom: React.FC = () => {
   const messageContainerRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const [isUserScrollUp, setIsUserScrollUp] = useState(false);
-  const [isScrolling, setIsScrolling] = useState(false);
-  const scrollTimerRef = useRef<number | null>(null);
+  const scrollAnimationFrameRef = useRef<number | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
 
   useLayoutEffect(() => {
@@ -147,13 +146,6 @@ export const ChatChatroom: React.FC = () => {
   const handleScroll = () => {
     const container = messageContainerRef.current;
     if (!container) return;
-    setIsScrolling(true);
-    if (scrollTimerRef.current !== null)
-      window.clearTimeout(scrollTimerRef.current);
-    scrollTimerRef.current = window.setTimeout(
-      () => setIsScrolling(false),
-      700,
-    );
     const { scrollTop, scrollHeight, clientHeight } = container;
     const isAtBottom = scrollHeight - scrollTop - clientHeight < 10;
     setIsUserScrollUp(!isAtBottom);
@@ -162,8 +154,39 @@ export const ChatChatroom: React.FC = () => {
   const scrollToBottom = () => {
     const container = messageContainerRef.current;
     if (!container) return;
-    container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
-    setIsUserScrollUp(false);
+    if (scrollAnimationFrameRef.current !== null) {
+      window.cancelAnimationFrame(scrollAnimationFrameRef.current);
+    }
+
+    const startTop = container.scrollTop;
+    const initialDistance = container.scrollHeight - container.clientHeight - startTop;
+    if (initialDistance <= 0) {
+      setIsUserScrollUp(false);
+      return;
+    }
+
+    // 800px 距离约 1 秒；距离短时放慢，距离长时加快。
+    const duration = Math.min(1800, Math.max(350, 1000 * (800 / initialDistance)));
+    const startTime = performance.now();
+    const animate = (now: number) => {
+      const progress = Math.min((now - startTime) / duration, 1);
+      const easedProgress =
+        progress < 0.5
+          ? 4 * progress * progress * progress
+          : 1 - Math.pow(-2 * progress + 2, 3) / 2;
+      const maxScrollTop = container.scrollHeight - container.clientHeight;
+      container.scrollTop = startTop + (maxScrollTop - startTop) * easedProgress;
+
+      if (progress < 1) {
+        scrollAnimationFrameRef.current =
+          window.requestAnimationFrame(animate);
+      } else {
+        container.scrollTop = container.scrollHeight - container.clientHeight;
+        scrollAnimationFrameRef.current = null;
+        setIsUserScrollUp(false);
+      }
+    };
+    scrollAnimationFrameRef.current = window.requestAnimationFrame(animate);
   };
 
   const copyMessage = async (message: string, messageId: string) => {
@@ -197,8 +220,9 @@ export const ChatChatroom: React.FC = () => {
 
   useEffect(
     () => () => {
-      if (scrollTimerRef.current !== null)
-        window.clearTimeout(scrollTimerRef.current);
+      if (scrollAnimationFrameRef.current !== null) {
+        window.cancelAnimationFrame(scrollAnimationFrameRef.current);
+      }
     },
     [],
   );
@@ -215,19 +239,15 @@ export const ChatChatroom: React.FC = () => {
   }, [abortStream]);
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white via-slate-50 to-[#f3f6fb] px-0">
+    <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white via-slate-50 to-[#f3f6fb] px-0 pt-8">
       {/* ===== 消息列表 ===== */}
       {messages.length > 0 && (
         <section
           ref={messageContainerRef}
           onScroll={handleScroll}
-          className={`flex w-full max-w-5xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-8 pt-8 sm:px-7 lg:px-10 ${
-            isScrolling ? "scrollbar-visible" : "scrollbar-hidden"
+          className={`flex w-full max-w-5xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-8 sm:px-7 lg:px-10 ${
+            isUserScrollUp ? "scrollbar-visible" : "scrollbar-hidden"
           }`}
-          style={{
-            scrollbarWidth: "thin",
-            scrollbarColor: "transparent transparent",
-          }}
         >
           {messages.map((message) => (
             <div
@@ -235,10 +255,10 @@ export const ChatChatroom: React.FC = () => {
               className={`group relative flex animate-ui-rise-in ${message.role === "user" ? "justify-end" : "justify-start"}`}
             >
               <div
-                className={`relative w-fit max-w-[33.333%] ${message.role === "assistant" ? "max-w-[66.667%]" : ""}`}
+                className={`relative w-fit max-w-[25%] ${message.role === "assistant" ? "max-w-[50%]" : ""}`}
               >
                 <div
-                  className={`whitespace-normal break-words [overflow-wrap:anywhere] rounded-2xl p-4 text-[15px] leading-7 ${
+                  className={`w-fit max-w-full whitespace-normal break-words [overflow-wrap:anywhere] rounded-2xl p-4 text-[15px] leading-7 ${
                     message.role === "user"
                       ? "bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-lg shadow-blue-900/10"
                       : "border border-white bg-white/85 text-slate-800 shadow-[0_8px_30px_-22px_rgba(15,23,42,0.32)] ring-1 ring-slate-200/60 backdrop-blur-sm"
@@ -356,7 +376,7 @@ export const ChatChatroom: React.FC = () => {
 
       {/* ===== 底部输入区域 ===== */}
       <section
-        className={`flex w-full flex-col items-center px-4 pb-7 sm:px-7 ${
+        className={`flex w-full flex-col items-center px-4 pb-8 sm:px-7 ${
           messages.length === 0 ? "flex-1 justify-center" : "pt-3"
         }`}
       >

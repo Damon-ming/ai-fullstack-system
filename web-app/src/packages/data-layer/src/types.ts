@@ -3,17 +3,21 @@ import type {
   UseQueryOptions,
   UseMutationOptions,
 } from "@tanstack/react-query";
+import type {
+  BizApiFailedData,
+  BizApiSuccessData,
+} from "@ming/biz-common-net-api";
 
 /** 数据层成功响应。网络层的 BizApiSuccessResponse 不直接暴露给上层业务。 */
 export interface DataApiResponse<T = unknown> {
   code: number;
-  data?: T;
+  data?: BizApiSuccessData<T> | null;
 }
 
 /** 数据层错误。结构与 biz-common-net 的 BizApiErrorResponse 对齐，供 query/mutation 使用。 */
 export interface DataLayerError<ErrData = unknown> {
   code: number;
-  data?: ErrData;
+  data?: BizApiFailedData<ErrData> | null;
 }
 
 /**

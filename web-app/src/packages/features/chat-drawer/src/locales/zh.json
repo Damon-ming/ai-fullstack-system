@@ -33,7 +33,8 @@
     "loading": "加载中"
   },
   "account": {
-    "settings": "账户设置 ›"
+    "settings": "账户设置 ›",
+    "logout": "退出登录"
   },
   "collapsed": {
     "newChat": "新建对话",

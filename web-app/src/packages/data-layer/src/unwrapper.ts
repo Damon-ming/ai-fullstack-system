@@ -31,6 +31,7 @@ export async function unwrapBizResult<T = any, F = any>(
     code: -1,
     data: {
       error_msg: "CLIENT:Unknown data layer error: Both res and err are null",
+      result: null,
     },
   } as DataLayerError<F>;
 }

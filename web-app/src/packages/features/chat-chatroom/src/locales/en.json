@@ -1,6 +1,7 @@
 {
   "reasoning": "Thinking deeply",
-  "reasoningAria": "Thinking deeply",
+  "generatingAnswer": "Generating answer…",
+  "generatingAnswerAria": "Generating answer",
   "reasoningProcess": "Reasoning process",
   "reasonToggle": "Deep Reasoning",
   "copy": "Copy",

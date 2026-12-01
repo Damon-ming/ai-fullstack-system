@@ -5,11 +5,11 @@ import {
   getHttpStatusMessage,
   getServerSafeMessage,
 } from "../error-messages";
-import type { BizApiErrorResponse } from "../shared/types";
+import type { BizApiErrorResponse, BizApiFailedData } from "../shared/types";
 
 /**
  * 从服务端原始错误响应中提取 error_msg。
- * 后端 BaseFailedResponse 格式: { code: number, data: { error_msg: string } }
+ * 后端 BaseFailedResponse 格式: { code: number, data: { error_msg, result } }
  */
 function _extractErrorMsg(rawRes?: Record<string, any>): string | undefined {
   if (!rawRes) return undefined;
@@ -30,7 +30,10 @@ function _withErrorMsg<F>(
 ): BizApiErrorResponse<F> {
   return {
     ...res,
-    data: { ...((res.data as Record<string, unknown>) || {}), error_msg: errorMsg } as F,
+    data: {
+      error_msg: errorMsg,
+      result: res.data?.result ?? null,
+    },
   };
 }
 
@@ -49,7 +52,7 @@ export function buildHttpCodeError<F = any>(
   if (rawRes && typeof rawRes.code === "number" && isServerCode(rawRes.code)) {
     const errorMsg = _extractErrorMsg(rawRes);
     return _withErrorMsg(
-      { code: rawRes.code, data: rawRes.data as F },
+      { code: rawRes.code, data: rawRes.data as BizApiFailedData<F> },
       errorMsg || getServerSafeMessage(rawRes.code),
     );
   }
@@ -57,7 +60,7 @@ export function buildHttpCodeError<F = any>(
   // 服务端未返回结构化错误 → 直接透传 HTTP 状态码
   const errorMsg = _extractErrorMsg(rawRes);
   return _withErrorMsg(
-    { code: httpCode, data: rawRes as F },
+    { code: httpCode, data: rawRes as unknown as BizApiFailedData<F> },
     errorMsg || getHttpStatusMessage(httpCode),
   );
 }
@@ -155,7 +158,7 @@ export function formatSseException(err: any): BizApiErrorResponse {
  * SSE 错误事件 payload 构造
  *
  * 服务端通过 event: error 通知异常终止时，payload 格式为:
- * { code: number, data: { error_msg: string } }
+ * { code: number, data: { error_msg: string, result: unknown | null } }
  *
  * 转换为统一的 BizApiErrorResponse
  */
@@ -170,5 +173,16 @@ export function buildSseErrorPayload(payload: {
     (payload.data as { error_msg?: string }).error_msg
       ? (payload.data as { error_msg?: string }).error_msg!
       : getServerSafeMessage(code);
-  return { code, data: { error_msg: errorMsg } };
+  const data =
+    payload.data && typeof payload.data === "object"
+      ? (payload.data as Record<string, unknown>)
+      : {};
+  return {
+    code,
+    data: {
+      ...data,
+      error_msg: errorMsg,
+      result: (data.result as unknown) ?? null,
+    },
+  };
 }

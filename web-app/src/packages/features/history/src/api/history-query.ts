@@ -20,7 +20,7 @@ import {
   removeFromServer,
   unpinOnServer,
 } from "./history.api";
-import type { HistoryListData } from "./types";
+import type { HistoryDeleteData, HistoryListData } from "./types";
 
 // ---------------------------------------------------------------------------
 // 缓存 key
@@ -74,7 +74,7 @@ export const useHistoryListInfiniteQuery = () =>
       fetchList(pageParam ?? undefined, HISTORY_PAGE_SIZE),
     initialPageParam: null,
     getNextPageParam: (lastPage) => {
-      const data = lastPage.data;
+      const data = lastPage.data?.result;
       return data?.hasMore && data.nextCursor ? data.nextCursor : undefined;
     },
     staleTime: 30 * 1000,
@@ -82,7 +82,7 @@ export const useHistoryListInfiniteQuery = () =>
 
 /** 删除 mutation —— 成功后自动刷新列表 */
 export const useRemoveHistoryMutation = queryFactory.createMutationHook<
-  void,
+  HistoryDeleteData,
   string
 >(removeFromServer, { invalidateKeys: [HISTORY_LIST_KEY] });
 

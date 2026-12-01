@@ -2,7 +2,6 @@
 from typing import Any
 
 from pydantic import BaseModel, Field
-from src.com.damon.ming.schemas.response import BaseBizFailedData
 
 
 # ================= 1. 成功数据 =================
@@ -47,14 +46,28 @@ class HistoryListData(BaseModel):
     nextCursor: str | None = None
 
 
+class HistorySearchData(BaseModel):
+    """搜索结果响应。"""
+
+    items: list[HistoryListItem] = Field(default_factory=list)
+
+
+class HistoryPinData(BaseModel):
+    """会话置顶状态更新响应。"""
+
+    conversationId: str
+    isPinned: bool
+
+
+class HistoryDeleteData(BaseModel):
+    """会话删除响应。"""
+
+    deleted_id: str
+
+
 class HistoryDetailData(HistoryListItem):
     """会话详情（当前页轮次，按提问时间升序）"""
 
     turns: list[HistoryTurnItem] = Field(default_factory=list, description="轮次列表")
     hasMore: bool = Field(False, description="是否还有后续轮次")
     nextCursor: str | None = Field(None, description="获取下一页轮次的游标")
-
-
-# ================= 2. 失败数据 =================
-class HistoryFailedData(BaseBizFailedData):
-    """历史记录通用失败数据"""

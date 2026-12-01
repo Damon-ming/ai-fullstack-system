@@ -1,3 +1,4 @@
+// web-app/src/packages/features/chat-chatroom/src/hook/useChatSendStreamHook.ts
 import { useChatMessageStore } from "@ming/store/biz/chat-state";
 import { useHistoryStore } from "@ming/store/biz/history-state";
 import { streamChatRoomMessage, ClientErrorCode } from "../api";
@@ -15,7 +16,7 @@ export function formatMessageTime(unixSeconds: number | undefined): string {
   if (Number.isNaN(date.getTime())) return "";
 
   const pad = (value: number) => String(value).padStart(2, "0");
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
 /**
@@ -25,7 +26,10 @@ export function formatMessageTime(unixSeconds: number | undefined): string {
  * - 服务端错误：优先用服务端脱敏文案，缺失时才用本地化兜底
  */
 export function resolveChatErrorMessage(
-  error: { code?: number; data?: { error_msg?: string } },
+  error: {
+    code?: number;
+    data?: { error_msg?: string } | null;
+  },
   fallbacks: { network: string; server: string },
 ): string {
   if (
@@ -68,16 +72,13 @@ export function useChatSendStreamHook() {
     const userMsgId = `user-${Date.now()}`;
     const assistantMsgId = `assistant-${Date.now()}`;
     const clientQueryAt = Math.floor(Date.now() / 1000);
-    // 占位文案：服务端尚未交付正文时展示，流结束后按实际交付情况清理
-    const placeholder = t("reasoning");
-
     setMessages((items) => [
       ...items,
       { id: userMsgId, content: query, role: "user" },
-      // pending 标记占位态，避免依赖「content === 占位文案」的字符串比较
+      // 占位提示由 UI 根据 pending 渲染，不写入正文，避免错误时残留。
       {
         id: assistantMsgId,
-        content: placeholder,
+        content: "",
         role: "assistant",
         pending: true,
       },
@@ -111,7 +112,7 @@ export function useChatSendStreamHook() {
 
             if (eventType === "start") {
               // 记录本次轮次元信息，挂到 assistant 消息上供 UI 展示
-              const startData = payload.data as ChatStartData;
+              const startData = (payload.data as { result: ChatStartData }).result;
               log.debug("sendStream start metadata", {
                 turnId: startData.turnId,
               });
@@ -136,7 +137,7 @@ export function useChatSendStreamHook() {
               );
             } else if (eventType === "reasoning") {
               // 推理过程分片 —— 累加到 reasoning 字段，不干扰正文
-              const data = payload.data as { content: string };
+              const data = (payload.data as { result: { content: string } }).result;
               const reasoning = data.content || "";
               if (reasoning) {
                 setMessages((prev) =>
@@ -153,7 +154,7 @@ export function useChatSendStreamHook() {
                 );
               }
             } else if (eventType === "delta") {
-              const data = payload.data as { content: string };
+              const data = (payload.data as { result: { content: string } }).result;
               const delta = data.content || "";
               // 首包为空时不翻转 firstChunk，保留"正在思考中..."占位，避免闪烁
               if (firstChunk) {
@@ -187,7 +188,7 @@ export function useChatSendStreamHook() {
               }
             } else if (eventType === "done") {
               streamFinished = true;
-              const doneData = payload.data as ChatDoneData;
+              const doneData = (payload.data as { result: ChatDoneData }).result;
               setMessages((prev) =>
                 prev.map((msg) =>
                   msg.id === assistantMsgId
@@ -213,6 +214,12 @@ export function useChatSendStreamHook() {
               network: t("error.network"),
               server: t("error.streamFailed"),
             });
+            const failedConversationId = (
+              error.data as { result?: { conversationId?: string | null } | null } | undefined
+            )?.result?.conversationId;
+            if (failedConversationId && !activeConversationId) {
+              setActiveConversationId(failedConversationId);
+            }
             log.error("sendStream response failed", error);
             // 只标记错误，不覆盖 content —— 已流式显示的内容要原样保留，
             // 让「用户看到的」等于服务端实际交付的内容

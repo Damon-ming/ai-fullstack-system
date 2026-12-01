@@ -23,7 +23,11 @@ from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.middleware.rate_limiter import limiter
-from src.com.damon.ming.router.corpus.schemas.bean import CorpusNode
+from src.com.damon.ming.router.corpus.schemas.bean import (
+    CorpusFileDownloadData,
+    CorpusNode,
+    CorpusTreeData,
+)
 from src.com.damon.ming.router.upload.service.upload_audit_repository import (
     get_indexed_file_ownership_map,
     get_indexed_upload_download_record,
@@ -34,9 +38,10 @@ from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
 )
 from src.com.damon.ming.schemas.response import (
-    BaseBizFailedData,
-    BaseFailedResponse,
+    BaseBizSuccessData,
     BaseSuccessResponse,
+    EmptyFailedResponse,
+    EmptySuccessResponse,
 )
 from src.com.damon.ming.utils.base64 import encode_base64
 from src.com.damon.ming.utils.file_stat import file_creation_time, file_size
@@ -136,17 +141,15 @@ def get_corpus_tree(request: Request):
         else:
             root = _build_tree(corpus_dir, corpus_dir, ownership_map)
 
-        return BaseSuccessResponse(
+        return BaseSuccessResponse[CorpusTreeData](
             code=ErrorCode.OK,
-            data={
-                "root": root,
-            },
+            data=BaseBizSuccessData(result=CorpusTreeData(root=root)),
         )
     except Exception as e:
         logger.exception("知识库目录查询失败")
-        fail_data = BaseBizFailedData(error_msg=get_safe_error_message(e))
-        return BaseFailedResponse(
-            code=ErrorCode.SYSTEM.FILESYSTEM_FAILURE, data=fail_data
+        return EmptyFailedResponse.from_error(
+            code=ErrorCode.SYSTEM.FILESYSTEM_FAILURE,
+            error_msg=get_safe_error_message(e),
         )
 
 
@@ -157,17 +160,17 @@ async def delete_corpus_file(file_id: str, request: Request):
     user_id = request.state.client.user_id
     record = await run_in_pool(get_database_pool(), get_indexed_upload_record, file_id)
     if record is None or record["user_id"] != user_id:
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
-            data=BaseBizFailedData(error_msg="文件不存在或无权删除"),
+            error_msg="文件不存在或无权删除",
         )
 
     file_path = Path(record["file_path"]).resolve()
     corpus_dir = Path(request.app.state.config.system_config.corpus_dir).resolve()
     if not file_path.is_relative_to(corpus_dir):
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-            data=BaseBizFailedData(error_msg="文件路径无效"),
+            error_msg="文件路径无效",
         )
 
     choreographer = request.app.state.ai.rag.choreographer
@@ -176,14 +179,14 @@ async def delete_corpus_file(file_id: str, request: Request):
         get_database_pool(), index.delete_by_id, file_id
     )
     if deleted_vectors <= 0:
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-            data=BaseBizFailedData(error_msg="向量索引未删除，已保留磁盘文件"),
+            error_msg="向量索引未删除，已保留磁盘文件",
         )
     if not UploadFileStorage.remove_file(file_path):
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-            data=BaseBizFailedData(error_msg="删除文件失败，请重试"),
+            error_msg="删除文件失败，请重试",
         )
     await run_in_pool(
         get_database_pool(),
@@ -192,7 +195,7 @@ async def delete_corpus_file(file_id: str, request: Request):
         status="deleted",
         finished=True,
     )
-    return BaseSuccessResponse(code=ErrorCode.OK, data={})
+    return EmptySuccessResponse(code=ErrorCode.OK)
 
 
 @router.get("/file/v1/{file_id}/download", response_model=None)
@@ -203,17 +206,17 @@ async def download_corpus_file(file_id: str, request: Request):
         get_database_pool(), get_indexed_upload_download_record, file_id
     )
     if record is None:
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
-            data=BaseBizFailedData(error_msg="文件不存在或不可下载"),
+            error_msg="文件不存在或不可下载",
         )
 
     file_path = Path(record["file_path"]).resolve()
     corpus_dir = Path(request.app.state.config.system_config.corpus_dir).resolve()
     if not file_path.is_relative_to(corpus_dir) or not file_path.is_file():
-        return BaseFailedResponse(
+        return EmptyFailedResponse.from_error(
             code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-            data=BaseBizFailedData(error_msg="文件不存在或路径无效"),
+            error_msg="文件不存在或路径无效",
         )
 
     disk_name = _UUID_PREFIX.sub("", file_path.name)
@@ -222,10 +225,12 @@ async def download_corpus_file(file_id: str, request: Request):
     )
     download_name = f"{record['user_id']}-{safe_user_name or 'unknown'}_{disk_name}"
     content = await run_in_pool(get_download_pool(), file_path.read_bytes)
-    return BaseSuccessResponse(
+    return BaseSuccessResponse[CorpusFileDownloadData](
         code=ErrorCode.OK,
-        data={
-            "fileName": download_name,
-            "contentBase64": encode_base64(content),
-        },
+        data=BaseBizSuccessData(
+            result=CorpusFileDownloadData(
+                fileName=download_name,
+                contentBase64=encode_base64(content),
+            )
+        ),
     )
