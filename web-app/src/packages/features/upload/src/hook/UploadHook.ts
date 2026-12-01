@@ -7,22 +7,22 @@ const log = createLogger("upload/hook");
 
 // ── 上传限制常量（与后端 upload-config.yaml 保持一致）─────────────────
 const MAX_FILES_PER_REQUEST = 10;
-const MAX_TOTAL_UPLOAD_SIZE = 50 * 1024 * 1024; // 50MB
+const MAX_TOTAL_UPLOAD_SIZE = 200 * 1024 * 1024; // 200MB
 
 // 各类型文件大小上限（字节），与后端 allowed_types 一一对应
 const FILE_TYPE_LIMITS: Record<string, number> = {
-  pdf: 10 * 1024 * 1024, // 10MB
-  md: 10 * 1024 * 1024, // 10MB
-  txt: 10 * 1024 * 1024, // 10MB
-  csv: 10 * 1024 * 1024, // 10MB
-  xlsx: 10 * 1024 * 1024, // 10MB
-  xls: 10 * 1024 * 1024, // 10MB
-  docx: 10 * 1024 * 1024, // 10MB
-  doc: 10 * 1024 * 1024, // 10MB
-  pptx: 10 * 1024 * 1024, // 10MB
-  ppt: 10 * 1024 * 1024, // 10MB
-  html: 10 * 1024 * 1024, // 10MB
-  htm: 10 * 1024 * 1024, // 10MB
+  pdf: 20 * 1024 * 1024, // 20MB
+  md: 20 * 1024 * 1024, // 20MB
+  txt: 20 * 1024 * 1024, // 20MB
+  csv: 20 * 1024 * 1024, // 20MB
+  xlsx: 20 * 1024 * 1024, // 20MB
+  xls: 20 * 1024 * 1024, // 20MB
+  docx: 20 * 1024 * 1024, // 20MB
+  doc: 20 * 1024 * 1024, // 20MB
+  pptx: 20 * 1024 * 1024, // 20MB
+  ppt: 20 * 1024 * 1024, // 20MB
+  html: 20 * 1024 * 1024, // 20MB
+  htm: 20 * 1024 * 1024, // 20MB
   bmp: 5 * 1024 * 1024, // 5MB
   jpeg: 5 * 1024 * 1024, // 5MB
   jpg: 5 * 1024 * 1024, // 5MB
@@ -63,7 +63,7 @@ function createUploadRequest(files: File[]): UploadRequest {
 
   const totalSize = files.reduce((total, file) => total + file.size, 0);
   if (totalSize > MAX_TOTAL_UPLOAD_SIZE) {
-    throw new Error("单次上传文件总大小不能超过 50MB");
+    throw new Error("单次上传文件总大小不能超过 200MB");
   }
 
   if (files.some((file) => !ALLOWED_EXTENSIONS.test(file.name))) {
