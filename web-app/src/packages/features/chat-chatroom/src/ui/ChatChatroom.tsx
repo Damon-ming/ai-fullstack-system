@@ -19,9 +19,22 @@ import { Icon, useClickThrottle } from "@ming/ui-common";
 const COMPOSER_MIN_HEIGHT = 32;
 const COMPOSER_MAX_HEIGHT = 200;
 
+function AnimatedDots({ className = "" }: Readonly<{ className?: string }>) {
+  return (
+    <span
+      aria-hidden="true"
+      className={`ml-1 inline-flex h-4 items-center gap-1 align-middle ${className}`}
+    >
+      <span className="h-1 w-1 animate-bounce rounded-full bg-current [animation-delay:0ms] motion-reduce:animate-none" />
+      <span className="h-1 w-1 animate-bounce rounded-full bg-current [animation-delay:140ms] motion-reduce:animate-none" />
+      <span className="h-1 w-1 animate-bounce rounded-full bg-current [animation-delay:280ms] motion-reduce:animate-none" />
+    </span>
+  );
+}
+
 /**
  * 单条消息内容渲染 —— 替代原嵌套三元，用早期返回扁平化分支。
- * - 占位消息：展示生成中提示和脉冲动画
+ * - 占位消息：展示生成中提示和跳动圆点
  * - 助手正文：可选 reasoning 面板 + 正文 Markdown
  * - 用户消息：纯文本
  */
@@ -41,7 +54,7 @@ function MessageBody({
     return (
       <span aria-label={t("generatingAnswerAria")}>
         {t("generatingAnswer")}
-        <span className="inline-flex min-w-[1.2em] animate-pulse">...</span>
+        <AnimatedDots />
       </span>
     );
   }
@@ -76,9 +89,7 @@ function MessageBody({
                 {message.isReasoning ? t("reasoning") : t("reasoningProcess")}
               </span>
               {message.isReasoning && (
-                <span className="inline-flex min-w-[1.2em] animate-pulse text-gray-400">
-                  ...
-                </span>
+                <AnimatedDots className="text-gray-400" />
               )}
             </button>
             {!message.reasoningCollapsed && (
