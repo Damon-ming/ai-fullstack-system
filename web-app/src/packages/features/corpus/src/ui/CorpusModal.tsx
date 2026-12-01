@@ -94,7 +94,7 @@ function TreeItem({
 
   return (
     <div
-      className="group relative flex items-center gap-2.5 rounded-xl py-2 pr-9 text-sm text-slate-500 transition hover:bg-slate-50"
+      className={`group relative flex items-center gap-2.5 rounded-xl py-2 pr-9 text-sm text-slate-500 transition hover:bg-slate-50 ${actionsOpen ? "z-30" : ""}`}
       style={{ paddingLeft: `${depth * 16 + 8}px` }}
     >
       <span className="w-5 shrink-0" />
@@ -252,7 +252,7 @@ export function CorpusModal() {
                 aria-label={t("corpus.collapseAll")}
                 title={t("corpus.collapseAll")}
               >
-                <Icon name="collapseAll" className="h-4 w-4" />
+                <Icon name="collapseAll" className="h-5 w-5" />
               </Button>
               <Button
                 variant="ghost"
@@ -262,7 +262,7 @@ export function CorpusModal() {
                 aria-label={t("corpus.expandAll")}
                 title={t("corpus.expandAll")}
               >
-                <Icon name="expandAll" className="h-4 w-4" />
+                <Icon name="expandAll" className="h-5 w-5" />
               </Button>
               <Button
                 variant="ghost"
@@ -275,7 +275,7 @@ export function CorpusModal() {
               >
                 <Icon
                   name="refresh"
-                  className={`h-4 w-4 ${isFetching ? "animate-spin" : ""}`}
+                  className={`h-5 w-5 ${isFetching ? "animate-spin" : ""}`}
                 />
               </Button>
             </div>

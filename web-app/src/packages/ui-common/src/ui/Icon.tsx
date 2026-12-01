@@ -88,10 +88,8 @@ const paths: Record<IconName, ReactNode> = {
   ),
   refresh: (
     <>
-      <path d="M20 7v5h-5" />
-      <path d="M4 17a9 9 0 0 0 15-5" />
-      <path d="M4 7v5h5" />
-      <path d="M20 17a9 9 0 0 1-15-5" />
+      <path d="M21 2v6h-6" />
+      <path d="M21 13a9 9 0 1 1-2.64-6.36L21 8" />
     </>
   ),
   corpus: (
