@@ -6,7 +6,6 @@
     "successPartial": "上传完成 — 部分仍在更新",
     "error": "上传失败",
     "fileExists": "已存在",
-    "fileIndexed": "已入语料库",
     "fileIndexing": "更新中",
     "close": "知道了"
   }

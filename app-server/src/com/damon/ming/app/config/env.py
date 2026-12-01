@@ -31,7 +31,7 @@ ENV_DEBUG = "debug"
 ENV_RELEASE = "release"
 
 # LOG_LEVEL 默认值
-DEFAULT_LOG_LEVEL = "INFO"
+DEFAULT_LOG_LEVEL = "DEBUG"
 
 
 def get_master_key() -> str:
@@ -56,7 +56,7 @@ def get_cors_origins() -> list[str]:
 def get_log_level() -> str:
     """日志级别：DEBUG / INFO / WARNING / ERROR / CRITICAL。
 
-    默认 INFO，已归一化为大写。未知值由调用方（log 模块）回退处理。
+    默认 DEBUG，已归一化为大写。未知值由调用方（log 模块）回退处理。
     """
     return os.environ.get(_VAR_LOG_LEVEL, DEFAULT_LOG_LEVEL).upper()
 

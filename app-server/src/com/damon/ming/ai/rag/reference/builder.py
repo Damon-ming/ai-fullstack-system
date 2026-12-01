@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
+    CONTENT_TYPE,
     FILE_ID,
     FILE_NAME,
     FILE_PATH,
@@ -23,6 +24,9 @@ from src.com.damon.ming.ai.rag.reference.models import (
     RagReference,
     RagReferenceLocation,
 )
+from src.com.damon.ming.log import pin
+
+logger = pin("ReferenceBuilder")
 
 
 def _metadata_positive_int(metadata: dict[str, Any], key: str) -> int | None:
@@ -92,6 +96,11 @@ class ReferenceBuilder:
 
             file_type = Path(file_name).suffix.lower()
             source_engine = self._extension_engine_map.get(file_type)
+            snippet_text = " ".join(hit.text.split())
+            snippet = snippet_text[:40]
+            if len(snippet_text) > 40:
+                snippet += "..."
+
             location = None
             if source_engine in {"pdf", "doc"}:
                 page_start = _metadata_positive_int(
@@ -101,6 +110,16 @@ class ReferenceBuilder:
                     location = RagReferenceLocation(
                         type="page",
                         start=page_start,
+                    )
+                elif source_engine == "doc":
+                    logger.debug(
+                        "DOC/DOCX 引用缺少页码 | file=%s | content_type=%s "
+                        "| page=%r | page_start=%r | snippet=%s",
+                        file_name,
+                        hit_metadata.get(CONTENT_TYPE),
+                        hit_metadata.get(PAGE),
+                        hit_metadata.get(PAGE_START),
+                        snippet,
                     )
             elif source_engine in {"csv", "xlsx"}:
                 row_start = _metadata_positive_int(hit_metadata, ROW_START)
@@ -135,11 +154,6 @@ class ReferenceBuilder:
                         type="line",
                         start=line_start,
                     )
-
-            snippet_text = " ".join(hit.text.split())
-            snippet = snippet_text[:40]
-            if len(snippet_text) > 40:
-                snippet += "..."
 
             references.append(
                 RagReference(

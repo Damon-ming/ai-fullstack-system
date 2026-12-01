@@ -6,7 +6,6 @@
     "successPartial": "Upload complete — some still indexing",
     "error": "Upload failed",
     "fileExists": "Already exists",
-    "fileIndexed": "Indexed",
     "fileIndexing": "Indexing",
     "close": "OK"
   }

@@ -5,7 +5,7 @@
   服务端启动时由 main.py 调用 init_logging(is_debug)，通过参数注入环境标志。
   - debug：完整输出到 stdout，含堆栈
   - release：输出到 logs/app.log 文件，不泄漏到容器日志采集
-  - 日志级别由 LOG_LEVEL 环境变量决定（默认 INFO），读取入口在 app/config/env.py
+  - 日志级别由 LOG_LEVEL 环境变量决定（默认 DEBUG），读取入口在 app/config/env.py
 
 TODO: release 环境日志加密上传云端
   - 本地日志文件按日滚动，达到阈值后加密打包

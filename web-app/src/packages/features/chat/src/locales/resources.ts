@@ -6,7 +6,6 @@ export interface ChatPageResources {
     successPartial: string;
     error: string;
     fileExists: string;
-    fileIndexed: string;
     fileIndexing: string;
     close: string;
   };

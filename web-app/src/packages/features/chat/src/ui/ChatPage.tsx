@@ -122,9 +122,6 @@ export const ChatPage: React.FC = () => {
                     <strong className="min-w-0 flex-1 truncate font-semibold text-gray-700">
                       {file.filename}
                     </strong>
-                    <em className="whitespace-nowrap not-italic text-blue-500">
-                      {t("upload.fileIndexed")}
-                    </em>
                   </div>
                 ))}
               </div>
