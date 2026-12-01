@@ -63,10 +63,7 @@ const paths: Record<IconName, ReactNode> = {
     </>
   ),
   newChat: (
-    <>
-      <path d="M12 5v14M5 12h14" />
-      <path d="M20 14v5a1 1 0 0 1-1 1h-5" />
-    </>
+    <path d="M12 5v14M5 12h14" />
   ),
   search: (
     <>

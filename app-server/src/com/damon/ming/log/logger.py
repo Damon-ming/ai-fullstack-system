@@ -34,10 +34,6 @@ def init_logging(is_debug: bool) -> None:
     global _root_configured
     root_logger = logging.getLogger()
 
-    if root_logger.handlers:
-        _root_configured = True
-        return
-
     # 延迟导入：log 是基础模块，而 app.config.env 会触发 app 包初始化，
     # app_initializer 又依赖 log —— 模块级导入会形成循环依赖
     from src.com.damon.ming.app.config.env import get_log_level
@@ -53,12 +49,19 @@ def init_logging(is_debug: bool) -> None:
     formatter = logging.Formatter(log_fmt, datefmt="%Y-%m-%d %H:%M:%S.%f")
 
     if is_debug:
-        logging.basicConfig(
-            level=level,
-            format=log_fmt,
-            datefmt="%Y-%m-%d %H:%M:%S.%f",
-            stream=sys.stdout,
-        )
+        if root_logger.handlers:
+            # 第三方库或 Uvicorn 可能已提前安装 root handler；此时
+            # basicConfig 会直接失效，因此显式更新 root 和现有 handler 级别。
+            root_logger.setLevel(level)
+            for handler in root_logger.handlers:
+                handler.setLevel(level)
+        else:
+            logging.basicConfig(
+                level=level,
+                format=log_fmt,
+                datefmt="%Y-%m-%d %H:%M:%S.%f",
+                stream=sys.stdout,
+            )
     else:
         # release：输出到文件，不打印到 stdout（防止敏感信息泄漏到容器日志采集系统）
         _log_dir = os.path.join(
