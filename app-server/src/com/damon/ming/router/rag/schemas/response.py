@@ -82,7 +82,7 @@ class ChatReferenceData(BaseModel):
         None,
         description="文件内定位信息；独立图片等来源可能没有位置",
     )
-    snippet: str = Field(..., description="命中 chunk 正文前 20 个字符")
+    snippet: str = Field(..., description="命中 chunk 正文前 40 个字符")
     uploader: ChatReferenceUploaderData | None = Field(None, description="上传者信息")
 
 

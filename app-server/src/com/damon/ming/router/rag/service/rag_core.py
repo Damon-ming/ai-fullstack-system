@@ -11,7 +11,10 @@ import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
-from src.com.damon.ming.ai.inference.base_inference import StreamToken
+from src.com.damon.ming.ai.inference.base_inference import (
+    STREAM_TYPE_CONTENT,
+    StreamToken,
+)
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.rag.schemas.response import (
     ChatReferenceData,
@@ -120,14 +123,29 @@ async def generate_answer(
         if references_out is not None:
             references_out.extend(references)
         if prompt_messages is None:
-            yield StreamToken(
-                content=app_state.ai.rag.config.prompt.no_relevant_materials_response
+            no_materials_response = (
+                app_state.ai.rag.config.prompt.no_relevant_materials_response
             )
+            logger.debug(
+                "RAG inference 诊断 | references=0 | 使用无资料固定回复:\n%s",
+                no_materials_response,
+            )
+            yield StreamToken(content=no_materials_response)
             return
+        answer_parts: list[str] = []
         async with aclosing(
             app_state.ai.inference.gateway.get_inference().stream(
                 messages=prompt_messages, reason=reason
             )
         ) as stream:
             async for token in stream:
+                if token.type == STREAM_TYPE_CONTENT:
+                    answer_parts.append(token.content)
                 yield token
+        logger.debug(
+            "RAG inference 诊断 | reference_count=%d | references=%s "
+            "| final_answer:\n%s",
+            len(references),
+            [f"{reference.fileName} | {reference.snippet}" for reference in references],
+            "".join(answer_parts),
+        )
