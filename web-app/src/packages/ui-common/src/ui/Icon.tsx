@@ -26,6 +26,8 @@ export type IconName =
   | "eyeOff"
   | "stop"
   | "chevronRight"
+  | "menu"
+  | "brain"
   | "arrowUp"
   | "arrowDown";
 
@@ -152,6 +154,8 @@ const paths: Record<IconName, ReactNode> = {
   ),
   stop: <rect x="7" y="7" width="10" height="10" rx="2" />,
   chevronRight: <path d="m9 5 7 7-7 7" />,
+  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  brain: <><path d="M12 5.2a3.2 3.2 0 0 0-5.9-1.1A3.3 3.3 0 0 0 3.5 8a3.4 3.4 0 0 0 .8 5.7A3.5 3.5 0 0 0 8 19.5a3.3 3.3 0 0 0 4-2.1V5.2Z" /><path d="M12 5.2a3.2 3.2 0 0 1 5.9-1.1A3.3 3.3 0 0 1 20.5 8a3.4 3.4 0 0 1-.8 5.7 3.5 3.5 0 0 1-3.7 5.8 3.3 3.3 0 0 1-4-2.1V5.2ZM8 8.5c1.5 0 2.5 1 2.5 2.5M16 8.5c-1.5 0-2.5 1-2.5 2.5M8.5 15c1 0 1.8-.6 2.1-1.5m5 1.5c-1 0-1.8-.6-2.1-1.5" /></>,
   arrowUp: <path d="M12 19V5m0 0-6 6m6-6 6 6" />,
   arrowDown: <path d="M12 4v16m0 0 6-6m-6 6-6-6" />,
 };

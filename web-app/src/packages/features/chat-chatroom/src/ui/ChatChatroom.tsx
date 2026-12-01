@@ -344,24 +344,6 @@ export const ChatChatroom: React.FC = () => {
         <div
           className={`w-full ${messages.length === 0 ? "max-w-[720px]" : "max-w-[800px]"}`}
         >
-          {/* 深度思考开关 */}
-          <div className="mb-2 flex justify-center">
-            <button
-              type="button"
-              onClick={() => setReason(!reason)}
-              className={`flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-all duration-200 ${
-                reason
-                  ? "bg-violet-100 text-violet-700 ring-1 ring-violet-200 shadow-sm shadow-violet-900/5"
-                  : "bg-white/75 text-slate-500 ring-1 ring-slate-200/80 hover:bg-white hover:text-slate-700"
-              }`}
-              title={t("reasonToggle")}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${reason ? "bg-violet-500 shadow-[0_0_0_3px_rgba(139,92,246,0.12)]" : "bg-slate-300"}`}
-              />
-              {t("reasonToggle")}
-            </button>
-          </div>
           <div className="flex items-end gap-3 rounded-[26px] border border-slate-200/90 bg-white/90 px-4 py-3 shadow-[0_14px_45px_-28px_rgba(15,23,42,0.38)] backdrop-blur-xl transition-all duration-200 focus-within:border-blue-300 focus-within:bg-white focus-within:shadow-[0_18px_55px_-28px_rgba(37,99,235,0.38)] sm:px-5">
             <textarea
               ref={composerInputRef}
@@ -378,12 +360,26 @@ export const ChatChatroom: React.FC = () => {
               disabled={sending}
               rows={1}
             />
+            <button
+              type="button"
+              onClick={() => setReason(!reason)}
+              aria-label={t("reasonToggle")}
+              aria-pressed={reason}
+              title={t("reasonToggle")}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 focus-visible:ring-offset-2 ${
+                reason
+                  ? "bg-blue-50 text-blue-600 ring-1 ring-blue-200 hover:bg-blue-100"
+                  : "text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+              }`}
+            >
+              <Icon name="brain" className="h-[19px] w-[19px]" />
+            </button>
             {sending ? (
               <button
                 type="button"
                 onClick={() => abortStream()}
                 aria-label="取消发送"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-rose-500 text-white shadow-md shadow-rose-500/20 transition-all hover:bg-rose-600 active:scale-95"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500 text-white shadow-sm shadow-rose-500/20 transition-all hover:bg-rose-600 active:scale-95"
               >
                 <Icon name="stop" className="h-4 w-4" />
               </button>
@@ -393,7 +389,7 @@ export const ChatChatroom: React.FC = () => {
                 onClick={() => void throttledSend()}
                 aria-label={t("input.sendAria")}
                 disabled={!input.trim()}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-600/20 transition-all hover:-translate-y-0.5 hover:shadow-lg active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:bg-none disabled:text-slate-400 disabled:shadow-none"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/20 transition-all hover:-translate-y-0.5 hover:shadow-md active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:bg-none disabled:text-slate-400 disabled:shadow-none"
               >
                 <Icon name="arrowUp" className="h-[18px] w-[18px]" />
               </button>
