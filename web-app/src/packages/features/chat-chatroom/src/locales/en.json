@@ -8,7 +8,6 @@
   "copied": "Copied",
   "references": "Sources",
   "downloadReference": "Download source file",
-  "downloadingReference": "Downloading…",
   "downloadReferenceFailed": "Download failed. Please try again.",
   "referenceLocation": {
     "page": "Page {{start}}",

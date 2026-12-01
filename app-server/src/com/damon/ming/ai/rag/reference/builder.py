@@ -136,6 +136,11 @@ class ReferenceBuilder:
                         start=line_start,
                     )
 
+            snippet_text = " ".join(hit.text.split())
+            snippet = snippet_text[:40]
+            if len(snippet_text) > 40:
+                snippet += "..."
+
             references.append(
                 RagReference(
                     file_id=(
@@ -145,7 +150,7 @@ class ReferenceBuilder:
                     ),
                     file_name=file_name,
                     location=location,
-                    snippet=" ".join(hit.text.split())[:20],
+                    snippet=snippet,
                 )
             )
 

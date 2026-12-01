@@ -93,7 +93,11 @@ async def _build_prompt_messages(
             ),
         },
     ]
-    logger.debug("prompt_messages:\n%s", prompt_messages)
+    logger.debug(
+        "最终发送给 inference 的 RAG 参考资料 | chars=%d\n%s",
+        len(rag_context.text),
+        rag_context.text,
+    )
     return prompt_messages, references
 
 

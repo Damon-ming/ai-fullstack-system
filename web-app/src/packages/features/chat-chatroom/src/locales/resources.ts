@@ -8,7 +8,6 @@ export interface ChatChatroomResources {
   copied: string;
   references: string;
   downloadReference: string;
-  downloadingReference: string;
   downloadReferenceFailed: string;
   referenceLocation: {
     page: "第 {{start}} 页";
