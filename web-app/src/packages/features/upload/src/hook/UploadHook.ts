@@ -32,7 +32,7 @@ const FILE_TYPE_LIMITS: Record<string, number> = {
 };
 
 const ALLOWED_EXTENSIONS = new RegExp(
-  `\\.(${Object.keys(FILE_TYPE_LIMITS).join("|")})$`,
+  String.raw`\.(${Object.keys(FILE_TYPE_LIMITS).join("|")})$`,
   "i",
 );
 
@@ -41,6 +41,16 @@ export const UPLOAD_ACCEPT = Object.keys(FILE_TYPE_LIMITS)
   .join(",");
 
 const ALLOWED_EXTENSIONS_LIST = UPLOAD_ACCEPT.split(",").join(", ");
+
+export class UploadFileSizeError extends Error {
+  constructor(
+    readonly fileName: string,
+    readonly maxSizeMb: number,
+  ) {
+    super("UPLOAD_FILE_SIZE_EXCEEDED");
+    this.name = "UploadFileSizeError";
+  }
+}
 
 function createUploadRequest(files: File[]): UploadRequest {
   if (!files.length) throw new Error("至少选择一个文件");
@@ -66,7 +76,7 @@ function createUploadRequest(files: File[]): UploadRequest {
     const limit = FILE_TYPE_LIMITS[ext];
     if (limit && file.size > limit) {
       const mb = Math.round(limit / (1024 * 1024));
-      throw new Error(`文件 "${file.name}" 超过 ${mb}MB 限制`);
+      throw new UploadFileSizeError(file.name, mb);
     }
   }
 

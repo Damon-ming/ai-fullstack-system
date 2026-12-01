@@ -12,7 +12,8 @@
     "success_allIndexed": "All files indexed",
     "success_with_failed": "Uploaded: {{success_count}} succeeded, {{failed_count}} failed",
     "success_with_duplicates": "Uploaded: {{success_count}} succeeded, {{duplicate_count}} already exists (skipped)",
-    "error": "Upload failed"
+    "error": "Upload failed",
+    "fileTooLarge": "“{{file_name}}” exceeds the {{max_size_mb}} MB file size limit"
   },
   "corpus": {
     "button": "⊞ Corpus"

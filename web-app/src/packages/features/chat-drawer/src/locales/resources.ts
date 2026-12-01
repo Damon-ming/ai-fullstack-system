@@ -11,7 +11,9 @@ export interface ChatDrawerResources {
     uploading: string;
     success_allIndexed: string;
     success_with_failed: string;
+    success_with_duplicates: string;
     error: string;
+    fileTooLarge: string;
   };
   corpus: {
     button: string;

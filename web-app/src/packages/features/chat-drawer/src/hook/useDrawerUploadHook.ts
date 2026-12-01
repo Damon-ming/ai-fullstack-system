@@ -1,6 +1,9 @@
 // web-app/src/packages/features/chat-drawer/src/hook/useDrawerUploadHook.ts
 import { useMemo, useRef, useCallback } from "react";
-import { uploadFiles as uploadFilesFromApi } from "@ming/feature-upload-api";
+import {
+  uploadFiles as uploadFilesFromApi,
+  UploadFileSizeError,
+} from "@ming/feature-upload-api";
 import { useChatUploadStore } from "@ming/store/biz/upload-state";
 import { useTranslation } from "@ming/i18n";
 import { createLogger } from "@ming/core-log";
@@ -33,7 +36,7 @@ export function useDrawerUploadHook() {
       case "uploading":
         return t("upload.uploading");
       case "error":
-        return t("upload.error");
+        return upload.failedFiles[0]?.error || t("upload.error");
       case "success": {
         const { successFiles, duplicateFiles, failedFiles } = upload;
         if (failedFiles.length > 0) {
@@ -91,8 +94,18 @@ export function useDrawerUploadHook() {
         ? response.failed_files
         : [];
       finishUpload("success", successFiles, duplicateFiles, failedFiles);
-    } catch {
-      finishUpload("error");
+    } catch (error) {
+      if (error instanceof UploadFileSizeError) {
+        const message = t("upload.fileTooLarge", {
+          file_name: error.fileName,
+          max_size_mb: error.maxSizeMb,
+        });
+        finishUpload("error", [], [], [
+          { filename: error.fileName, error: message },
+        ]);
+      } else {
+        finishUpload("error");
+      }
     }
   };
 
