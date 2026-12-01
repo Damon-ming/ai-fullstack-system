@@ -1,7 +1,7 @@
 // web-app/src/packages/biz-common/net/src/sse/sse-parser.ts
 import { createLogger } from "@ming/core-log";
 import type { BizApiErrorResponse } from "../shared/types";
-import { isFailure, ErrorCode } from "../error-code";
+import { isFailure, ClientErrorCode } from "../error-code";
 import { buildSseErrorPayload } from "../shared/error-mapper";
 import type {
   SseStreamCallbacks,
@@ -111,10 +111,9 @@ export class SseParser<T = any> {
       return {
         status: "error",
         error: this.errorPayload ?? {
-          code: ErrorCode.SYSTEM.UNKNOWN,
+          code: ClientErrorCode.NET_UNREACHABLE,
           data: {
-            // todo 多语言问题
-            error_msg: "CLIENT:服务暂不可用，请稍后重试",
+            error_msg: "CLIENT:SSE_STREAM_UNAVAILABLE",
             result: null,
           },
         },

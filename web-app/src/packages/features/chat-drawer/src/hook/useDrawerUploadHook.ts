@@ -93,7 +93,13 @@ export function useDrawerUploadHook() {
       const failedFiles = Array.isArray(response?.failed_files)
         ? response.failed_files
         : [];
-      finishUpload("success", successFiles, duplicateFiles, failedFiles);
+      // HTTP/业务外壳成功只表示批量上传请求已处理；单文件结果仍需判断。
+      // 所有文件都失败时，弹窗应展示失败状态，而不是绿色的“上传完成”。
+      const status =
+        failedFiles.length > 0 && successFiles.length === 0
+          ? "error"
+          : "success";
+      finishUpload(status, successFiles, duplicateFiles, failedFiles);
     } catch (error) {
       if (error instanceof UploadFileSizeError) {
         const message = t("upload.fileTooLarge", {

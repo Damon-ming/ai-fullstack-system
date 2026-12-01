@@ -129,7 +129,7 @@ export class BizSseClient {
         const error: BizApiErrorResponse = {
           code: ClientErrorCode.CONFIG_ERR,
           data: {
-            error_msg: "CLIENT:ReadableStream reader is not available",
+            error_msg: "CLIENT:SSE_READER_UNAVAILABLE",
             result: null,
           },
         };

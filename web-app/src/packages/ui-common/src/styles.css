@@ -29,6 +29,52 @@
   @apply border-rose-300 focus:border-rose-400 focus:ring-rose-100;
 }
 
+/* Shared, low-contrast scrollbar treatment for scrollable UI surfaces. */
+.ui-scrollbar,
+.ui-scrollbar-hidden {
+  scrollbar-gutter: stable;
+}
+
+.ui-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(148 163 184 / 0.55) transparent;
+}
+
+.ui-scrollbar::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.ui-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.ui-scrollbar::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+  background-color: rgb(148 163 184 / 0.55);
+  transition: background-color 160ms ease;
+}
+
+.ui-scrollbar::-webkit-scrollbar-thumb:hover {
+  background-color: #64748b;
+}
+
+.ui-scrollbar-hidden {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.ui-scrollbar-hidden::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.ui-scrollbar-hidden::-webkit-scrollbar-thumb {
+  background-color: transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;

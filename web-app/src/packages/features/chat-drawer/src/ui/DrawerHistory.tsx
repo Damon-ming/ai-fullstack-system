@@ -205,7 +205,7 @@ export const DrawerHistory: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div className="ui-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4">
         <div className="animate-pulse space-y-3">
           <div className="h-3 w-24 rounded-full bg-slate-200/80" />
           <div className="h-10 rounded-xl bg-slate-100" />
@@ -219,7 +219,7 @@ export const DrawerHistory: React.FC = () => {
 
   if (list.length === 0) {
     return (
-      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div className="ui-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {deleteError && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
             {deleteError}
@@ -232,7 +232,7 @@ export const DrawerHistory: React.FC = () => {
   return (
     <div
       data-history-scroll
-      className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
+      className="ui-scrollbar min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain"
       onScroll={handleScroll}
     >
       <div className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-gray-400">

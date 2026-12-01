@@ -239,14 +239,14 @@ export const ChatChatroom: React.FC = () => {
   }, [abortStream]);
 
   return (
-    <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white via-slate-50 to-[#f3f6fb] px-0 pt-8">
+    <main className="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-white via-slate-50 to-[#f3f6fb] px-0 pt-12">
       {/* ===== 消息列表 ===== */}
       {messages.length > 0 && (
         <section
           ref={messageContainerRef}
           onScroll={handleScroll}
-          className={`flex w-full max-w-5xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-8 sm:px-7 lg:px-10 ${
-            isUserScrollUp ? "scrollbar-visible" : "scrollbar-hidden"
+          className={`ui-scrollbar flex w-full max-w-5xl min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-4 pb-8 sm:px-7 lg:px-10 ${
+            isUserScrollUp ? "" : "ui-scrollbar-hidden"
           }`}
         >
           {messages.map((message) => (
@@ -376,8 +376,8 @@ export const ChatChatroom: React.FC = () => {
 
       {/* ===== 底部输入区域 ===== */}
       <section
-        className={`flex w-full flex-col items-center px-4 pb-8 sm:px-7 ${
-          messages.length === 0 ? "flex-1 justify-center" : "pt-3"
+        className={`flex w-full flex-col items-center px-4 pb-12 sm:px-7 ${
+          messages.length === 0 ? "flex-1 justify-center" : "pt-4"
         }`}
       >
         <div
@@ -428,7 +428,7 @@ export const ChatChatroom: React.FC = () => {
                 onClick={() => void throttledSend()}
                 aria-label={t("input.sendAria")}
                 disabled={!input.trim()}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/20 transition-all hover:-translate-y-0.5 hover:shadow-md active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:bg-none disabled:text-slate-400 disabled:shadow-none"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white shadow-sm shadow-blue-600/20 transition-all enabled:hover:-translate-y-0.5 enabled:hover:shadow-md enabled:active:scale-95 disabled:cursor-default disabled:transform-none disabled:transition-none disabled:bg-slate-200 disabled:bg-none disabled:text-slate-400 disabled:shadow-none"
               >
                 <Icon name="arrowUp" className="h-[18px] w-[18px]" />
               </button>

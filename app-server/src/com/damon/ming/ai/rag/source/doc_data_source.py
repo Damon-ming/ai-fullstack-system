@@ -23,8 +23,9 @@ import re
 import threading
 from pathlib import Path
 
-from docx import Document
+from docx import Document as DocxDocument
 from docx.document import Document as DocxDocumentType
+from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     CONTENT_TYPE,
     FILE_NAME,
@@ -232,7 +233,7 @@ class LocalDocDataSource(BaseDataSource):
                 )
                 return []
 
-            doc = Document(file_path)
+            doc = DocxDocument(file_path)
             paragraphs = self._extract_paragraphs(doc)
             page_break_indices = self._find_page_break_runs(doc)
 
