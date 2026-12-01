@@ -2,8 +2,13 @@
 # 系统级配置 —— 跨模块共享的路径和基础设置。
 # 各模块从 app.state.config.system_config 读取，不再自行硬编码路径。
 
+# todo 改成相对路径
+# todo 顺便讨论下log输出路径问题
 # 知识库目录（绝对路径，与 docker-compose volume 挂载一致）
 corpus_dir: "/app-server/corpus"
+
+# 后台任务删除记录；Compose 中与 app.log 同目录挂载到宿主机 DATA_DIR/logs/APP_NAME。
+background_task_review_path: "/app-server/logs/background_task_review.txt"
 
 # 加密豁免白名单 —— 命中前缀的请求明文放行（不加密请求体、不加密响应体）。
 #

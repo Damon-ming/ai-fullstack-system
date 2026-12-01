@@ -147,8 +147,12 @@ class AppInitializer:
     # -----------------------------------------------------------------------
 
     def _init_background_tasks(self) -> None:
-        """启动周期任务调度器；具体业务任务由各模块按需注册。"""
-        from src.com.damon.ming.app.background import BackgroundTaskScheduler
+        """收集业务模块声明的任务，并启动通用周期调度器。"""
+        from src.com.damon.ming.app.background import (
+            BackgroundTaskContext,
+            BackgroundTaskScheduler,
+            register_declared_tasks,
+        )
         from src.com.damon.ming.app.config.background import BackgroundTaskConfigLoader
         from src.com.damon.ming.app.thread_pools import get_background_pool
 
@@ -158,6 +162,10 @@ class AppInitializer:
             startup_delay_seconds=config.startup_delay_seconds,
             interval_seconds=config.interval_seconds,
             batch_size=config.batch_size,
+        )
+        register_declared_tasks(
+            self.background_tasks,
+            BackgroundTaskContext(config=self.system_config),
         )
         self.background_tasks.start()
 
@@ -486,7 +494,9 @@ def create_lifespan(initializer: AppInitializer):
         # startup 之后才挂载：app.state 必须拿到已初始化的子系统，
         # 在 import 期挂载会全部拿到 __init__ 里的默认值（None / 空）
         initializer.attach_to_app(app)
-        yield
-        initializer.shutdown()
+        try:
+            yield
+        finally:
+            initializer.shutdown()
 
     return lifespan

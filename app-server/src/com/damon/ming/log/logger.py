@@ -64,11 +64,11 @@ def init_logging(is_debug: bool) -> None:
             )
     else:
         # release：输出到文件，不打印到 stdout（防止敏感信息泄漏到容器日志采集系统）
-        _log_dir = os.path.join(
-            os.path.dirname(__file__), "..", "..", "..", "..", "logs"
-        )
+        from pathlib import Path
+
+        _log_dir = Path(__file__).resolve().parents[5] / "logs"
         os.makedirs(_log_dir, exist_ok=True)
-        _log_file = os.path.join(_log_dir, "app.log")
+        _log_file = _log_dir / "app.log"
         file_handler = logging.FileHandler(_log_file, encoding="utf-8")
         file_handler.setLevel(level)
         file_handler.setFormatter(formatter)

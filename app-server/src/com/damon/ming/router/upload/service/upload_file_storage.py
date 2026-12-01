@@ -11,7 +11,6 @@ from src.com.damon.ming.log import pin
 
 logger = pin("upload.file_store")
 
-
 class UploadFileStorage:
     """管理上传目录、原子写盘和磁盘文件清理。"""
 
@@ -23,9 +22,10 @@ class UploadFileStorage:
         cls.upload_dir.mkdir(parents=True, exist_ok=True)
         logger.info("上传文件目录已设置 | path=%s", cls.upload_dir)
 
+    # todo 判断是否需要重复删除
     @classmethod
     def clean_temporary_files(cls) -> None:
-        """启动时清理上次运行遗留的临时文件。"""
+        """启动时立即清理上次运行遗留的 .tmp 文件，不等待周期任务的 24 小时保留期。"""
         tmp_cleaned = 0
         for path in cls.upload_dir.rglob("*.tmp"):
             if path.is_file():
@@ -91,7 +91,6 @@ class UploadFileStorage:
         except OSError:
             logger.exception("回滚文件改名为临时文件失败 | path=%s", file_path)
             return False
-
 
 def _write_file_sync(path: Path, content: bytes) -> None:
     """先写临时文件，完成后原子改名为正式文件。"""

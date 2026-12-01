@@ -162,10 +162,14 @@ ${DATA_DIR}/                          # 默认 /root/damon
 │       ├── Qwen2.5-1.5B-Instruct/
 │       └── Qwen3Guard-Gen-0.6B/
 ├── chroma/                           # Chroma 向量缓存
-├── knowledge/                       # 上传知识库文件
+├── knowledge/                        # 上传知识库文件
 └── logs/
-    └── app-server/                   # 后端运行日志
+    └── app-server/                   # 后端运行日志和后台清理 review 记录
+        ├── app.log
+        └── background_task_review.txt # 后台清理删除记录
 ```
+
+后台知识库清理在服务启动约 30 秒后首次扫描，调度器每 5 分钟轮询，清理器最多每天完整扫描一次。周期任务只删除超过 24 小时的 `.tmp` 文件，以及能确认来源文档已不存在、符合生成规则的 PDF/DOCX/PPTX 提取图片目录；来源不明、近期生成或包含其他文件的目录会保留。另一项启动清理会立即删除遗留 `.tmp` 文件，不受周期任务的 24 小时保留期限制。每次成功删除都会追加一行 JSONL 到 `background_task_review.txt`，记录时间、相对路径、原因和条目数。
 
 ### 容器镜像
 

@@ -14,6 +14,7 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
+from src.com.damon.ming.app.background import BackgroundTaskContext, background_task
 from src.com.damon.ming.app.thread_pools import (
     get_database_pool,
     get_download_pool,
@@ -28,6 +29,7 @@ from src.com.damon.ming.router.corpus.schemas.bean import (
     CorpusNode,
     CorpusTreeData,
 )
+from src.com.damon.ming.router.corpus.service.corpus_cleanup import CorpusOrphanCleaner
 from src.com.damon.ming.router.upload.service.upload_audit_repository import (
     get_indexed_file_ownership_map,
     get_indexed_upload_download_record,
@@ -49,6 +51,16 @@ from src.com.damon.ming.utils.file_stat import file_creation_time, file_size
 logger = pin("corpus.router")
 
 router = APIRouter(prefix="/api/corpus", tags=["知识库"])
+
+
+@background_task("corpus-orphan-cleanup")
+def _create_corpus_cleanup_task(context: BackgroundTaskContext):
+    """构造知识库定期清理回调；注册由应用初始化统一完成。"""
+    return CorpusOrphanCleaner(
+        context.config.corpus_dir,
+        context.config.background_task_review_path,
+    ).run
+
 
 # 磁盘文件名格式: {UUID}_{原始文件名}.ext — 展示时剥除 UUID 前缀
 _UUID_PREFIX = re.compile(r"^[0-9a-f]{32}_")
