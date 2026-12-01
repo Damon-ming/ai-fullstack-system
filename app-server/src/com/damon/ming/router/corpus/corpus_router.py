@@ -58,7 +58,7 @@ def _build_tree(
     node_path: Path,
     rel_base: Path,
     ownership_map: dict[str, dict] | None = None,
-) -> CorpusNode:
+) -> CorpusNode | None:
     """递归构建目录树节点。
 
     Args:
@@ -67,7 +67,7 @@ def _build_tree(
         ownership_map: 文件路径 → 文件所有权信息映射。
 
     Returns:
-        带完整属性的 CorpusNode。文件展示名已剥除 UUID 前缀。
+        带完整属性的 CorpusNode。空目录返回 None；文件展示名已剥除 UUID 前缀。
     """
     rel_path = (
         str(node_path.relative_to(rel_base).as_posix()) if node_path != rel_base else ""
@@ -85,7 +85,12 @@ def _build_tree(
             # 跳过残留临时文件
             if entry.is_file() and entry.suffix.endswith(".tmp"):
                 continue
-            children.append(_build_tree(entry, rel_base, ownership_map))
+            child = _build_tree(entry, rel_base, ownership_map)
+            if child is not None:
+                children.append(child)
+
+        if not children:
+            return None
 
         return CorpusNode(
             name=node_path.name or "corpus",
@@ -131,15 +136,11 @@ def get_corpus_tree(request: Request):
         ownership_map = get_indexed_file_ownership_map()
 
         corpus_dir = Path(request.app.state.config.system_config.corpus_dir)
-        if not corpus_dir.exists():
-            root = CorpusNode(
-                name="corpus",
-                type="directory",
-                path="",
-                children=[],
-            )
-        else:
-            root = _build_tree(corpus_dir, corpus_dir, ownership_map)
+        root = (
+            _build_tree(corpus_dir, corpus_dir, ownership_map)
+            if corpus_dir.exists()
+            else None
+        )
 
         return BaseSuccessResponse[CorpusTreeData](
             code=ErrorCode.OK,

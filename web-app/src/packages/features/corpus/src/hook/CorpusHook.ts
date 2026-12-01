@@ -12,7 +12,8 @@ export function formatFileSize(bytes: number): string {
   return `${bytes} B`;
 }
 
-function countFiles(node: CorpusNode): number {
+function countFiles(node: CorpusNode | null | undefined): number {
+  if (!node) return 0;
   if (node.type === "file") return 1;
   return node.children.reduce((count, child) => count + countFiles(child), 0);
 }
@@ -37,12 +38,18 @@ export function formatUploadDate(value: string): string {
     : "—";
 }
 
-function toViewNode(node: CorpusNode): CorpusViewNode {
+function toViewNode(node: CorpusNode): CorpusViewNode | null {
+  const children = sortCorpusNodes(node.children)
+    .map(toViewNode)
+    .filter((child): child is CorpusViewNode => child !== null);
+
+  if (node.type === "directory" && children.length === 0) return null;
+
   return {
     ...node,
     uploadDate: node.type === "file" ? formatUploadDate(node.created_at) : "",
     displaySize: node.type === "file" ? formatFileSize(node.size) : "",
-    children: sortCorpusNodes(node.children).map(toViewNode),
+    children,
   };
 }
 
@@ -118,11 +125,14 @@ export function useCorpusModalHook() {
   );
 
   const totalFileCount = useMemo(
-    () => (data?.data?.result ? countFiles(data.data.result.root) : 0),
+    () => countFiles(data?.data?.result?.root),
     [data],
   );
   const treeData = useMemo(
-    () => (data?.data?.result ? toViewNode(data.data.result.root) : null),
+    () => {
+      const root = data?.data?.result?.root;
+      return root ? toViewNode(root) : null;
+    },
     [data],
   );
   const collapsiblePaths = useMemo(

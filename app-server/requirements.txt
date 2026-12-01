@@ -37,6 +37,7 @@ jieba==0.42.1
 
 # -- Data Processing --------------------------------------------
 pandas==2.3.2
+openpyxl==3.1.5
 
 # -- Document Processing ---------------------------------------
 pymupdf4llm==1.28.2

@@ -295,7 +295,7 @@ export const ChatChatroom: React.FC = () => {
                                 ? t("downloadReference")
                                 : t("downloadReferenceFailed")
                             }
-                            className="group/reference block w-full rounded-2xl border border-slate-200/80 bg-white/75 px-4 py-3 text-left text-xs leading-relaxed text-slate-600 transition duration-200 hover:-translate-y-0.5 hover:border-blue-300 hover:bg-white hover:shadow-md active:translate-y-0 active:scale-[0.99] disabled:cursor-default disabled:hover:translate-y-0 disabled:hover:shadow-none"
+                            className="group/reference block w-full rounded-2xl border border-slate-200/80 bg-white/75 px-4 py-3 text-left text-xs leading-relaxed text-slate-600 transition-[border-color,background-color,box-shadow] duration-200 enabled:hover:border-blue-300 enabled:hover:bg-white enabled:hover:shadow-md enabled:active:bg-blue-50/60 disabled:cursor-default"
                           >
                             <div className="break-words font-semibold text-slate-700">
                               {display.uploaderLabel}
@@ -311,19 +311,17 @@ export const ChatChatroom: React.FC = () => {
                                 {display.snippet}
                               </p>
                             )}
-                            {downloadingFileId === reference.fileId && (
-                              <span className="mt-1 block text-blue-600">
-                                {t("downloadingReference")}
-                              </span>
-                            )}
-                            {downloadErrorFileId === reference.fileId && (
-                              <span
-                                role="alert"
-                                className="mt-1 block text-rose-600"
-                              >
-                                {t("downloadReferenceFailed")}
-                              </span>
-                            )}
+                            <div className="mt-1 min-h-4 text-xs">
+                              {downloadingFileId === reference.fileId ? (
+                                <span role="status" className="text-blue-600">
+                                  {t("downloadingReference")}
+                                </span>
+                              ) : downloadErrorFileId === reference.fileId ? (
+                                <span role="alert" className="text-rose-600">
+                                  {t("downloadReferenceFailed")}
+                                </span>
+                              ) : null}
+                            </div>
                           </button>
                         );
                       })}

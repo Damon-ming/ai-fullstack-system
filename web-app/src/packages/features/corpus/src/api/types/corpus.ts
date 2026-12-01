@@ -23,6 +23,6 @@ export interface CorpusNode {
 
 /** 知识库目录树接口响应数据 */
 export interface CorpusTreeData {
-  /** 根节点 */
-  root: CorpusNode;
+  /** 根节点；知识库为空时为 null */
+  root: CorpusNode | null;
 }

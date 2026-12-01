@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 class CorpusNode(BaseModel):
     """知识库目录树节点。
 
-    type="directory" 时 children 非空（空目录允许空列表）；
+    type="directory" 时 children 非空；空目录不会放入响应；
     type="file" 时 children 为空列表，文件属性挂在节点上。
     """
 
@@ -31,7 +31,9 @@ class CorpusNode(BaseModel):
 class CorpusTreeData(BaseModel):
     """知识库目录树响应数据。"""
 
-    root: CorpusNode
+    root: CorpusNode | None = Field(
+        None, description="目录树根节点；知识库为空时为 null"
+    )
 
 
 class CorpusFileDownloadData(BaseModel):
