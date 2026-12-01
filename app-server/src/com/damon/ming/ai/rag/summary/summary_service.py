@@ -151,16 +151,29 @@ class SummaryService:
             logger.warning("_run_single_summary | 摘要生成被取消")
             raise
         except Exception as e:
+            error_details = f"exception_type={type(e).__name__} error={e!r}"
             if isinstance(e, ContextWindowExceededError):
                 if fallback_on_error:
-                    logger.warning("摘要后端返回上下文超限，直接硬截断")
+                    logger.warning(
+                        "摘要后端返回上下文超限，直接硬截断 | %s",
+                        error_details,
+                    )
                 else:
-                    logger.warning("摘要后端返回上下文超限，交由分段结果收集器兜底")
+                    logger.warning(
+                        "摘要后端返回上下文超限，交由分段结果收集器兜底 | %s",
+                        error_details,
+                    )
             else:
                 if fallback_on_error:
-                    logger.warning(f"摘要生成失败，降级到硬截断 | error={e}")
+                    logger.warning(
+                        "摘要生成失败，降级到硬截断 | %s",
+                        error_details,
+                    )
                 else:
-                    logger.warning(f"摘要生成失败，交由分段结果收集器兜底 | error={e}")
+                    logger.warning(
+                        "摘要生成失败，交由分段结果收集器兜底 | %s",
+                        error_details,
+                    )
             if not fallback_on_error:
                 raise
             return self.truncate_by_token(text, max_tokens)
