@@ -249,10 +249,49 @@ export function CorpusModal() {
         </h2>
       </div>
 
+      {!isLoading && !isError && totalFileCount > 0 && (
+        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-b border-slate-100 px-4 py-3 sm:px-6">
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={allCollapsed}
+            onClick={collapseAll}
+            aria-label={t("corpus.collapseAll")}
+            title={t("corpus.collapseAll")}
+          >
+            <Icon name="collapseAll" className="h-5 w-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={allExpanded}
+            onClick={expandAll}
+            aria-label={t("corpus.expandAll")}
+            title={t("corpus.expandAll")}
+          >
+            <Icon name="expandAll" className="h-5 w-5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            cooldownMs={400}
+            disabled={isFetching}
+            onClick={() => void refresh()}
+            aria-label={t("corpus.refresh")}
+            title={t("corpus.refresh")}
+          >
+            <Icon
+              name="refresh"
+              className={`h-5 w-5 ${isFetching ? "animate-spin" : ""}`}
+            />
+          </Button>
+        </div>
+      )}
+
       {/* 内容 */}
       <div
         data-corpus-scroll-container
-        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
+        className="ui-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
       >
         {isLoading && (
           <div className="flex items-center justify-center py-14 text-sm text-slate-400">
@@ -270,55 +309,17 @@ export function CorpusModal() {
           </div>
         )}
         {!isLoading && !isError && totalFileCount > 0 && (
-          <>
-            <div className="mb-3 flex flex-wrap justify-end gap-2 border-b border-slate-100 pb-3">
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={allCollapsed}
-                onClick={collapseAll}
-                aria-label={t("corpus.collapseAll")}
-                title={t("corpus.collapseAll")}
-              >
-                <Icon name="collapseAll" className="h-5 w-5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                disabled={allExpanded}
-                onClick={expandAll}
-                aria-label={t("corpus.expandAll")}
-                title={t("corpus.expandAll")}
-              >
-                <Icon name="expandAll" className="h-5 w-5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                cooldownMs={400}
-                disabled={isFetching}
-                onClick={() => void refresh()}
-                aria-label={t("corpus.refresh")}
-                title={t("corpus.refresh")}
-              >
-                <Icon
-                  name="refresh"
-                  className={`h-5 w-5 ${isFetching ? "animate-spin" : ""}`}
-                />
-              </Button>
-            </div>
-            <TreeItem
-              node={treeData!}
-              depth={0}
-              currentUserId={currentUserId}
-              onDelete={setPendingDelete}
-              collapsedPaths={collapsedPaths}
-              onToggleDirectory={toggleDirectory}
-              onDownload={(fileId) => void downloadFile(fileId)}
-              downloadingFileId={downloadingFileId}
-              downloadErrorFileId={downloadErrorFileId}
-            />
-          </>
+          <TreeItem
+            node={treeData!}
+            depth={0}
+            currentUserId={currentUserId}
+            onDelete={setPendingDelete}
+            collapsedPaths={collapsedPaths}
+            onToggleDirectory={toggleDirectory}
+            onDownload={(fileId) => void downloadFile(fileId)}
+            downloadingFileId={downloadingFileId}
+            downloadErrorFileId={downloadErrorFileId}
+          />
         )}
       </div>
 
