@@ -286,6 +286,14 @@ class ChromaDBStore(BaseVectorStore):
             self.logger.error(f"[ChromaDBStore] 获取总数失败: {e}")
             return 0
 
+    def has_documents(self, **kwargs) -> bool:
+        """检查 collection 是否至少有一条文档记录。"""
+        try:
+            return self.collection.count() > 0
+        except Exception as e:
+            self.logger.error(f"[ChromaDBStore] 检查文档是否存在失败: {e}")
+            raise RuntimeError("检查向量库文档状态失败") from e
+
     # ── 生命周期 ────────────────────────────────────────────────────
 
     def close(self) -> None:

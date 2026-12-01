@@ -160,6 +160,11 @@ class BaseVectorStore(ABC):
         ...
 
     @abstractmethod
+    def has_documents(self, **kwargs) -> bool:
+        """检查向量库是否至少有一条文档记录。查询失败应抛出异常。"""
+        ...
+
+    @abstractmethod
     def close(self) -> None:
         """关闭连接/释放资源，幂等"""
         ...

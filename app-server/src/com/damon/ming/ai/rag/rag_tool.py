@@ -239,6 +239,12 @@ class RagChoreographer:
         Raises:
             asyncio.CancelledError: 客户端断开或超时时向上传播。
         """
+        # 空向量库时跳过 embedding、混合检索、章节重构、rerank 和摘要；
+        # 上层仍会按普通 LLM 请求继续生成回答。
+        if not self._vector_store.has_documents():
+            logger.info("向量库暂无文档，跳过 RAG 检索")
+            return RagContext(text="", references=())
+
         retrieve_top_k = self.hybrid_retriever.params.retrieve_top_k
         effective_top_k = None if top_k is None else min(top_k, retrieve_top_k)
 

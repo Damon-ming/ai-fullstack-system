@@ -474,6 +474,22 @@ class PGVectorStore(BaseVectorStore):
             )
             return 0
 
+    def has_documents(self, **kwargs) -> bool:
+        """用 EXISTS 判断是否有记录，避免空库时执行完整计数或检索。"""
+        try:
+            with self._engine.connect() as conn:
+                result = conn.execute(
+                    text(f"SELECT EXISTS (SELECT 1 FROM {self._table_name})")  # nosec B608 — _table_name 经 _sanitize_identifier 校验
+                )
+                return bool(result.scalar_one())
+        except Exception as e:
+            self.logger.error(
+                "[PGVectorStore] 检查文档是否存在失败: %s (%s)",
+                type(e).__name__,
+                str(e)[:200],
+            )
+            raise RuntimeError("检查向量库文档状态失败") from e
+
     # ── 生命周期 ────────────────────────────────────────────────────
 
     def close(self) -> None:
