@@ -2,6 +2,7 @@
 """集中管理数据源配置、文件路由和文档加载。"""
 
 import os
+import re
 from pathlib import Path
 from typing import ClassVar
 
@@ -74,28 +75,55 @@ class DataSourceManager:
     def load_files(self, file_paths: list[str]) -> list[Document]:
         """按扩展名分发指定文件，只创建本批次实际需要的数据源。"""
         config = self._ensure_initialized()
+        root = self._corpus_dir
+        if root is None:
+            raise RuntimeError("数据源管理器尚未初始化")
         files_by_engine = self._group_file_paths(file_paths)
         documents: list[Document] = []
 
         for engine, paths in files_by_engine.items():
-            source = resolve_source(engine)(
-                str(self._corpus_dir), **self._engine_config(engine, config)
-            )
-            modern_paths = [
-                file_path
-                for file_path in paths
-                if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS
-            ]
-            if modern_paths:
-                documents.extend(source.load_specific_files(modern_paths))
-
+            paths_by_folder: dict[Path, list[str]] = {}
             for file_path in paths:
-                if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS:
-                    continue
-                documents.extend(
-                    self._load_legacy_office_file(engine, file_path, source, config)
+                folder = (
+                    self._source_folder_for_file(file_path)
+                    if engine in {"doc", "pdf", "pptx"}
+                    else root.resolve()
                 )
+                paths_by_folder.setdefault(folder, []).append(file_path)
+
+            for folder, folder_paths in paths_by_folder.items():
+                source = resolve_source(engine)(
+                    str(folder), **self._engine_config(engine, config)
+                )
+                modern_paths = [
+                    file_path
+                    for file_path in folder_paths
+                    if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS
+                ]
+                if modern_paths:
+                    documents.extend(source.load_specific_files(modern_paths))
+
+                for file_path in folder_paths:
+                    if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS:
+                        continue
+                    documents.extend(
+                        self._load_legacy_office_file(engine, file_path, source, config)
+                    )
         return documents
+
+    def _source_folder_for_file(self, file_path: str) -> Path:
+        """让用户上传文件的解析产物落在其用户目录下。"""
+        root = self._corpus_dir
+        if root is None:
+            raise RuntimeError("数据源管理器尚未初始化")
+        root = root.resolve()
+        try:
+            relative = Path(file_path).resolve().relative_to(root)
+        except ValueError:
+            return root
+        if len(relative.parts) >= 3 and re.fullmatch(r"\d+-.+", relative.parts[0]):
+            return root / relative.parts[0]
+        return root
 
     @staticmethod
     def _load_legacy_office_file(
