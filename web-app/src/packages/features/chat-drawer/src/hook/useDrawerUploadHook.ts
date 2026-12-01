@@ -18,6 +18,9 @@ export function useDrawerUploadHook() {
   const finishUpload = useChatUploadStore((s) => s.finishUpload);
   const closeUpload = useChatUploadStore((s) => s.closeUpload);
 
+  // TODO: 将上传 controller 和取消流程收拢到共享的上传编排中，
+  // 避免 Drawer 与弹窗各自调用本 Hook 时拿到不同 controller；
+  // 同时将 AbortError 识别为“已取消”而不是上传失败，并评估服务端断连后的任务中止。
   /** 当前进行中的上传控制器，用于主动取消 */
   const abortControllerRef = useRef<AbortController | null>(null);
 

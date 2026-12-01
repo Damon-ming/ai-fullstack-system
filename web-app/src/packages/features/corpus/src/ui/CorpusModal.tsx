@@ -29,7 +29,29 @@ function TreeItem({
 }>) {
   const { t } = useTranslation("corpus");
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [actionsOpenUp, setActionsOpenUp] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
+
+  const toggleActions = () => {
+    if (actionsOpen) {
+      setActionsOpen(false);
+      return;
+    }
+
+    const container = actionsRef.current?.closest<HTMLElement>(
+      "[data-corpus-scroll-container]",
+    );
+    const triggerRect = actionsRef.current?.getBoundingClientRect();
+    const containerRect = container?.getBoundingClientRect();
+    const menuHeight = node.owner_id === currentUserId ? 92 : 52;
+    const spaceBelow =
+      triggerRect && containerRect
+        ? containerRect.bottom - triggerRect.bottom
+        : menuHeight;
+
+    setActionsOpenUp(spaceBelow < menuHeight);
+    setActionsOpen(true);
+  };
 
   useEffect(() => {
     if (!actionsOpen) return;
@@ -106,66 +128,68 @@ function TreeItem({
       <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">
         {node.displaySize}
       </span>
-      <div
-        ref={actionsRef}
-        className="absolute right-1 top-1/2 -translate-y-1/2"
-      >
-        <button
-          type="button"
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-100 transition hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
-          title={t("corpus.fileActions")}
-          aria-label={`${t("corpus.fileActions")} ${node.name}`}
-          aria-haspopup="menu"
-          aria-expanded={actionsOpen}
-          onClick={() => setActionsOpen((open) => !open)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setActionsOpen(false);
-          }}
+      {node.file_id && (
+        <div
+          ref={actionsRef}
+          className="absolute right-1 top-1/2 -translate-y-1/2"
         >
-          <Icon name="moreVertical" className="h-4 w-4" />
-        </button>
-        {actionsOpen && (
-          <div
-            role="menu"
+          <button
+            type="button"
+            className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 opacity-100 transition hover:bg-slate-200/70 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
+            title={t("corpus.fileActions")}
             aria-label={`${t("corpus.fileActions")} ${node.name}`}
-            className="absolute right-0 top-9 z-20 min-w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg shadow-slate-900/10 animate-ui-rise-in"
+            aria-haspopup="menu"
+            aria-expanded={actionsOpen}
+            onClick={toggleActions}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setActionsOpen(false);
+            }}
           >
-            <Button
-              variant="ghost"
-              size="sm"
-              role="menuitem"
-              cooldownMs={400}
-              disabled={!node.file_id || downloadingFileId !== null}
-              className="min-h-9 w-full justify-start rounded-lg px-3 py-1.5 text-left text-sm font-medium"
-              onClick={() => {
-                if (node.file_id) onDownload(node.file_id);
-                setActionsOpen(false);
-              }}
+            <Icon name="moreVertical" className="h-4 w-4" />
+          </button>
+          {actionsOpen && (
+            <div
+              role="menu"
+              aria-label={`${t("corpus.fileActions")} ${node.name}`}
+              className={`absolute right-0 z-20 min-w-40 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg shadow-slate-900/10 animate-ui-rise-in ${actionsOpenUp ? "bottom-full mb-1" : "top-full mt-1"}`}
             >
-              <Icon name="download" className="h-4 w-4" />
-              {downloadingFileId === node.file_id
-                ? t("corpus.downloading")
-                : t("corpus.download")}
-            </Button>
-            {node.owner_id === currentUserId && node.file_id && (
               <Button
                 variant="ghost"
                 size="sm"
                 role="menuitem"
-                className="min-h-9 w-full justify-start rounded-lg px-3 py-1.5 text-left text-sm font-medium text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                cooldownMs={400}
+                disabled={downloadingFileId !== null}
+                className="min-h-9 w-full justify-start rounded-lg px-3 py-1.5 text-left text-sm font-medium"
                 onClick={() => {
-                  onDelete(node);
+                  onDownload(node.file_id!);
                   setActionsOpen(false);
                 }}
               >
-                <Icon name="trash" className="h-4 w-4" />
-                {t("corpus.delete")}
+                <Icon name="download" className="h-4 w-4" />
+                {downloadingFileId === node.file_id
+                  ? t("corpus.downloading")
+                  : t("corpus.download")}
               </Button>
-            )}
-          </div>
-        )}
-      </div>
-      {downloadErrorFileId === node.file_id && (
+              {node.owner_id === currentUserId && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  role="menuitem"
+                  className="min-h-9 w-full justify-start rounded-lg px-3 py-1.5 text-left text-sm font-medium text-rose-600 hover:bg-rose-50 hover:text-rose-700"
+                  onClick={() => {
+                    onDelete(node);
+                    setActionsOpen(false);
+                  }}
+                >
+                  <Icon name="trash" className="h-4 w-4" />
+                  {t("corpus.delete")}
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {node.file_id && downloadErrorFileId === node.file_id && (
         <span
           role="alert"
           className="absolute right-10 top-1/2 -translate-y-1/2 text-[11px] text-rose-600"
@@ -212,7 +236,7 @@ export function CorpusModal() {
       onClose={closeCorpus}
       labelledBy="corpus-title"
       zIndex={50}
-      panelClassName="flex max-h-[82vh] max-w-2xl flex-col overflow-hidden"
+      panelClassName="flex h-[82vh] max-h-[82vh] max-w-2xl flex-col overflow-hidden"
     >
       {/* 头部 */}
       <div className="flex items-center border-b border-slate-100 px-6 py-5 sm:px-7">
@@ -225,7 +249,10 @@ export function CorpusModal() {
       </div>
 
       {/* 内容 */}
-      <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+      <div
+        data-corpus-scroll-container
+        className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6"
+      >
         {isLoading && (
           <div className="flex items-center justify-center py-14 text-sm text-slate-400">
             {t("corpus.loading")}
