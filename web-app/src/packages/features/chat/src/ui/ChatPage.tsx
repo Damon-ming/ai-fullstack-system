@@ -68,7 +68,12 @@ export const ChatPage: React.FC = () => {
 
       {/* 上传弹窗 */}
       {upload.status !== "idle" && (
-        <Dialog zIndex={20} labelledBy="upload-title" panelClassName="max-w-[440px] px-8 py-9 text-center">
+        <Dialog
+          onClose={upload.status === "uploading" ? undefined : closeUpload}
+          zIndex={20}
+          labelledBy="upload-title"
+          panelClassName="max-w-[440px] px-8 py-9 text-center"
+        >
             <div
               className={`mx-auto mb-5 flex h-16 w-16 items-center justify-center rounded-[22px] text-3xl font-extrabold shadow-sm ${
                 upload.status === "uploading"
@@ -101,7 +106,7 @@ export const ChatPage: React.FC = () => {
                 {uploadMessage}
               </p>
             )}
-            {upload.fileNames.length > 0 && (
+            {upload.status === "uploading" && upload.fileNames.length > 0 && (
               <small className="mt-2 block truncate text-xs text-gray-400">
                 {upload.fileNames.join("、")}
               </small>

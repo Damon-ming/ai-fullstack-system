@@ -22,7 +22,7 @@ export const DrawerUpload: React.FC<{ collapsed?: boolean }> = ({
         type="button"
         onClick={() => abortUpload()}
         aria-label={collapsed ? t("collapsed.upload") : undefined}
-        className={`group flex min-h-10 w-full items-center rounded-xl text-sm font-medium text-rose-600 transition duration-200 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 ${collapsed ? "justify-center px-0" : "gap-3 px-3"}`}
+        className={`group flex min-h-10 w-full items-center rounded-xl text-left text-sm font-medium text-rose-600 transition duration-200 hover:bg-rose-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-300 ${collapsed ? "justify-center px-0" : "justify-start gap-3 px-3"}`}
       >
         <span className="flex h-5 w-5 shrink-0 items-center justify-center text-rose-500">
           <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" />
@@ -37,12 +37,12 @@ export const DrawerUpload: React.FC<{ collapsed?: boolean }> = ({
     <div className="flex w-full flex-col gap-1">
       <label
         aria-label={collapsed ? t("collapsed.upload") : undefined}
-        className={`group flex min-h-10 w-full cursor-pointer items-center rounded-xl text-sm font-medium text-slate-600 transition duration-200 hover:bg-white hover:text-slate-900 hover:shadow-sm focus-within:ring-2 focus-within:ring-blue-400 ${collapsed ? "justify-center px-0" : "gap-3 px-3"}`}
+        className={`group flex min-h-10 w-full cursor-pointer items-center rounded-xl text-left text-sm font-medium text-slate-600 transition duration-200 hover:bg-white hover:text-slate-900 hover:shadow-sm focus-within:ring-2 focus-within:ring-blue-400 ${collapsed ? "justify-center px-0" : "justify-start gap-3 px-3"}`}
       >
         <span className="flex h-5 w-5 shrink-0 items-center justify-center text-slate-400 transition group-hover:text-blue-600">
           <Icon name="upload" className="h-[18px] w-[18px]" />
         </span>
-        <span className={`min-w-0 overflow-hidden whitespace-nowrap transition-[opacity,max-width] duration-200 ${collapsed ? "max-w-0 flex-none opacity-0" : "max-w-[220px] flex-1 opacity-100"}`} aria-hidden={collapsed}>{message}</span>
+        <span className={`min-w-0 overflow-hidden whitespace-nowrap text-left transition-[opacity,max-width] duration-200 ${collapsed ? "max-w-0 flex-none opacity-0" : "max-w-[220px] flex-1 opacity-100"}`} aria-hidden={collapsed}>{upload.status === "error" ? t("upload.idle") : message}</span>
         <input
           hidden
           multiple
@@ -63,7 +63,7 @@ export const DrawerUpload: React.FC<{ collapsed?: boolean }> = ({
           ))}
         </div>
       )}
-      {!collapsed && failedFiles.length > 0 && (
+      {!collapsed && upload.status === "success" && failedFiles.length > 0 && (
         <div className="ml-3 mt-1 space-y-1 border-l-2 border-red-300 pl-3">
           {failedFiles.map((f: ChatUploadFailedFile) => (
             <p key={f.filename} className="text-xs text-red-500">

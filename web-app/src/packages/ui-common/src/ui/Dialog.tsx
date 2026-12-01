@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import type { ReactNode } from "react";
 
 export type DialogProps = Readonly<{
@@ -21,6 +22,16 @@ export function Dialog({
   overlayClassName = "",
   panelClassName = "",
 }: DialogProps) {
+  useEffect(() => {
+    if (!onClose) return;
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [onClose]);
+
   return (
     <div
       className={`ui-dialog-overlay ${overlayClassName}`}

@@ -18,7 +18,7 @@ export const ChatDrawer: React.FC = () => {
         className={`relative z-10 flex h-full shrink-0 flex-col overflow-hidden border-r border-slate-200/80 bg-[#f7f8fc] shadow-[8px_0_28px_-24px_rgba(15,23,42,0.28)] transition-[width] duration-300 ease-out ${open ? "w-[280px]" : "w-[68px]"}`}
       >
         <DrawerHeader collapsed={!open} />
-        <div className="space-y-1 px-3 py-3">
+        <div className="shrink-0 space-y-1 px-3 py-3">
           <DrawerNewChat collapsed={!open} />
           <DrawerUpload collapsed={!open} />
           <DrawerSearch collapsed={!open} />
@@ -26,11 +26,11 @@ export const ChatDrawer: React.FC = () => {
         </div>
         <div
           aria-hidden={!open}
-          className={`min-h-0 flex-1 overflow-hidden transition-opacity duration-200 ${open ? "opacity-100" : "pointer-events-none opacity-0"}`}
+          className={`flex min-h-0 flex-1 flex-col overflow-hidden transition-opacity duration-200 ${open ? "opacity-100" : "pointer-events-none opacity-0"}`}
         >
           <DrawerHistory />
         </div>
-        <div className="mt-auto border-t border-slate-200/80 bg-white/50">
+        <div className="mt-auto shrink-0 border-t border-slate-200/80 bg-white/50">
           <DrawerAccount collapsed={!open} />
         </div>
       </aside>

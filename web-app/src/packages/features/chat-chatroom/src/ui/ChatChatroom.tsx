@@ -1,6 +1,6 @@
 // web-app/src/packages/features/chat-chatroom/src/ui/ChatChatroom.tsx
 
-import React, { useRef, useEffect, useState } from "react";
+import React, { useRef, useEffect, useLayoutEffect, useState } from "react";
 // SECURITY: react-markdown v9 默认不渲染原始 HTML（<script> 等被转义为纯文本），
 // 因此当前配置下反射型 XSS 不成立（P1-12 评估通过）。
 // 禁止添加 rehype-raw 插件——它会绕过 HTML 转义，引入 XSS 漏洞。
@@ -15,6 +15,9 @@ import { useChatReferenceDisplayHook } from "../hook/useChatReferenceDisplayHook
 import { useTranslation } from "@ming/i18n";
 import type { ChatMessage } from "../hook/types";
 import { Icon, useClickThrottle } from "@ming/ui-common";
+
+const COMPOSER_MIN_HEIGHT = 32;
+const COMPOSER_MAX_HEIGHT = 200;
 
 /**
  * 单条消息内容渲染 —— 替代原嵌套三元，用早期返回扁平化分支。
@@ -124,6 +127,22 @@ export const ChatChatroom: React.FC = () => {
   const [isScrolling, setIsScrolling] = useState(false);
   const scrollTimerRef = useRef<number | null>(null);
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
+
+  useLayoutEffect(() => {
+    const textarea = composerInputRef.current;
+    if (!textarea) return;
+
+    // 先重置高度，才能在删除内容时同步收缩；超过上限后由 textarea 自身滚动。
+    textarea.style.height = "auto";
+    const contentHeight = textarea.scrollHeight;
+    textarea.style.height = `${Math.min(
+      Math.max(contentHeight, COMPOSER_MIN_HEIGHT),
+      COMPOSER_MAX_HEIGHT,
+    )}px`;
+    textarea.style.overflowY =
+      contentHeight > COMPOSER_MAX_HEIGHT ? "auto" : "hidden";
+    if (contentHeight <= COMPOSER_MAX_HEIGHT) textarea.scrollTop = 0;
+  }, [input]);
 
   const handleScroll = () => {
     const container = messageContainerRef.current;
@@ -347,7 +366,7 @@ export const ChatChatroom: React.FC = () => {
           <div className="flex items-end gap-3 rounded-[26px] border border-slate-200/90 bg-white/90 px-4 py-3 shadow-[0_14px_45px_-28px_rgba(15,23,42,0.38)] backdrop-blur-xl transition-all duration-200 focus-within:border-blue-300 focus-within:bg-white focus-within:shadow-[0_18px_55px_-28px_rgba(37,99,235,0.38)] sm:px-5">
             <textarea
               ref={composerInputRef}
-              className="min-h-[28px] max-h-[200px] flex-1 resize-none border-0 bg-transparent py-1 text-[15px] leading-6 text-slate-800 outline-0 placeholder:text-slate-400"
+              className="min-h-8 max-h-[200px] flex-1 resize-none overflow-y-hidden border-0 bg-transparent py-1 text-[15px] leading-6 text-slate-800 outline-0 placeholder:text-slate-400"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {

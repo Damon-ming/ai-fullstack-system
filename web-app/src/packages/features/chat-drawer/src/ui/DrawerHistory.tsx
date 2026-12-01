@@ -1,6 +1,7 @@
 // web-app/src/packages/features/chat-drawer/src/ui/DrawerHistory.tsx
 import React from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useDrawerHistoryHook } from "../hook/useDrawerHistoryHook";
 import { useTranslation } from "@ming/i18n";
 import { Button, Dialog, Icon, useClickThrottle } from "@ming/ui-common";
@@ -31,26 +32,74 @@ const HistoryConversationItem: React.FC<HistoryConversationItemProps> = ({
   onDelete,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<{
+    top: number;
+    left: number;
+  } | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    const root = rootRef.current;
+    const menu = menuRef.current;
+    if (!root || !menu) return;
+
+    const rootRect = root.getBoundingClientRect();
+    const menuRect = menu.getBoundingClientRect();
+    const scrollContainer = root.closest<HTMLElement>("[data-history-scroll]");
+    const containerRect = scrollContainer?.getBoundingClientRect();
+    const visibleTop = Math.max(0, containerRect?.top ?? 0);
+    const visibleBottom = Math.min(
+      window.innerHeight,
+      containerRect?.bottom ?? window.innerHeight,
+    );
+    const spaceAbove = rootRect.top - visibleTop;
+    const spaceBelow = visibleBottom - rootRect.bottom;
+
+    const placeAbove =
+      menuRect.height > spaceBelow && spaceAbove >= menuRect.height;
+    const maxLeft = window.innerWidth - menuRect.width - 8;
+    setMenuPosition({
+      top: placeAbove
+        ? rootRect.top - menuRect.height - 4
+        : rootRect.bottom + 4,
+      left: Math.max(8, Math.min(rootRect.right - menuRect.width, maxLeft)),
+    });
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!menuOpen) return;
 
     const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        !rootRef.current?.contains(target) &&
+        !menuRef.current?.contains(target)
+      ) {
         setMenuOpen(false);
       }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") setMenuOpen(false);
     };
+    const closeOnScrollOrResize = () => setMenuOpen(false);
+    const scrollContainer = rootRef.current?.closest<HTMLElement>(
+      "[data-history-scroll]",
+    );
 
     document.addEventListener("pointerdown", closeOnOutsidePointer);
     document.addEventListener("keydown", closeOnEscape);
+    scrollContainer?.addEventListener("scroll", closeOnScrollOrResize, {
+      passive: true,
+    });
+    window.addEventListener("resize", closeOnScrollOrResize);
     return () => {
       document.removeEventListener("pointerdown", closeOnOutsidePointer);
       document.removeEventListener("keydown", closeOnEscape);
+      scrollContainer?.removeEventListener("scroll", closeOnScrollOrResize);
+      window.removeEventListener("resize", closeOnScrollOrResize);
     };
   }, [menuOpen]);
 
@@ -62,7 +111,7 @@ const HistoryConversationItem: React.FC<HistoryConversationItemProps> = ({
   return (
     <div
       ref={rootRef}
-      className={`group relative flex min-h-10 w-full items-center rounded-xl text-sm transition duration-200 ${
+      className={`group relative flex min-h-10 w-full items-center rounded-xl text-base transition duration-200 ${
         isActive
           ? "bg-white font-semibold text-blue-700 shadow-sm ring-1 ring-blue-100"
           : "text-slate-600 hover:bg-white/80 hover:text-slate-900"
@@ -88,27 +137,36 @@ const HistoryConversationItem: React.FC<HistoryConversationItemProps> = ({
         <Icon name="moreVertical" className="h-4 w-4" />
       </button>
       {menuOpen && (
-        <div
-          id={menuId}
-          className="absolute right-1 top-[calc(100%+4px)] z-30 min-w-44 rounded-xl border border-slate-200/90 bg-white p-1.5 text-slate-700 shadow-xl shadow-slate-900/10 ring-1 ring-black/5"
-        >
-          <button
-            type="button"
-            onClick={() => runAction(item.isPinned ? onUnpin : onPin)}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-blue-50 hover:text-blue-700 focus-visible:bg-blue-50 focus-visible:outline-none"
+        createPortal(
+          <div
+            id={menuId}
+            ref={menuRef}
+            style={
+              menuPosition
+                ? { top: menuPosition.top, left: menuPosition.left }
+                : { top: 0, left: 0, visibility: "hidden" }
+            }
+            className="fixed z-[100] min-w-44 rounded-xl border border-slate-200/90 bg-white p-1.5 text-slate-700 shadow-xl shadow-slate-900/10 ring-1 ring-black/5"
           >
-            <Icon name="pin" className="h-4 w-4 shrink-0" />
-            <span>{item.isPinned ? labels.unpin : labels.pin}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => runAction(onDelete)}
-            className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-rose-600 transition-colors hover:bg-rose-50 focus-visible:bg-rose-50 focus-visible:outline-none"
-          >
-            <Icon name="trash" className="h-4 w-4 shrink-0" />
-            <span>{labels.delete}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => runAction(item.isPinned ? onUnpin : onPin)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors hover:bg-blue-50 hover:text-blue-700 focus-visible:bg-blue-50 focus-visible:outline-none"
+            >
+              <Icon name="pin" className="h-4 w-4 shrink-0" />
+              <span>{item.isPinned ? labels.unpin : labels.pin}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => runAction(onDelete)}
+              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm text-rose-600 transition-colors hover:bg-rose-50 focus-visible:bg-rose-50 focus-visible:outline-none"
+            >
+              <Icon name="trash" className="h-4 w-4 shrink-0" />
+              <span>{labels.delete}</span>
+            </button>
+          </div>,
+          document.body,
+        )
       )}
     </div>
   );
@@ -147,7 +205,7 @@ export const DrawerHistory: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="flex-1 overflow-y-auto px-4 py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         <div className="animate-pulse space-y-3">
           <div className="h-3 w-24 rounded-full bg-slate-200/80" />
           <div className="h-10 rounded-xl bg-slate-100" />
@@ -161,7 +219,7 @@ export const DrawerHistory: React.FC = () => {
 
   if (list.length === 0) {
     return (
-      <div className="flex-1 overflow-y-auto px-4 py-4">
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
         {deleteError && (
           <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
             {deleteError}
@@ -172,10 +230,14 @@ export const DrawerHistory: React.FC = () => {
   }
 
   return (
-    <div className="flex-1 overflow-y-auto" onScroll={handleScroll}>
+    <div
+      data-history-scroll
+      className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
+      onScroll={handleScroll}
+    >
       <div className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-gray-400">
         {t("history.title")}{" "}
-        <span className="ml-1 text-gray-300">{list.length}</span>
+        <span className="ml-1 text-sm font-semibold text-gray-400">{list.length}</span>
       </div>
       {deleteError && (
         <p role="alert" className="mx-3 mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
@@ -185,7 +247,7 @@ export const DrawerHistory: React.FC = () => {
       <nav className="space-y-4 px-3 pb-4">
         {groups.map((group) => (
           <React.Fragment key={group.label}>
-            <div className="px-2 pb-1.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+            <div className="px-2 pb-1.5 pt-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
               {group.isPinnedGroup ? t("history.pinned") : group.label}
             </div>
             {group.items.map((item) => (
