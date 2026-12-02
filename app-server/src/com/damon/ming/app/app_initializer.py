@@ -46,6 +46,7 @@ class AppInitializer:
         self.rag_choreographer = None
         self.inference_gateway = None
         self.embedding_gateway = None
+        self.max_summary_token = None
 
     # -----------------------------------------------------------------------
     # 生命周期
@@ -107,6 +108,7 @@ class AppInitializer:
             inference=InferenceRuntime(
                 gateway=self.inference_gateway,
             ),
+            max_summary_token=self.max_summary_token,
         )
 
         app.state.storage = Storage(db_conn=self.db_conn)
@@ -447,6 +449,7 @@ class AppInitializer:
         # Semaphore 在 lifespan 事件循环内创建，绑定到正确的 loop
         self.rag_sem = asyncio.Semaphore(ai_config.rag_runtime_config.max_concurrency)
         self.rag_runtime_config = ai_config.rag_runtime_config
+        self.max_summary_token = ai_config.max_summary_token
 
         # 所有推理角色共享 Gateway 的并发限制。
         self.inference_gateway = InferenceGateway.from_mapping(

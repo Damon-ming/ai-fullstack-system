@@ -1,0 +1,2 @@
+# 当前用户上传文件综合摘要的最大输出 token 数。
+max_summary_token: 512

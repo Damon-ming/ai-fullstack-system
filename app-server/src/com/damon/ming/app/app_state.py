@@ -84,6 +84,7 @@ class AIRuntime:
 
     rag: RagRuntime
     inference: InferenceRuntime
+    max_summary_token: int
 
 
 @dataclass
