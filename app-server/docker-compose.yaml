@@ -50,7 +50,7 @@ services:
     volumes:
       - ${DATA_DIR}${LOG_DIR}:${DATA_DIR}${LOG_DIR}
       - ${DATA_DIR}/corpus:${DATA_DIR}/corpus
-      - ${DATA_DIR}${MODEL_ROOT_DIR}:${MODEL_ROOT_DIR}
+      - ${MODEL_ROOT_DIR}:${MODEL_ROOT_DIR}
     environment:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - NVIDIA_VISIBLE_DEVICES=all
