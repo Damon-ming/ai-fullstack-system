@@ -4,6 +4,7 @@ from pathlib import Path
 
 from src.com.damon.ming.app.thread_pools import run_in_pool
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.router.upload.store.upload_store import UserSummaryUploadRecord
 
 logger = pin("summary.service")
 
@@ -13,7 +14,10 @@ class FileSummaryService:
 
     @staticmethod
     async def summarize_files(
-        records: list[dict], corpus_dir: Path, rag_runtime, max_tokens: int
+        records: list[UserSummaryUploadRecord],
+        corpus_dir: Path,
+        rag_runtime,
+        max_tokens: int,
     ) -> tuple[str | None, int]:
         """解析用户文件并合并成一段总览，返回（摘要、不同内容文件数）。"""
         file_paths = _get_accessible_files(records, corpus_dir)
@@ -50,14 +54,16 @@ class FileSummaryService:
         return summary, len(source_texts)
 
 
-def _get_accessible_files(records: list[dict], corpus_dir: Path) -> list[Path]:
+def _get_accessible_files(
+    records: list[UserSummaryUploadRecord], corpus_dir: Path
+) -> list[Path]:
     """按审计记录去重，并确保文件真实路径仍位于知识库目录内。"""
     root = corpus_dir.resolve()
     paths: list[Path] = []
     seen_content: set[str] = set()
 
     for record in records:
-        raw_path = record.get("file_path")
+        raw_path = record.file_path
         if not raw_path:
             continue
         try:
@@ -67,7 +73,7 @@ def _get_accessible_files(records: list[dict], corpus_dir: Path) -> list[Path]:
         except (OSError, RuntimeError, ValueError):
             continue
 
-        file_sha256 = record.get("file_sha256")
+        file_sha256 = record.file_sha256
         identity = f"sha256:{file_sha256}" if file_sha256 else f"path:{file_path}"
         if identity in seen_content:
             continue

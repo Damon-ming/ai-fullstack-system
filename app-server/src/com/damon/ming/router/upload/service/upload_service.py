@@ -20,11 +20,25 @@ from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
+    FileOwnership,
+    IndexedUploadDownloadRecord,
+    IndexedUploadRecord,
+    UploaderInfo,
+    UserSummaryUploadRecord,
     create_upload_records,
     update_upload_record,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
+    get_indexed_file_ownership_map as query_indexed_file_ownership_map,
+)
+from src.com.damon.ming.router.upload.store.upload_store import (
     get_indexed_file_uploaders as query_indexed_file_uploaders,
+)
+from src.com.damon.ming.router.upload.store.upload_store import (
+    get_indexed_upload_download_record as query_indexed_upload_download_record,
+)
+from src.com.damon.ming.router.upload.store.upload_store import (
+    get_indexed_upload_record as query_indexed_upload_record,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
     get_user_summary_upload_records as query_user_summary_upload_records,
@@ -41,7 +55,9 @@ class UploadService:
     """编排批量上传、向量入库、审计记录和失败回滚。"""
 
     @staticmethod
-    async def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, dict]:
+    async def get_indexed_file_uploaders(
+        file_ids: list[str],
+    ) -> dict[str, UploaderInfo]:
         """批量查询已入库文件的上传者信息，供外部业务组装文件引用。"""
         if not file_ids:
             return {}
@@ -50,11 +66,37 @@ class UploadService:
         )
 
     @staticmethod
-    async def get_user_files(user_id: int) -> list[dict]:
+    async def get_indexed_file_ownership_map() -> dict[str, FileOwnership]:
+        """读取已入库文件所有权映射，供知识库目录树展示。"""
+        return await run_in_pool(get_database_pool(), query_indexed_file_ownership_map)
+
+    @staticmethod
+    async def get_user_files(user_id: int) -> list[UserSummaryUploadRecord]:
         """读取当前用户的已上传文件记录。"""
         return await run_in_pool(
             get_database_pool(), query_user_summary_upload_records, user_id
         )
+
+    @staticmethod
+    async def get_indexed_upload_record(file_id: str) -> IndexedUploadRecord | None:
+        """读取已入库文件的所有权和磁盘位置。"""
+        return await run_in_pool(
+            get_database_pool(), query_indexed_upload_record, file_id
+        )
+
+    @staticmethod
+    async def get_indexed_upload_download_record(
+        file_id: str,
+    ) -> IndexedUploadDownloadRecord | None:
+        """读取已入库文件的下载信息。"""
+        return await run_in_pool(
+            get_database_pool(), query_indexed_upload_download_record, file_id
+        )
+
+    @staticmethod
+    async def update_upload_record(file_id: str, **kwargs) -> None:
+        """更新上传审计记录。"""
+        await run_in_pool(get_database_pool(), update_upload_record, file_id, **kwargs)
 
     @staticmethod
     async def batch_save_files(

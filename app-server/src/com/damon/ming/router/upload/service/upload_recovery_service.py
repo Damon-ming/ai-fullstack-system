@@ -16,6 +16,7 @@ from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
+    ProcessingUploadRecord,
     get_processing_upload_records,
     update_upload_record,
 )
@@ -52,13 +53,13 @@ class UploadRecoveryService:
                 # 写入异常可能发生在 commit 返回之后；以数据库查询结果为准。
                 for record in matching:
                     update_upload_record(
-                        record["file_id"],
+                        record.file_id,
                         status="indexed",
                         file_sha256=file_sha,
-                        file_path=record["file_path"],
+                        file_path=record.file_path,
                         finished=True,
                     )
-                    resolved_ids.add(record["file_id"])
+                    resolved_ids.add(record.file_id)
                 continue
 
             if not matching:
@@ -68,9 +69,9 @@ class UploadRecoveryService:
                 )
 
             matching_paths = {
-                str(Path(record["file_path"]).resolve())
+                str(Path(record.file_path).resolve())
                 for record in matching
-                if record["file_path"]
+                if record.file_path
             }
             failure_paths = {str(Path(path).resolve()) for path in failure.file_paths}
             if matching_paths != failure_paths:
@@ -79,21 +80,21 @@ class UploadRecoveryService:
                 )
 
             for record in matching:
-                file_path = Path(record["file_path"])
+                file_path = Path(record.file_path)
                 if not _discard_file(file_path):
                     raise RuntimeError(f"启动恢复时无法清理孤立文件: {file_path}")
                 removed_paths.add(str(file_path.resolve()))
                 update_upload_record(
-                    record["file_id"],
+                    record.file_id,
                     status="failed",
                     error_stage="startup_recovery",
                     error_msg=f"启动增量入库失败，已清理磁盘文件: {failure.error}",
                     finished=True,
                 )
-                resolved_ids.add(record["file_id"])
+                resolved_ids.add(record.file_id)
                 logger.error(
                     "启动补录失败，清理未完成上传文件 | id=%s | path=%s | error=%s",
-                    record["file_id"][:16],
+                    record.file_id[:16],
                     file_path,
                     failure.error,
                 )
@@ -103,10 +104,10 @@ class UploadRecoveryService:
         if current_shas is None:
             raise RuntimeError("无法确认 vector_db 状态，保留未完成上传")
         for record in pending_records:
-            if record["file_id"] in resolved_ids:
+            if record.file_id in resolved_ids:
                 continue
-            file_sha = record["file_sha256"]
-            raw_path = record["file_path"]
+            file_sha = record.file_sha256
+            raw_path = record.file_path
             if not file_sha or file_sha not in current_shas:
                 continue
 
@@ -139,13 +140,13 @@ class UploadRecoveryService:
                 audit_path = str(current_file_path)
 
             update_upload_record(
-                record["file_id"],
+                record.file_id,
                 status=status,
                 file_sha256=file_sha,
                 file_path=audit_path,
                 finished=True,
             )
-            resolved_ids.add(record["file_id"])
+            resolved_ids.add(record.file_id)
 
         # 已落盘但未能被任何数据源解析的 processing 文件也无法补录。
         current_shas = knowledge_index.get_indexed_file_shas()
@@ -153,10 +154,10 @@ class UploadRecoveryService:
             raise RuntimeError("无法确认 vector_db 状态，保留未解析上传文件")
         discovered_paths = knowledge_index.startup_discovered_file_paths
         for record in pending_records:
-            if record["file_id"] in resolved_ids:
+            if record.file_id in resolved_ids:
                 continue
-            file_sha = record["file_sha256"]
-            raw_path = record["file_path"]
+            file_sha = record.file_sha256
+            raw_path = record.file_path
             if not raw_path or not file_sha:
                 continue
             file_path = Path(raw_path)
@@ -169,7 +170,7 @@ class UploadRecoveryService:
                 raise RuntimeError(f"启动恢复时无法清理未解析文件: {file_path}")
             removed_paths.add(resolved_path)
             update_upload_record(
-                record["file_id"],
+                record.file_id,
                 status="failed",
                 error_stage="startup_recovery",
                 error_msg="启动扫描未能解析该文件，已清理磁盘文件",
@@ -177,7 +178,7 @@ class UploadRecoveryService:
             )
             logger.error(
                 "启动恢复：上传文件未被知识源解析，已清理 | id=%s | path=%s",
-                record["file_id"][:16],
+                record.file_id[:16],
                 file_path,
             )
 
@@ -186,15 +187,15 @@ class UploadRecoveryService:
 
 
 def _matching_pending_records(
-    records: list[dict], file_sha: str, file_paths: set[str]
-) -> list[dict]:
+    records: list[ProcessingUploadRecord], file_sha: str, file_paths: set[str]
+) -> list[ProcessingUploadRecord]:
     normalized_paths = {str(Path(path).resolve()) for path in file_paths}
     return [
         record
         for record in records
-        if record["file_sha256"] == file_sha
-        and record["file_path"]
-        and str(Path(record["file_path"]).resolve()) in normalized_paths
+        if record.file_sha256 == file_sha
+        and record.file_path
+        and str(Path(record.file_path).resolve()) in normalized_paths
     ]
 
 

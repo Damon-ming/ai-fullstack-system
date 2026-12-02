@@ -35,12 +35,8 @@ from src.com.damon.ming.router.corpus.service.corpus_cleanup_service import (
 from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
 )
-from src.com.damon.ming.router.upload.store.upload_store import (
-    get_indexed_file_ownership_map,
-    get_indexed_upload_download_record,
-    get_indexed_upload_record,
-    update_upload_record,
-)
+from src.com.damon.ming.router.upload.service.upload_service import UploadService
+from src.com.damon.ming.router.upload.store.upload_store import FileOwnership
 from src.com.damon.ming.schemas.response import (
     BaseBizSuccessData,
     BaseSuccessResponse,
@@ -71,7 +67,7 @@ _UUID_PREFIX = re.compile(r"^[0-9a-f]{32}_")
 def _build_tree(
     node_path: Path,
     rel_base: Path,
-    ownership_map: dict[str, dict] | None = None,
+    ownership_map: dict[str, FileOwnership] | None = None,
 ) -> CorpusNode | None:
     """递归构建目录树节点。
 
@@ -126,8 +122,8 @@ def _build_tree(
 
     # 剥除 UUID_ 前缀，恢复原始文件名用于展示
     display_name = _UUID_PREFIX.sub("", node_path.name)
-    file_metadata = (ownership_map or {}).get(str(node_path), {})
-    file_sha256 = file_metadata.get("file_sha256")
+    file_metadata = (ownership_map or {}).get(str(node_path))
+    file_sha256 = file_metadata.file_sha256 if file_metadata else None
     if file_sha256:
         file_path = Path(display_name)
         display_name = f"{file_path.stem}_{file_sha256[:8].lower()}{file_path.suffix}"
@@ -138,28 +134,32 @@ def _build_tree(
         path=rel_path,
         size=size,
         created_at=created_iso,
-        file_id=file_metadata.get("file_id"),
-        owner_id=file_metadata.get("owner_id"),
+        file_id=file_metadata.file_id if file_metadata else None,
+        owner_id=file_metadata.owner_id if file_metadata else None,
     )
 
 
 @router.get("/tree/v1", response_model=None)
 @limiter.limit("30/minute")
-def get_corpus_tree(request: Request):
+async def get_corpus_tree(request: Request):
     """获取知识库目录树。
 
     返回完整目录结构，每个文件节点携带 size / created_at 属性。
     文件展示名已自动剥除 UUID_ 前缀，前端直接渲染即可。
     """
     try:
-        ownership_map = get_indexed_file_ownership_map()
+        ownership_map = await UploadService.get_indexed_file_ownership_map()
 
         corpus_dir = Path(request.app.state.config.system_config.corpus_dir)
-        root = (
-            _build_tree(corpus_dir, corpus_dir, ownership_map)
-            if corpus_dir.exists()
-            else None
-        )
+        root = None
+        if corpus_dir.exists():
+            root = await run_in_pool(
+                get_download_pool(),
+                _build_tree,
+                corpus_dir,
+                corpus_dir,
+                ownership_map,
+            )
 
         return BaseSuccessResponse[CorpusTreeData](
             code=ErrorCode.OK,
@@ -178,14 +178,14 @@ def get_corpus_tree(request: Request):
 async def delete_corpus_file(file_id: str, request: Request):
     """删除当前用户自己上传且已入库的文件。"""
     user_id = request.state.client.user_id
-    record = await run_in_pool(get_database_pool(), get_indexed_upload_record, file_id)
-    if record is None or record["user_id"] != user_id:
+    record = await UploadService.get_indexed_upload_record(file_id)
+    if record is None or record.user_id != user_id:
         return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
             error_msg="文件不存在或无权删除",
         )
 
-    file_path = Path(record["file_path"]).resolve()
+    file_path = Path(record.file_path).resolve()
     corpus_dir = Path(request.app.state.config.system_config.corpus_dir).resolve()
     if not file_path.is_relative_to(corpus_dir):
         return EmptyFailedResponse.from_error(
@@ -208,9 +208,7 @@ async def delete_corpus_file(file_id: str, request: Request):
             code=ErrorCode.UPLOAD.UPLOAD_FAILED,
             error_msg="删除文件失败，请重试",
         )
-    await run_in_pool(
-        get_database_pool(),
-        update_upload_record,
+    await UploadService.update_upload_record(
         file_id,
         status="deleted",
         finished=True,
@@ -222,16 +220,14 @@ async def delete_corpus_file(file_id: str, request: Request):
 @limiter.limit("30/minute")
 async def download_corpus_file(file_id: str, request: Request):
     """下载已入库的知识库文件；knowledge base is shared among authenticated users."""
-    record = await run_in_pool(
-        get_database_pool(), get_indexed_upload_download_record, file_id
-    )
+    record = await UploadService.get_indexed_upload_download_record(file_id)
     if record is None:
         return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
             error_msg="文件不存在或不可下载",
         )
 
-    file_path = Path(record["file_path"]).resolve()
+    file_path = Path(record.file_path).resolve()
     corpus_dir = Path(request.app.state.config.system_config.corpus_dir).resolve()
     if not file_path.is_relative_to(corpus_dir) or not file_path.is_file():
         return EmptyFailedResponse.from_error(
@@ -240,10 +236,8 @@ async def download_corpus_file(file_id: str, request: Request):
         )
 
     disk_name = _UUID_PREFIX.sub("", file_path.name)
-    safe_user_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", record["user_name"]).strip(
-        " ."
-    )
-    download_name = f"{record['user_id']}-{safe_user_name or 'unknown'}_{disk_name}"
+    safe_user_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", record.user_name).strip(" .")
+    download_name = f"{record.user_id}-{safe_user_name or 'unknown'}_{disk_name}"
     content = await run_in_pool(get_download_pool(), file_path.read_bytes)
     return BaseSuccessResponse[CorpusFileDownloadData](
         code=ErrorCode.OK,

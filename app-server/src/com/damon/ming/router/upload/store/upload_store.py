@@ -1,6 +1,7 @@
 # app-server/src/com/damon/ming/router/upload/store/upload_store.py
 """上传操作审计记录持久化。"""
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
@@ -13,7 +14,57 @@ from src.com.damon.ming.log import pin
 logger = pin("upload.store")
 
 
-def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, dict]:
+@dataclass(frozen=True)
+class ProcessingUploadRecord:
+    """上传恢复流程使用的上传记录。"""
+
+    file_id: str
+    file_sha256: str | None
+    file_path: str | None
+
+
+@dataclass(frozen=True)
+class UserSummaryUploadRecord:
+    """文件总体摘要使用的来源文件信息。"""
+
+    file_path: str
+    file_sha256: str | None
+
+
+@dataclass(frozen=True)
+class IndexedUploadRecord:
+    """已入库文件的所有权和磁盘位置。"""
+
+    file_id: str
+    user_id: int
+    file_path: str
+
+
+@dataclass(frozen=True)
+class IndexedUploadDownloadRecord(IndexedUploadRecord):
+    """已入库文件下载所需信息。"""
+
+    user_name: str
+
+
+@dataclass(frozen=True)
+class UploaderInfo:
+    """文件来源上传者信息。"""
+
+    user_id: int
+    user_name: str
+
+
+@dataclass(frozen=True)
+class FileOwnership:
+    """文件所有权映射值，用于知识库目录展示。"""
+
+    owner_id: int
+    file_id: str
+    file_sha256: str | None
+
+
+def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, UploaderInfo]:
     """批量读取已索引文件的上传者 user_id 和注册姓名。"""
     unique_file_ids = list(dict.fromkeys(file_id for file_id in file_ids if file_id))
     if not unique_file_ids:
@@ -42,10 +93,10 @@ def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, dict]:
                 .all()
             )
         return {
-            row["file_id"]: {
-                "user_id": row["user_id"],
-                "user_name": row["user_name"],
-            }
+            row["file_id"]: UploaderInfo(
+                user_id=row["user_id"],
+                user_name=row["user_name"],
+            )
             for row in rows
         }
     except Exception as exc:
@@ -57,7 +108,7 @@ def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, dict]:
         return {}
 
 
-def get_indexed_file_ownership_map() -> dict[str, dict]:
+def get_indexed_file_ownership_map() -> dict[str, FileOwnership]:
     """查询已入库文件的所有权信息，按文件路径索引。"""
     try:
         with get_default_db().engine.connect() as conn:
@@ -74,11 +125,11 @@ def get_indexed_file_ownership_map() -> dict[str, dict]:
                 .all()
             )
         return {
-            row["file_path"]: {
-                "owner_id": row["user_id"],
-                "file_id": row["file_id"],
-                "file_sha256": row["file_sha256"],
-            }
+            row["file_path"]: FileOwnership(
+                owner_id=row["user_id"],
+                file_id=row["file_id"],
+                file_sha256=row["file_sha256"],
+            )
             for row in rows
             if row["file_path"]
         }
@@ -86,14 +137,12 @@ def get_indexed_file_ownership_map() -> dict[str, dict]:
         return {}
 
 
-def get_user_summary_upload_records(user_id: int) -> list[dict]:
+def get_user_summary_upload_records(user_id: int) -> list[UserSummaryUploadRecord]:
     """读取当前用户可用于摘要的已入库文件记录。"""
     with get_default_db().engine.connect() as conn:
         rows = (
             conn.execute(
                 select(
-                    upload_records.c.file_id,
-                    upload_records.c.file_name,
                     upload_records.c.file_path,
                     upload_records.c.file_sha256,
                 )
@@ -107,10 +156,10 @@ def get_user_summary_upload_records(user_id: int) -> list[dict]:
             .mappings()
             .all()
         )
-    return [dict(row) for row in rows]
+    return [UserSummaryUploadRecord(**row) for row in rows]
 
 
-def get_indexed_upload_record(file_id: str) -> dict | None:
+def get_indexed_upload_record(file_id: str) -> IndexedUploadRecord | None:
     """读取已入库文件记录，用于所有权校验后删除。"""
     with get_default_db().engine.connect() as conn:
         row = (
@@ -129,14 +178,12 @@ def get_indexed_upload_record(file_id: str) -> dict | None:
         )
     if row is None:
         return None
-    return {
-        "file_id": row["file_id"],
-        "user_id": row["user_id"],
-        "file_path": row["file_path"],
-    }
+    return IndexedUploadRecord(**row)
 
 
-def get_indexed_upload_download_record(file_id: str) -> dict | None:
+def get_indexed_upload_download_record(
+    file_id: str,
+) -> IndexedUploadDownloadRecord | None:
     """读取已入库文件下载信息和上传者姓名。"""
     with get_default_db().engine.connect() as conn:
         row = (
@@ -162,12 +209,7 @@ def get_indexed_upload_download_record(file_id: str) -> dict | None:
         )
     if row is None:
         return None
-    return {
-        "file_id": row["file_id"],
-        "user_id": row["user_id"],
-        "file_path": row["file_path"],
-        "user_name": row["user_name"],
-    }
+    return IndexedUploadDownloadRecord(**row)
 
 
 def create_upload_records(records: list[dict]) -> None:
@@ -232,7 +274,7 @@ def update_upload_record(
         raise
 
 
-def get_processing_upload_records() -> list[dict] | None:
+def get_processing_upload_records() -> list[ProcessingUploadRecord] | None:
     """读取未到终态的上传记录；查询失败返回 None，禁止据此清理磁盘文件。"""
     try:
         with get_default_db().engine.connect() as conn:
@@ -243,10 +285,7 @@ def get_processing_upload_records() -> list[dict] | None:
                     upload_records.c.file_path,
                 ).where(upload_records.c.status == "processing")
             ).fetchall()
-        return [
-            {"file_id": row[0], "file_sha256": row[1], "file_path": row[2]}
-            for row in rows
-        ]
+        return [ProcessingUploadRecord(*row) for row in rows]
     except Exception as exc:
         logger.error("查询未完成上传审计记录失败 | error=%s", exc)
         return None

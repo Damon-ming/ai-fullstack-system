@@ -76,8 +76,8 @@ async def _build_prompt_messages(
                 snippet=reference.snippet,
                 uploader=(
                     ChatReferenceUploaderData(
-                        userId=uploader["user_id"],
-                        name=uploader["user_name"],
+                        userId=uploader.user_id,
+                        name=uploader.user_name,
                     )
                     if uploader
                     else None
