@@ -33,10 +33,10 @@ roles:
   #   options:
   #     temperature: 0.1
   #     top_p: 0.9
-  # 可选 3B 摘要角色；切换前还需核算 RAG 全流程超时预算。
+  # 当前使用 3B 摘要模型；单次调用预算需小于 RAG 全流程超时。
   summary:
     api_key: ak_inference_004
-    timeout_seconds: 20
+    timeout_seconds: 45
     model_name: qwen2.5-3B-instruct
     max_model_len: "${model.max_model_len}"
     options:

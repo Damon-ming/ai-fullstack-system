@@ -3,8 +3,8 @@
 
 rag:
   # 返回给主推理模型的参考上下文 token 上限；超限时摘要或截断。
-  context_max_tokens: 1024
-  execution_timeout_seconds: 30  # 检索、上下文构造与主推理预算，含等待并发槽；不含护栏
+  context_max_tokens: 2048
+  execution_timeout_seconds: 120  # 检索、上下文构造与主推理预算，含等待并发槽；不含护栏
   max_concurrency: 3  # RAG 上下文处理阶段最大并发数
   retry_ms: 3000  # SSE 断连重连间隔（毫秒）
   prompt:
