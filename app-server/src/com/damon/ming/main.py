@@ -48,6 +48,7 @@ from src.com.damon.ming.router.corpus import corpus_router
 from src.com.damon.ming.router.encryption import encryption_router
 from src.com.damon.ming.router.history import history_router
 from src.com.damon.ming.router.rag import rag_router
+from src.com.damon.ming.router.summary import summary_router
 from src.com.damon.ming.router.upload import upload_router
 
 logger = pin("app.main")
@@ -91,6 +92,7 @@ app.include_router(upload_router.router)
 app.include_router(history_router.router)
 app.include_router(corpus_router.router)
 app.include_router(rag_router.router)
+app.include_router(summary_router.router)
 logger.info("应用路由初始化完成")
 
 # ---- 全局异常处理器 ---------------------------------------------------

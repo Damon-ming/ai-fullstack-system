@@ -86,6 +86,30 @@ def get_indexed_file_ownership_map() -> dict[str, dict]:
         return {}
 
 
+def get_user_summary_upload_records(user_id: int) -> list[dict]:
+    """读取当前用户可用于摘要的已入库文件记录。"""
+    with get_default_db().engine.connect() as conn:
+        rows = (
+            conn.execute(
+                select(
+                    upload_records.c.file_id,
+                    upload_records.c.file_name,
+                    upload_records.c.file_path,
+                    upload_records.c.file_sha256,
+                )
+                .where(
+                    upload_records.c.user_id == user_id,
+                    upload_records.c.status.in_(["indexed", "duplicate"]),
+                    upload_records.c.file_path.is_not(None),
+                )
+                .order_by(upload_records.c.created_at.asc())
+            )
+            .mappings()
+            .all()
+        )
+    return [dict(row) for row in rows]
+
+
 def get_indexed_upload_record(file_id: str) -> dict | None:
     """读取已入库文件记录，用于所有权校验后删除。"""
     with get_default_db().engine.connect() as conn:

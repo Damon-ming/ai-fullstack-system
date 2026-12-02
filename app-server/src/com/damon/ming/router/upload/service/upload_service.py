@@ -1,9 +1,14 @@
 # app-server/src/com/damon/ming/router/upload/service/upload_service.py
+from __future__ import annotations
+
 import asyncio
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from fastapi import UploadFile
-from src.com.damon.ming.ai.rag.corpus.index_service import KnowledgeIndexService
+
+if TYPE_CHECKING:
+    from src.com.damon.ming.ai.rag.corpus.index_service import KnowledgeIndexService
 from src.com.damon.ming.app.thread_pools import get_database_pool, run_in_pool
 from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
@@ -17,6 +22,9 @@ from src.com.damon.ming.router.upload.service.upload_audit_repository import (
 )
 from src.com.damon.ming.router.upload.service.upload_audit_repository import (
     get_indexed_file_uploaders as query_indexed_file_uploaders,
+)
+from src.com.damon.ming.router.upload.service.upload_audit_repository import (
+    get_user_summary_upload_records as query_user_summary_upload_records,
 )
 from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
@@ -39,6 +47,13 @@ class UploadService:
             return {}
         return await run_in_pool(
             get_database_pool(), query_indexed_file_uploaders, file_ids
+        )
+
+    @staticmethod
+    async def get_user_files(user_id: int) -> list[dict]:
+        """读取当前用户的已上传文件记录。"""
+        return await run_in_pool(
+            get_database_pool(), query_user_summary_upload_records, user_id
         )
 
     @staticmethod
