@@ -10,8 +10,7 @@ scripts/download-models.py —— 一键下载所有 AI 模型（Python 版，�
     python scripts/download-models.py --upgrade-models # 仅下载可选升级模型
 
 环境变量：
-    MODELS_DIR    模型根目录（可选覆盖，默认读取项目根目录 .env 的 DATA_DIR/models）
-    DATA_DIR      宿主机数据根目录；未导出时从项目根目录 .env 读取
+    MODEL_ROOT_DIR 必须在项目根目录 .env 中配置，作为模型下载目录
     HF_ENDPOINT   镜像站（默认 https://hf-mirror.com）
 """
 
@@ -94,22 +93,21 @@ def get_download_manifest(*, upgrade: bool = False) -> str:
 
 
 def get_models_dir() -> Path:
-    """获取宿主机模型目录，默认与 Compose 的 DATA_DIR/models 挂载源一致。"""
-    models_dir = os.environ.get("MODELS_DIR")
-    if models_dir and models_dir.strip():
-        return Path(models_dir).expanduser()
-
-    data_dir = os.environ.get("DATA_DIR") or _read_project_env("DATA_DIR")
-    if not data_dir:
+    """严格读取项目根目录 .env 的 MODEL_ROOT_DIR 作为模型下载目录。"""
+    model_root_dir = _read_project_env("MODEL_ROOT_DIR")
+    if not model_root_dir:
         raise ValueError(
-            "未找到 DATA_DIR。请在项目根目录 .env 中配置 DATA_DIR，"
-            "或设置 MODELS_DIR 覆盖模型下载目录。"
+            "项目根目录 .env 中必须配置非空的 MODEL_ROOT_DIR 作为模型下载目录。"
         )
+    return _resolve_project_path(model_root_dir)
 
-    path = Path(data_dir).expanduser()
+
+def _resolve_project_path(value: str) -> Path:
+    """展开用户目录，并将相对路径按项目根目录解析。"""
+    path = Path(value).expanduser()
     if not path.is_absolute():
         path = Path(__file__).resolve().parents[1] / path
-    return path / "models"
+    return path.resolve()
 
 
 def _read_project_env(name: str) -> str | None:
@@ -200,7 +198,6 @@ def main():
     parser.add_argument(
         "--upgrade-models", action="store_true", help="仅下载可选升级模型"
     )
-    parser.add_argument("--models-dir", type=str, help="自定义模型根目录")
     parser.add_argument(
         "--if-missing",
         action="store_true",
@@ -213,10 +210,17 @@ def main():
     )
     args = parser.parse_args()
 
-    models_dir = Path(args.models_dir) if args.models_dir else get_models_dir()
+    try:
+        models_dir = get_models_dir()
+    except ValueError as exc:
+        parser.error(str(exc))
 
     if args.upgrade_if_missing and (
-        args.if_missing or args.all or args.vllm or args.embedding or args.rerank
+        args.if_missing
+        or args.all
+        or args.vllm
+        or args.embedding
+        or args.rerank
         or args.upgrade_models
     ):
         parser.error("--upgrade-if-missing 不能与其他筛选参数同时使用")
@@ -226,17 +230,25 @@ def main():
         parser.error("--if-missing 不能与分类筛选参数同时使用")
 
     marker_path = models_dir / (
-        UPGRADE_DOWNLOAD_MARKER_NAME if args.upgrade_if_missing else DOWNLOAD_MARKER_NAME
+        UPGRADE_DOWNLOAD_MARKER_NAME
+        if args.upgrade_if_missing
+        else DOWNLOAD_MARKER_NAME
     )
     manifest = get_download_manifest(upgrade=args.upgrade_if_missing)
-    if (args.if_missing or args.upgrade_if_missing) and marker_path.is_file():
-        if marker_path.read_text(encoding="utf-8") == manifest:
-            print(f"模型已完成首次下载，跳过: {models_dir}")
-            return 0
+    if (
+        (args.if_missing or args.upgrade_if_missing)
+        and marker_path.is_file()
+        and marker_path.read_text(encoding="utf-8") == manifest
+    ):
+        print(f"模型已完成首次下载，跳过: {models_dir}")
+        return 0
 
     # 如果没有任何 --xxx 标记，下载全部
     no_filter = args.all or not (
-        args.vllm or args.embedding or args.rerank or args.upgrade_models
+        args.vllm
+        or args.embedding
+        or args.rerank
+        or args.upgrade_models
         or args.upgrade_if_missing
     )
 
