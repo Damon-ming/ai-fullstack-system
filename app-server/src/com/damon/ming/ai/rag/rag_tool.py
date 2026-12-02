@@ -129,7 +129,9 @@ class RagChoreographer:
             config=self.config.get_tokenizer_config(),
             embedding_tokenizer=self.embedder.get_tokenizer(),
         )
-        self.llm_tokenizer: BaseTokenizer = self.tokenizer_manager.get_llm_tokenizer()
+        self.llm_tokenizer: BaseTokenizer = (
+            self.tokenizer_manager.get_qwen2_5_tokenizer()
+        )
         # BM25 词语分词器（中文关键词检索）
         self.bm25_tokenizer = self.tokenizer_manager.get_bm25_tokenizer()
         embedding_tokenizer = (

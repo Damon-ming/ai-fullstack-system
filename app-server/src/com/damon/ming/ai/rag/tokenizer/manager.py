@@ -46,6 +46,9 @@ class RagTokenizers:
     def get_llm_tokenizer(self) -> BaseTokenizer:
         return cast(BaseTokenizer, self._get("llm_counter"))
 
+    def get_qwen2_5_tokenizer(self) -> BaseTokenizer:
+        return cast(BaseTokenizer, self._get("qwen2_5_counter"))
+
     def get_bm25_tokenizer(self) -> BaseWordTokenizer:
         return cast(BaseWordTokenizer, self._get("bm25_searcher"))
 

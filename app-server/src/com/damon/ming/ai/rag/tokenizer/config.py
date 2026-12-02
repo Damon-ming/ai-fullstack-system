@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from src.com.damon.ming.ai.rag.tokenizer.params import (
+    HuggingFaceTokenizerParams,
     JiebaTokenizerParams,
     TiktokenTokenizerParams,
     TokenizerParams,
@@ -56,6 +57,8 @@ class TokenizerConfig:
             raise TypeError("分词器 params 必须是键值对象")
         if engine == "tiktoken":
             return TiktokenTokenizerParams(encoding_name=raw.get("encoding_name"))
+        if engine == "huggingface":
+            return HuggingFaceTokenizerParams(model_dir=raw.get("model_dir"))
         if engine == "jieba":
             return JiebaTokenizerParams(
                 user_dict_paths=TokenizerConfig._discover_jieba_dict_paths(

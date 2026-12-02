@@ -22,6 +22,7 @@ from src.com.damon.ming.ai.rag.tokenizer.config import TokenizerConfig
 from src.com.damon.ming.ai.rag.tokenizer.embedding_tokenizer import EmbeddingTokenizer
 from src.com.damon.ming.ai.rag.tokenizer.params import (
     EmbeddingTokenizerParams,
+    HuggingFaceTokenizerParams,
     JiebaTokenizerParams,
     TiktokenTokenizerParams,
     TokenizerParams,
@@ -67,6 +68,9 @@ def list_engines() -> list[str]:
 
 
 # ── 触发注册（必须放在注册器定义之后）──────────────────────────────
+from src.com.damon.ming.ai.rag.tokenizer.huggingface_tokenizer import (
+    HuggingFaceTokenizer,
+)
 from src.com.damon.ming.ai.rag.tokenizer.jieba_tokenizer import JiebaTokenizer
 from src.com.damon.ming.ai.rag.tokenizer.tiktoken_tokenizer import TiktokenTokenizer
 
@@ -85,6 +89,8 @@ __all__ = [
     "BaseWordTokenizer",
     "EmbeddingTokenizer",
     "EmbeddingTokenizerParams",
+    "HuggingFaceTokenizer",
+    "HuggingFaceTokenizerParams",
     "JiebaTokenizer",
     "JiebaTokenizerParams",
     "TiktokenTokenizer",

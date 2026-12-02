@@ -1,11 +1,16 @@
 # app-server/src/com/damon/ming/app/config/ai/rag/modules/tokenizer.yaml
 # tokenizer 模块配置。
-# llm_counter 当前使用 cl100k_base；生成模型变更后需与模型 tokenizer 对齐。
+# llm_counter 保留旧的 tiktoken 计数器，供切换和对照。
+# qwen2_5_counter 使用当前摘要模型的 tokenizer 计算摘要及 RAG 参考资料预算。
 roles:
   llm_counter:
     tokenizer_engine: tiktoken
     params:
       encoding_name: cl100k_base
+  qwen2_5_counter:
+    tokenizer_engine: huggingface
+    params:
+      model_dir: "${MODEL_DIR}/inference/Qwen2.5-3B-Instruct"
   bm25_searcher:
     tokenizer_engine: jieba
     params:

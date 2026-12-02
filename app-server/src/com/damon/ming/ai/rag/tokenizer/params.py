@@ -20,6 +20,17 @@ class TiktokenTokenizerParams(TokenizerParams):
 
 
 @dataclass(frozen=True, kw_only=True)
+class HuggingFaceTokenizerParams(TokenizerParams):
+    """本地 Hugging Face 模型 tokenizer 的目录。"""
+
+    model_dir: str
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.model_dir, str) or not self.model_dir.strip():
+            raise ValueError("model_dir 必须是非空字符串")
+
+
+@dataclass(frozen=True, kw_only=True)
 class JiebaTokenizerParams(TokenizerParams):
     """jieba 已解析的用户词典路径。"""
 
@@ -58,6 +69,7 @@ class TokenizerRoleParams:
             raise ValueError("tokenizer_engine 必须是非空字符串")
         expected_type = {
             "tiktoken": TiktokenTokenizerParams,
+            "huggingface": HuggingFaceTokenizerParams,
             "jieba": JiebaTokenizerParams,
         }.get(self.tokenizer_engine)
         if expected_type is None:
