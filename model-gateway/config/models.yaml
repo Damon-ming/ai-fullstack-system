@@ -4,10 +4,18 @@
 models:
   qwen2.5-1.5B-instruct:
     max_model_len: 4096
+  qwen2.5-14B-instruct:
+    max_model_len: 8192
   qwen2.5-0.5B-instruct:
     max_model_len: 2048
+  qwen2.5-3B-instruct:
+    max_model_len: 4096
   qwen3guard-gen-0.6b:
     max_model_len: 4096
   BAAI/bge-m3:
     max_model_len: 8192
     dimension: 1024
+  # 原生输出 2560 维；app-server 使用独立的 halfvec 表与 HNSW 索引。
+  Qwen/Qwen3-Embedding-4B:
+    max_model_len: 8192
+    dimension: 2560

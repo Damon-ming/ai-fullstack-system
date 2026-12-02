@@ -1,6 +1,5 @@
+# app-server/src/com/damon/ming/ai/rag/rerank/params.py
 """Runtime parameters consumed by reranker implementations."""
-
-from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
@@ -19,11 +18,14 @@ class RerankerParams:
     max_windows_per_node: int
     include_heading: bool
     heading_prefix_template: str
+    engine: str
     score_threshold: float | None = None
     device: str | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        if not isinstance(self.engine, str) or not self.engine.strip():
+            raise ValueError("engine 必须是非空字符串")
         if not isinstance(self.model_name, str) or not self.model_name.strip():
             raise ValueError("model_name 必须是非空字符串")
         if type(self.top_k) is not int or self.top_k <= 0:

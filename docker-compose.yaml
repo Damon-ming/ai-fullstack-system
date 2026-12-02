@@ -13,8 +13,8 @@
 #  以下仅容器内访问（expose，不映射宿主机）：
 #  8000                    app-server             8000    后端API
 #  8080                    model-gateway         8080    网关
-#  8000×2                  vllm-inferences-001/002  8000 主推理和摘要实例
-#  8000                    vllm-embedding         8000    RAG embedding
+#  8000×2                  vllm-inferences-003/004  8000 主推理和摘要实例
+#  8000                    vllm-embeddings-002    8000    RAG embedding
 #
 # 生成推理后端选择；embedding 固定使用独立 vLLM 服务：
 #   INFERENCE_SERVER=vllm    → 启动 vLLM 集群 + Gateway
@@ -25,13 +25,8 @@
 # Linux 一键部署（生成 Compose 参数、首次下载模型、构建并启动）：
 #   INFERENCE_SERVER=vllm SERVER_BUILD_ENV=1 FRONTEND_BUILD_ENV=1 bash scripts/deploy.sh
 #
-#   开发（vLLM 推理 + vLLM embedding，需 GPU）:
-#     SERVER_BUILD_ENV=1 FRONTEND_BUILD_ENV=1 docker compose up -d --build
-#
-#   部署（vLLM 推理 + vLLM embedding）:
-#     SERVER_BUILD_ENV=1 FRONTEND_BUILD_ENV=1 INFERENCE_SERVER=vllm docker compose up -d --build
-#   deploy.sh 首次下载模型成功后会记录标记，后续部署自动跳过下载。
-#   脚本会用 sudo env 显式传递构建变量，并执行 --build 和 --remove-orphans。
+#   deploy.sh 按默认与升级模型分别记录下载标记，后续部署自动跳过。
+#   脚本启用当前升级服务的 Compose profile，并执行 --build 和 --remove-orphans。
 #
 #   停止:
 #     docker compose down

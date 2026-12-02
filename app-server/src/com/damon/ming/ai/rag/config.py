@@ -33,6 +33,19 @@ class RagModuleConfig:
     def get_constructor_config(self) -> dict[str, Any]:
         return self._sections["constructor"]
 
+    def get_reranker_role(self) -> str:
+        return self._active_role("rerank")
+
+    def _active_role(self, section: str) -> str:
+        config = self._sections[section]
+        role = config.get("active_role")
+        roles = config.get("roles")
+        if not isinstance(role, str) or not role.strip():
+            raise ValueError(f"RAG {section}.active_role 必须是非空字符串")
+        if not isinstance(roles, dict) or role not in roles:
+            raise ValueError(f"RAG {section}.active_role 未在 roles 中配置: {role}")
+        return role
+
     def get_reranker_config(self) -> dict[str, Any]:
         return self._sections["rerank"]
 

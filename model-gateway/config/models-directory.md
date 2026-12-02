@@ -22,6 +22,12 @@
 # └── rerank/                 ← Rerank 模型（本地路径）
 #     └── bge-reranker-v2-m3/
 #
+# 当前升级模型由 deploy.sh 按需下载；也可单独运行 python scripts/download-models.py --upgrade-if-missing：
+#   inference/Qwen2.5-14B-Instruct/
+#   inference/Qwen2.5-3B-Instruct/
+#   embedding/ 中 Qwen/Qwen3-Embedding-4B 的 HuggingFace Hub 缓存
+#   rerank/Qwen3-Reranker-4B/
+#
 # 下载方式：
 #   - 项目根目录安装 huggingface-hub 后，运行 python scripts/download-models.py，
 #     会按 .env 中的 DATA_DIR 下载当前部署需要的模型。

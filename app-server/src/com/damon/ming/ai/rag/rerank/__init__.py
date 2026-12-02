@@ -51,6 +51,7 @@ def list_engines() -> list[str]:
 
 # ── 触发注册（必须放在注册器定义之后）──────────────────────────────
 from src.com.damon.ming.ai.rag.rerank.cross_encoder_reranker import CrossEncoderReranker
+from src.com.damon.ming.ai.rag.rerank.qwen3_reranker import Qwen3Reranker
 
 
 def create_rerankers(config: dict[str, object]):
@@ -65,6 +66,7 @@ def create_rerankers(config: dict[str, object]):
 __all__ = [
     "BaseReranker",
     "CrossEncoderReranker",
+    "Qwen3Reranker",
     "RerankConfig",
     "RerankerParams",
     "create_rerankers",

@@ -120,7 +120,7 @@ class RagChoreographer:
 
         # 步骤1：使用 AppInitializer 装配并注入的 embedding gateway。
         self.embedding_gateway = embedding_gateway
-        self.embedder = self.embedding_gateway.get_bge_m3()
+        self.embedder = self.embedding_gateway.get_qwen3_embedding_4b()
         embedding_max_document_tokens = self.embedder.max_document_tokens
         embedding_dimension = self.embedder.dimension
 
@@ -154,9 +154,11 @@ class RagChoreographer:
             config=self.config.get_summary_config(),
         )
 
-        # 步骤5：启动时加载 BGE-Reranker-v2-M3，避免首次请求时产生加载延迟
+        # 步骤5：启动时加载当前选中的重排模型，避免首次请求时产生加载延迟
         self.reranker_manager = create_rerankers(self.config.get_reranker_config())
-        self.reranker: BaseReranker = self.reranker_manager.get_bge_reranker_v2_m3()
+        reranker_role = self.config.get_reranker_role()
+        self.reranker: BaseReranker = self.reranker_manager.get(reranker_role)
+        logger.info("RAG reranker role: %s", reranker_role)
 
         # 步骤6：BM25 索引由知识库和稀疏检索器共享。
         self.bm25_index = BM25Index(tokenizer=self.bm25_tokenizer.tokenize)

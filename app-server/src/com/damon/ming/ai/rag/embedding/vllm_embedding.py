@@ -46,6 +46,16 @@ class VllmEmbedding(BaseEmbeddingService):
             api_key=self._api_key,
             timeout=self._timeout,
         )
+        # 网关自身就绪不代表所选 embedding 上游已加载完模型。
+        # 启动时通过当前 role 的 key 检查上游；失败则让容器重启后重试，
+        # 避免知识库首次向量补录失败后仍对外提供空索引。
+        models = self._client.with_options(timeout=10, max_retries=0).models.list()
+        available_models = {model.id for model in models.data}
+        if params.model_name not in available_models:
+            raise RuntimeError(
+                f"Embedding 上游未提供配置的模型 {params.model_name}；"
+                f"可用模型: {sorted(available_models)}"
+            )
         logger.info(
             "[VllmEmbedding] 初始化成功 | model=%s | url=%s | "
             "max_model_len=%s | max_document_tokens=%s",

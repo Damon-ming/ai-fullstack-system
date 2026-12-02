@@ -43,7 +43,7 @@
          │
     ┌────┴────────────┬────────────┬───────────┐
     ▼                ▼            ▼           ▼
-vllm-inferences-001 vllm-inferences-002 vllm-guardrail vllm-embedding
+vllm-inferences-001 vllm-inferences-002 vllm-guardrail vllm-embeddings-001
   Qwen2.5-1.5B       Qwen2.5-0.5B     Qwen3Guard     BGE-M3
     (主推理)           (摘要)           (护栏)       (向量)
 ```
@@ -146,7 +146,7 @@ ai-fullstack-system/
 | vllm-inferences-001（主推理） | Qwen2.5-1.5B-Instruct | 0.4 | ~6.4 GB |
 | vllm-inferences-002（摘要） | Qwen2.5-0.5B-Instruct | 0.3 | ~4.8 GB |
 | vllm-guardrail | Qwen3Guard-Gen-0.6B | 0.1 | ~1.6 GB |
-| vllm-embedding | BAAI/bge-m3 | 0.1（可配置） | ~1.6 GB |
+| vllm-embeddings-001 | BAAI/bge-m3 | 0.1（可配置） | ~1.6 GB |
 | **合计** | | **0.9** | **~14.4 GB** |
 
 主推理、摘要、护栏和 embedding 分别使用独立 vLLM 服务。四个 vLLM 进程共用 GPU，需为驱动、CUDA context 和其他进程留出空间。embedding 服务可通过 `.env` 中的 `EMBEDDING_GPU_MEMORY_UTILIZATION` 调整。
@@ -180,7 +180,7 @@ ${DATA_DIR}/                          # 默认 /root/damon
 | web-app (serve) | nginx:alpine | — | 前端静态资源 |
 | postgres | pgvector/pgvector:0.8.7-pg16-bookworm | — | PostgreSQL 16 + pgvector 数据库 |
 | vllm-inferences-001/002、vllm-guardrail | vllm/vllm-openai:v0.17.0 | — | 主推理池 / 摘要池 / 护栏池 |
-| vllm-embedding | vllm/vllm-openai:v0.17.0 | — | BGE-M3 pooling embedding |
+| vllm-embeddings-001 | vllm/vllm-openai:v0.17.0 | — | BGE-M3 pooling embedding |
 
 ### 健康检查
 
@@ -193,7 +193,7 @@ ${DATA_DIR}/                          # 默认 /root/damon
 | model-gateway | `GET /docs` | 10s | 5s | 3 | — |
 | vllm-inferences-001/002 | `GET /health` | 15s | 10s | 3 | 120~300s |
 | vllm-guardrail | `GET /health` | 15s | 10s | 3 | 180s |
-| vllm-embedding | `GET /health` | 15s | 10s | 3 | 300s |
+| vllm-embeddings-001 | `GET /health` | 15s | 10s | 3 | 300s |
 
 vLLM 实例的 `start_period` 根据模型大小设定（7B 模型 300s，小模型 120s），确保模型加载期间不被判定为不健康。
 
@@ -272,6 +272,22 @@ sudo docker compose down
 vLLM 的 `--max-model-len` 从 `model-gateway/config/models.yaml` 导出；修改模型窗口后，需重新生成 `model-gateway/model-gateway-models.env` 并重启对应服务。app-server 启动时从 model-gateway 接口读取同一份模型窗口，用于推理请求和 embedding 输入长度校验。
 
 Embedding 固定由独立的 vLLM 服务运行，并通过 model-gateway 路由；`INFERENCE_SERVER` 只选择生成推理后端。
+
+### 模型切换与旧模型调试
+
+当前配置选择 Qwen2.5-14B 主推理、Qwen2.5-3B 摘要、Qwen3-Embedding-4B 和 Qwen3-Reranker-4B。`bash scripts/deploy.sh` 会按独立下载标记补齐升级模型，并启用对应 vLLM profile。旧 BGE embedding 和 reranker 的配置与 `get_bge_m3()`、`get_bge_reranker_v2_m3()` 方法仍保留。
+
+```bash
+# 需要手动预下载时使用；一键部署也会按需下载
+python3 scripts/download-models.py --upgrade-if-missing
+
+# 检查升级服务的 Compose 配置
+docker compose --profile upgrade-inference --profile upgrade-summary --profile upgrade-embedding config --quiet
+```
+
+要切回 BGE，将 `rag_tool.py` 中的 `get_qwen3_embedding_4b()` 改为 `get_bge_m3()`，将 `modules/rerank.yaml` 的 `active_role` 改为 `bge_reranker_v2_m3`，并在 `model-gateway/docker-compose.yaml` 中选择旧的 inference 与 embedding Compose 文件，移除单独的 guardrail include（旧 inference 文件已经包含它）。主推理和摘要在 `inference-config.yaml` 选择对应的旧模型与 API key。app-server 启动时通过所选 embedding role 的网关 key 检查上游模型就绪，无需在 Compose 中依赖具体模型容器。pgvector 只使用 `rag_documents` 一张表；切换 embedding 模型前须停止 app-server 并删除该表，重启时会按新模型维度重建并对语料重新生成向量。只清空表数据不会改变 `vector(1024)` 或 `halfvec(2560)` 的列类型。
+
+Qwen3 embedding 原生输出 2560 维，建表时使用 pgvector `halfvec(2560)` 与 HNSW；BGE-M3 使用 `vector(1024)`。Qwen3 reranker 使用 causal LM 的 yes/no 打分，旧 BGE 保持原有 CrossEncoder 实现。部署到单卡时，需要按实际显存核对各 vLLM 容器与 app-server 本地 reranker 的总占用。
 
 ## API 概览
 

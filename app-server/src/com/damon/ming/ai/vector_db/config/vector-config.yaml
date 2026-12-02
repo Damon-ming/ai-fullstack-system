@@ -3,10 +3,11 @@
 # embedding_dimension 由 VectorStoreManager 从当前 embedding 模型规格动态注入。
 
 # chroma:
-#   table_name: rag_documents  # Chroma 会将其用作 collection 名称
+#   table_name: rag_documents_chroma  # Chroma 会将其用作 collection 名称
 #   persist_directory: ./chroma
 
 pgvector:
+  # 切换 embedding 模型前须删除此表；启动时按新模型维度重建并重新向量化。
   table_name: rag_documents
   pool_min_conn: 2
   pool_max_conn: 10

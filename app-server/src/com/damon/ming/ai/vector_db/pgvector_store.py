@@ -147,12 +147,14 @@ class PGVectorStore(BaseVectorStore):
         """确保 pgvector 扩展、表、索引存在。"""
 
         dim = self.params.shared_params.embedding_dimension
+        vector_type = "halfvec" if dim > 2000 else "vector"
+        vector_ops = "halfvec_cosine_ops" if dim > 2000 else "vector_cosine_ops"
         table = self._table_name
         m = self.pgvector_params.hnsw_m
         ef = self.pgvector_params.hnsw_ef_construction
 
         # 参数范围校验
-        if not (1 <= dim <= 16000):
+        if not (1 <= dim <= 4000):
             raise ValueError(f"embedding_dimension 超出合理范围: {dim}")
         if not (1 <= m <= 100):
             raise ValueError(f"hnsw_m 超出合理范围: {m}")
@@ -166,12 +168,12 @@ class PGVectorStore(BaseVectorStore):
                 "  id        TEXT PRIMARY KEY,"
                 "  document  TEXT NOT NULL,"
                 "  metadata  JSONB NOT NULL DEFAULT '{}'::jsonb,"
-                f"  embedding vector({dim}) NOT NULL"
+                f"  embedding {vector_type}({dim}) NOT NULL"
                 ")"
             ),
             (
                 f"CREATE INDEX IF NOT EXISTS {table}_embedding_idx"
-                f"  ON {table} USING hnsw (embedding vector_cosine_ops)"
+                f"  ON {table} USING hnsw (embedding {vector_ops})"
                 f"  WITH (m = {m}, ef_construction = {ef})"
             ),
             (
@@ -216,11 +218,16 @@ class PGVectorStore(BaseVectorStore):
             )
 
         table = self._table_name
+        vector_type = (
+            "halfvec"
+            if self.params.shared_params.embedding_dimension > 2000
+            else "vector"
+        )
         # ON CONFLICT DO NOTHING：chunk_id 确定性生成，重复入库时幂等跳过，
         # 避免主键冲突导致整批插入回滚（启动重建 / 去重击穿场景）
         insert_sql = (
             f"INSERT INTO {table} (id, document, metadata, embedding) "  # nosec B608 — table 经 _sanitize_identifier 白名单校验
-            "VALUES (:id, :document, CAST(:metadata AS JSONB), CAST(:embedding AS vector)) "
+            f"VALUES (:id, :document, CAST(:metadata AS JSONB), CAST(:embedding AS {vector_type})) "
             "ON CONFLICT (id) DO NOTHING"
         )
 
@@ -249,14 +256,19 @@ class PGVectorStore(BaseVectorStore):
     ) -> list[TextNode]:
 
         table = self._table_name
+        vector_type = (
+            "halfvec"
+            if self.params.shared_params.embedding_dimension > 2000
+            else "vector"
+        )
         vec_literal = str(query_vector)
 
         where_clause, where_params = self._build_metadata_filter(metadata_filter)
         sql = (
-            "SELECT id, document, metadata, embedding <=> CAST(:vec AS vector) AS distance "
+            f"SELECT id, document, metadata, embedding <=> CAST(:vec AS {vector_type}) AS distance "
             f"FROM {table} "
             f"{where_clause} "  # nosec B608 — where_clause 用 bind params
-            "ORDER BY embedding <=> CAST(:vec AS vector) "
+            f"ORDER BY embedding <=> CAST(:vec AS {vector_type}) "
             "LIMIT :limit"
         )
 

@@ -9,7 +9,16 @@ roles:
     model_name: BAAI/bge-m3
     max_model_len: "${model.max_model_len}"
     dimension: "${model.dimension}"
-    api_key: ak_embedding
+    api_key: ak_embedding_001
     query_prefix: ""
     passage_prefix: ""
     batch_size: 32
+
+  qwen3_embedding_4b:
+    model_name: Qwen/Qwen3-Embedding-4B
+    max_model_len: "${model.max_model_len}"
+    dimension: "${model.dimension}"
+    api_key: ak_embedding_002
+    query_prefix: "Instruct: Retrieve relevant passages to answer the question\nQuery: "
+    passage_prefix: ""
+    batch_size: 16

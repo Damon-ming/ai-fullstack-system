@@ -13,19 +13,15 @@ from src.com.damon.ming.ai.rag.embedding.params import EmbeddingRoleParams
 
 
 class EmbeddingGateway:
-    """统一 embedding 入口，后端由启动配置装配。"""
+    """统一 embedding 入口，按需实例化已配置的角色。"""
 
     def __init__(
         self,
         roles: dict[str, EmbeddingRoleParams],
     ) -> None:
-        """按业务参数和网关参数装配各 embedding role。"""
-        from src.com.damon.ming.ai.rag.embedding.vllm_embedding import VllmEmbedding
-
-        self._models = {
-            role: VllmEmbedding(params.embedding, params.gateway)
-            for role, params in roles.items()
-        }
+        """保留已校验的角色参数，首次获取时再加载模型 tokenizer。"""
+        self._roles = dict(roles)
+        self._models: dict[str, BaseEmbeddingService] = {}
 
     @classmethod
     def from_mapping(
@@ -34,7 +30,7 @@ class EmbeddingGateway:
         *,
         base_url: str,
     ) -> EmbeddingGateway:
-        """解析 RAG embedding 配置并装配各角色的服务。"""
+        """解析 RAG embedding 配置并保存各角色的服务参数。"""
         config = EmbeddingConfig.from_mapping(
             raw,
             base_url=base_url,
@@ -42,11 +38,20 @@ class EmbeddingGateway:
         return cls(config.roles)
 
     def get(self, role: str) -> BaseEmbeddingService:
-        """获取角色对应的 embedding 服务。"""
-        try:
-            return self._models[role]
-        except KeyError as exc:
-            raise ValueError(f"未配置 embedding role: {role}") from exc
+        """首次访问时装配角色，后续调用复用同一实例。"""
+        if role not in self._roles:
+            raise ValueError(f"未配置 embedding role: {role}")
+        if role not in self._models:
+            from src.com.damon.ming.ai.rag.embedding.vllm_embedding import (
+                VllmEmbedding,
+            )
+
+            params = self._roles[role]
+            self._models[role] = VllmEmbedding(params.embedding, params.gateway)
+        return self._models[role]
 
     def get_bge_m3(self) -> BaseEmbeddingService:
         return self.get("bge_m3")
+
+    def get_qwen3_embedding_4b(self) -> BaseEmbeddingService:
+        return self.get("qwen3_embedding_4b")

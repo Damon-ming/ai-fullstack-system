@@ -4,11 +4,11 @@
 # 服务端窗口在此配置；app-server 的 embedding 运行规格由 RAG YAML 维护。
   # 独立使用新版本，避免升级现有生成模型池造成兼容性变化。
 services:
-  vllm-embedding:
+  vllm-embeddings-001:
     extends:
       file: docker-vllm-common.yaml
       service: vllm-base
-    container_name: vllm-embedding
+    container_name: vllm-embeddings-001
     environment:
       HF_HUB_CACHE: ${MODEL_ROOT_DIR}/embedding
     command: >
@@ -18,6 +18,6 @@ services:
       --hf-overrides '{"architectures":["BgeM3EmbeddingModel"]}'
       --max-model-len ${BAAI_BGE_M3_MAX_MODEL_LEN:?run model-gateway/export_model_env.py first}
       --gpu-memory-utilization 0.1
-      --api-key uk_embedding
+      --api-key uk_embedding_bge-m3
     healthcheck:
       start_period: 300s

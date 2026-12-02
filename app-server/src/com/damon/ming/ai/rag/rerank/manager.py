@@ -45,13 +45,15 @@ class RerankersManager:
                 model_name=str(Path(self._config.model_dir) / model_path),
             )
 
-        # 当前项目的 reranker 配置使用 CrossEncoder 实现。
         from src.com.damon.ming.ai.rag.rerank import resolve_reranker
 
-        reranker = resolve_reranker("cross_encoder")(params)
+        reranker = resolve_reranker(params.engine)(params)
         self._rerankers[name] = reranker
         return reranker
 
     def get_bge_reranker_v2_m3(self) -> BaseReranker:
-        """获取当前 RAG 主流程使用的 BGE-Reranker-v2-M3。"""
+        """获取 BGE-Reranker-v2-M3，供旧模型调试。"""
         return self.get("bge_reranker_v2_m3")
+
+    def get_qwen3_reranker_4b(self) -> BaseReranker:
+        return self.get("qwen3_reranker_4b")

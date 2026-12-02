@@ -1,0 +1,19 @@
+# model-gateway/config/docker/docker-vllm-guardrail.yaml
+services:
+  # 独立护栏池：专用 Qwen3Guard-Gen 模型，与主推理模型实例隔离。
+  vllm-guardrail:
+    extends:
+      file: docker-vllm-common.yaml
+      service: vllm-base
+    container_name: vllm-guardrail
+    command: >
+      --host 0.0.0.0 --port 8000
+      --model ${MODEL_ROOT_DIR}/inference/Qwen3Guard-Gen-0.6B
+      --served-model-name qwen3guard-gen-0.6b
+      --max-model-len ${QWEN3GUARD_GEN_0_6B_MAX_MODEL_LEN:?run model-gateway/export_model_env.py first}
+      --gpu-memory-utilization 0.08
+      --api-key uk_guardrail
+    healthcheck:
+      start_period: 180s
+
+

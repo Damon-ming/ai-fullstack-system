@@ -8,18 +8,36 @@ transport:
 max_concurrency: 16  # 所有 role 共享的推理并发上限
 engine_options: {}
 roles:
+  # inference:
+  #   api_key: ak_inference_001
+  #   timeout_seconds: 180  # 包含等待并发槽及完整输出
+  #   model_name: qwen2.5-1.5B-instruct
+  #   max_model_len: "${model.max_model_len}"
+  #   options:
+  #     temperature: 0.1
+  #     top_p: 0.9
+  # 可选 14B 角色；主流程仍通过 inference 角色使用 1.5B。
   inference:
-    api_key: ak_inference_001
-    timeout_seconds: 180  # 包含等待并发槽及完整输出
-    model_name: qwen2.5-1.5B-instruct
+    api_key: ak_inference_003
+    timeout_seconds: 180
+    model_name: qwen2.5-14B-instruct
     max_model_len: "${model.max_model_len}"
     options:
       temperature: 0.1
       top_p: 0.9
+  # summary:
+  #   api_key: ak_inference_002
+  #   timeout_seconds: 10   # 每次摘要调用预算
+  #   model_name: qwen2.5-0.5B-instruct
+  #   max_model_len: "${model.max_model_len}"
+  #   options:
+  #     temperature: 0.1
+  #     top_p: 0.9
+  # 可选 3B 摘要角色；切换前还需核算 RAG 全流程超时预算。
   summary:
-    api_key: ak_inference_002
-    timeout_seconds: 10   # 每次摘要调用预算
-    model_name: qwen2.5-0.5B-instruct
+    api_key: ak_inference_004
+    timeout_seconds: 20
+    model_name: qwen2.5-3B-instruct
     max_model_len: "${model.max_model_len}"
     options:
       temperature: 0.1

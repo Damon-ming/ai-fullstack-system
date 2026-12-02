@@ -6,7 +6,8 @@
 #
 # SECURITY: 每个 vLLM 实例使用独立的 upstream_key，
 # 主推理、摘要、护栏和 embedding 使用独立 upstream key 与服务池。
-# upstream_key 与 docker-vllm-inference.yaml / docker-vllm-embedding.yaml 中的 --api-key 一一对应。
+# upstream_key 与 docker-vllm-inference.yaml / docker-vllm-embedding.yaml /
+# docker-vllm-upgrades.yaml 中的 --api-key 一一对应。
 #
 # SECURITY: P1-21 网关→上游全明文 HTTP（http://vllm-inferences-NNN:8000）。
 # 通信限于 Docker ai-network 内部，不经过宿主机/公网网卡。
@@ -18,7 +19,8 @@
 #
 # INFERENCE_SERVER=vllm  → 生成推理和 embedding 使用本文件
 
-# 当前路由：主推理、摘要、guardrail 和 embedding 各自使用独立路由。
+# 当前路由：主推理、摘要、guardrail 和 embedding 各自使用独立路由；
+# 升级实例当前被选中；旧模型路由保留供切换调试。
 routes:
   # 主推理服务
   ak_inference_001:
@@ -30,12 +32,27 @@ routes:
     upstream: http://vllm-inferences-002:8000
     upstream_key: uk_inference_002
 
+  # 可选 14B 主推理
+  ak_inference_003:
+    upstream: http://vllm-inferences-003:8000
+    upstream_key: uk_inference_003
+
+  # 可选 3B 摘要
+  ak_inference_004:
+    upstream: http://vllm-inferences-004:8000
+    upstream_key: uk_inference_004
+
+  # 保留 BGE-M3 embedding 路由供切换调试
+  ak_embedding_001:
+    upstream: http://vllm-embeddings-001:8000
+    upstream_key: uk_embedding_bge-m3
+
+  # 可选 Qwen3 embedding
+  ak_embedding_002:
+    upstream: http://vllm-embeddings-002:8000
+    upstream_key: uk_embedding_qwen3_4b
+
   # Qwen3Guard 独立模型服务
   ak_guardrail:
     upstream: http://vllm-guardrail:8000
     upstream_key: uk_guardrail
-
-  # RAG embedding 独立服务，与文本生成模型池分离
-  ak_embedding:
-    upstream: http://vllm-embedding:8000
-    upstream_key: uk_embedding
