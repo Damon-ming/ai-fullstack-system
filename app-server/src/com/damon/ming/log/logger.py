@@ -66,7 +66,9 @@ def init_logging(is_debug: bool) -> None:
         # release：输出到文件，不打印到 stdout（防止敏感信息泄漏到容器日志采集系统）
         from pathlib import Path
 
-        _log_dir = Path(__file__).resolve().parents[5] / "logs"
+        from src.com.damon.ming.app.config.env import get_log_dir
+
+        _log_dir = Path(get_log_dir())
         os.makedirs(_log_dir, exist_ok=True)
         _log_file = _log_dir / "app.log"
         file_handler = logging.FileHandler(_log_file, encoding="utf-8")

@@ -48,10 +48,9 @@ services:
     expose:
       - "8000"
     volumes:
-      - ${DATA_DIR}/logs/${APP_NAME}:/${APP_NAME}/logs
-      - ${DATA_DIR}/chroma:/${APP_NAME}/chroma
-      - ${DATA_DIR}/corpus:/${APP_NAME}/corpus
-      - ${DATA_DIR}/models:${MODEL_ROOT_DIR}
+      - ${DATA_DIR}${LOG_DIR}:${DATA_DIR}${LOG_DIR}
+      - ${DATA_DIR}/corpus:${DATA_DIR}/corpus
+      - ${DATA_DIR}${MODEL_ROOT_DIR}:${MODEL_ROOT_DIR}
     environment:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - NVIDIA_VISIBLE_DEVICES=all
@@ -64,6 +63,8 @@ services:
       - CORS_ORIGINS=${CORS_ORIGINS:-https://your-production-domain.com}
       - TRUSTED_PROXY_CIDRS=${PROXY_NETWORK_SUBNET:-172.30.20.0/24}
       - MODEL_ROOT_DIR=${MODEL_ROOT_DIR}
+      - DATA_DIR=${DATA_DIR}
+      - LOG_DIR=${LOG_DIR}
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/ping')"]
       interval: 10s
@@ -88,5 +89,9 @@ services:
       - -c
       - |
         set -e
-        mkdir -p "/${APP_NAME}/logs"
-        exec python3 -m src.com.damon.ming.main > "/${APP_NAME}/logs/app.log" 2>&1
+        case "${LOG_DIR}" in
+          /*) ;;
+          *) echo "LOG_DIR must start with /" >&2; exit 1 ;;
+        esac
+        mkdir -p "${DATA_DIR}${LOG_DIR}"
+        exec python3 -m src.com.damon.ming.main > "${DATA_DIR}${LOG_DIR}/app.log" 2>&1

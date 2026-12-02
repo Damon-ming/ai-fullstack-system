@@ -89,7 +89,7 @@ class AiConfigLoader:
 
     def load(self) -> AiConfig:
         rag_loader = RagConfigLoader(
-            variables={"model_dir": self._model_root_dir},
+            variables={"MODEL_DIR": self._model_root_dir},
             deferred_variables={"model.max_model_len", "model.dimension"},
         )
         model_catalog = load_model_config(self.get_inference_gateway_url())

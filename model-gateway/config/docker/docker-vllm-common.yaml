@@ -6,7 +6,7 @@ services:
     restart: always
     expose: ["8000"]
     volumes:
-      - ${DATA_DIR}/models:${MODEL_ROOT_DIR}
+      - ${DATA_DIR}${MODEL_ROOT_DIR}:${MODEL_ROOT_DIR}
     runtime: nvidia
     environment:
       NVIDIA_VISIBLE_DEVICES: all

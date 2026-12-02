@@ -10,6 +10,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 
+from src.com.damon.ming.app.config.env import get_data_dir, get_log_dir
 from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 
@@ -23,7 +24,7 @@ class SystemConfig:
 
 
 class SystemConfigLoader:
-    """从 YAML 加载系统级配置，解析相对路径为绝对路径。
+    """从 YAML 加载系统级配置，并校验配置路径为绝对路径。
 
     Returns:
         SystemConfig: corpus_dir 已解析为绝对路径，whitelist 已校验。
@@ -34,25 +35,31 @@ class SystemConfigLoader:
 
     def load(self) -> SystemConfig:
         raw = self._read_yaml()
+        data_dir = Path(get_data_dir())
 
         corpus_dir = raw.get("corpus_dir")
         if not corpus_dir:
             raise ValueError(f"系统配置中 corpus_dir 不能为空 | dir={self._config_dir}")
-
-        # 支持绝对路径（直接使用）或相对路径（基于 app-server/ 根目录解析）
-        # __file__ = src/com/damon/ming/app/config/system/system_config_loader.py
-        # parents[7] = app-server/
-        if not os.path.isabs(corpus_dir):
-            project_root = Path(__file__).resolve().parents[7]
-            corpus_dir = str((project_root / corpus_dir).resolve())
+        corpus_dir = self._expand_path_variables(corpus_dir, data_dir, "corpus_dir")
+        corpus_path = Path(corpus_dir).expanduser()
+        if not corpus_path.is_absolute():
+            raise ValueError("系统配置中 corpus_dir 展开后必须是绝对路径")
+        corpus_dir = str(corpus_path.resolve())
 
         review_path = raw.get("background_task_review_path")
         if not isinstance(review_path, str) or not review_path.strip():
             raise ValueError("系统配置中 background_task_review_path 不能为空")
+        review_path = self._expand_path_variables(
+            review_path,
+            data_dir,
+            "background_task_review_path",
+            log_dir=Path(get_log_dir()),
+        )
         review_path = Path(review_path).expanduser()
         if not review_path.is_absolute():
-            project_root = Path(__file__).resolve().parents[7]
-            review_path = project_root / review_path
+            raise ValueError(
+                "系统配置中 background_task_review_path 展开后必须是绝对路径"
+            )
         review_path = review_path.resolve()
 
         whitelist = self._parse_whitelist(raw.get("whitelist"))
@@ -62,6 +69,24 @@ class SystemConfigLoader:
             background_task_review_path=review_path,
             whitelist=whitelist,
         )
+
+    @staticmethod
+    def _expand_path_variables(
+        value: object,
+        data_dir: Path,
+        name: str,
+        *,
+        log_dir: Path | None = None,
+    ) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"系统配置中 {name} 必须是非空字符串")
+        expanded = value
+        if log_dir is not None:
+            expanded = expanded.replace("${DATA_DIR}${LOG_DIR}", str(log_dir))
+        expanded = expanded.replace("${DATA_DIR}", str(data_dir))
+        if "${" in expanded:
+            raise ValueError(f"系统配置中 {name} 包含未解析的变量: {expanded}")
+        return expanded
 
     def _parse_whitelist(self, raw: object) -> Collection[str]:
         """解析可选加密豁免白名单，未配置返回 {}，已配置时校验格式。"""

@@ -13,7 +13,7 @@
 
 import ipaddress
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 # ── 变量名（集中定义，唯一出处）────────────────────────────────────────
 _VAR_MASTER_KEY = "MASTER_KEY"
@@ -25,6 +25,8 @@ _VAR_INFERENCE_SERVER = "INFERENCE_SERVER"
 _VAR_INFERENCE_GATEWAY_URL = "INFERENCE_GATEWAY_URL"
 _VAR_TRUSTED_PROXY_CIDRS = "TRUSTED_PROXY_CIDRS"
 _VAR_MODEL_ROOT_DIR = "MODEL_ROOT_DIR"
+_VAR_DATA_DIR = "DATA_DIR"
+_VAR_LOG_DIR = "LOG_DIR"
 
 # APP_ENV 取值
 ENV_DEBUG = "debug"
@@ -67,6 +69,34 @@ def get_model_root_dir() -> str:
     if value is None or not value.strip():
         raise ValueError(f"环境变量 {_VAR_MODEL_ROOT_DIR} 不能为空")
     return str(Path(value).expanduser().resolve())
+
+
+def get_data_dir() -> str:
+    """宿主机持久化数据根目录；该路径由 Compose 同路径挂载进 app-server。"""
+    value = os.environ.get(_VAR_DATA_DIR)
+    if value is None or not value.strip():
+        raise ValueError(f"环境变量 {_VAR_DATA_DIR} 不能为空")
+    path = Path(value).expanduser()
+    if not path.is_absolute():
+        raise ValueError(f"环境变量 {_VAR_DATA_DIR} 必须是绝对路径")
+    return str(path.resolve())
+
+
+def get_log_dir() -> str:
+    """日志目录：DATA_DIR 拼接以 / 开头的 LOG_DIR 路径后缀。"""
+    value = os.environ.get(_VAR_LOG_DIR)
+    if value is None or not value.strip():
+        raise ValueError(f"环境变量 {_VAR_LOG_DIR} 不能为空")
+    suffix = value.strip()
+    suffix_path = PurePosixPath(suffix)
+    if (
+        not suffix.startswith("/")
+        or suffix.startswith("//")
+        or suffix == "/"
+        or ".." in suffix_path.parts
+    ):
+        raise ValueError(f"环境变量 {_VAR_LOG_DIR} 必须是以 / 开头的数据目录后缀")
+    return str((Path(get_data_dir()) / Path(*suffix_path.parts[1:])).resolve())
 
 
 def get_trusted_proxy_networks() -> tuple[

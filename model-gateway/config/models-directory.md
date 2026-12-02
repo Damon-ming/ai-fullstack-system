@@ -1,7 +1,8 @@
 # model-gateway/config/models-directory.md
 # 模型目录结构 —— 宿主机模型文件统一在 DATA_DIR/models/ 下
 #
-# Docker 挂载: ${DATA_DIR}/models → ${MODEL_ROOT_DIR}
+# Docker 挂载: ${DATA_DIR}${MODEL_ROOT_DIR} → ${MODEL_ROOT_DIR}
+# MODEL_ROOT_DIR=/models 时，等价于 ${DATA_DIR}/models → /models。
 #
 # 首次部署前在宿主机执行以下命令创建目录结构：
 #

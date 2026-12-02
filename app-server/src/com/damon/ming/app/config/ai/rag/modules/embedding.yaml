@@ -1,6 +1,6 @@
 # app-server/src/com/damon/ming/app/config/ai/rag/modules/embedding.yaml
 # embedding 模块配置。
-cache_folder: "${model_dir}/embedding"
+cache_folder: "${MODEL_DIR}/embedding"
 # 网关地址从 INFERENCE_GATEWAY_URL 读取；模型窗口启动时从 model-gateway 加载。
 transport:
   timeout_seconds: 60
