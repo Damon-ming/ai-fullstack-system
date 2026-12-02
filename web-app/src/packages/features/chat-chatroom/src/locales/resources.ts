@@ -31,5 +31,6 @@ export interface ChatChatroomResources {
     streamFailed: string;
     sendFailed: string;
     network: string;
+    rateLimited: string;
   };
 }

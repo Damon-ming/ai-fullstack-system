@@ -30,6 +30,7 @@
   "error": {
     "streamFailed": "Stream request failed",
     "sendFailed": "Failed to send, please try again",
-    "network": "Network error. Please check your connection and try again."
+    "network": "Network error. Please check your connection and try again.",
+    "rateLimited": "Too many requests. Please try again later."
   }
 }

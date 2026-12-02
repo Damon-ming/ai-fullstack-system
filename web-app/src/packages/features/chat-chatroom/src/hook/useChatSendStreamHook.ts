@@ -30,8 +30,11 @@ export function resolveChatErrorMessage(
     code?: number;
     data?: { error_msg?: string } | null;
   },
-  fallbacks: { network: string; server: string },
+  fallbacks: { network: string; rateLimited: string; server: string },
 ): string {
+  if (error.code === 429) {
+    return fallbacks.rateLimited;
+  }
   if (
     error.code === ClientErrorCode.NET_TIMEOUT ||
     error.code === ClientErrorCode.NET_UNREACHABLE ||
@@ -212,6 +215,7 @@ export function useChatSendStreamHook() {
             }
             const message = resolveChatErrorMessage(error, {
               network: t("error.network"),
+              rateLimited: t("error.rateLimited"),
               server: t("error.streamFailed"),
             });
             const failedConversationId = (
@@ -246,7 +250,11 @@ export function useChatSendStreamHook() {
             ? e.message
             : resolveChatErrorMessage(
                 e as { code: number; data?: { error_msg?: string } },
-                { network: t("error.network"), server: t("error.sendFailed") },
+                {
+                  network: t("error.network"),
+                  rateLimited: t("error.rateLimited"),
+                  server: t("error.sendFailed"),
+                },
               );
         setMessages((prev) =>
           prev.map((msg) =>

@@ -1,6 +1,13 @@
 // web-app/src/packages/features/chat-drawer/src/ui/DrawerHistory.tsx
 import React from "react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { useDrawerHistoryHook } from "../hook/useDrawerHistoryHook";
 import { useTranslation } from "@ming/i18n";
@@ -111,6 +118,7 @@ const HistoryConversationItem: React.FC<HistoryConversationItemProps> = ({
   return (
     <div
       ref={rootRef}
+      data-history-item-id={item.conversationId}
       className={`group relative flex min-h-10 w-full items-center rounded-xl text-base transition duration-200 ${
         isActive
           ? "bg-white font-semibold text-blue-700 shadow-sm ring-1 ring-blue-100"
@@ -194,10 +202,83 @@ export const DrawerHistory: React.FC = () => {
   const throttledSelectChat = useClickThrottle(selectChat);
   const throttledPin = useClickThrottle(pin);
   const throttledUnpin = useClickThrottle(unpin);
+  const historyNavRef = useRef<HTMLElement>(null);
+  const previousItemRectsRef = useRef(new Map<string, DOMRect>());
+
+  const captureHistoryItemRects = () => {
+    const nav = historyNavRef.current;
+    if (!nav) return;
+    previousItemRectsRef.current = new Map(
+      Array.from(
+        nav.querySelectorAll<HTMLElement>("[data-history-item-id]"),
+      ).map((element) => [
+        element.dataset.historyItemId ?? "",
+        element.getBoundingClientRect(),
+      ]),
+    );
+  };
+
+  const animateHistoryItemReorder = useCallback(() => {
+    const nav = historyNavRef.current;
+    if (!nav) return;
+
+    const currentRects = new Map<string, DOMRect>();
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)",
+    ).matches;
+
+    for (const element of nav.querySelectorAll<HTMLElement>(
+      "[data-history-item-id]",
+    )) {
+      const id = element.dataset.historyItemId ?? "";
+      const currentRect = element.getBoundingClientRect();
+      const previousRect = previousItemRectsRef.current.get(id);
+      currentRects.set(id, currentRect);
+
+      if (
+        !reduceMotion &&
+        previousRect &&
+        typeof element.animate === "function"
+      ) {
+        const deltaX = previousRect.left - currentRect.left;
+        const deltaY = previousRect.top - currentRect.top;
+        if (Math.abs(deltaX) > 1 || Math.abs(deltaY) > 1) {
+          const distance = Math.hypot(deltaX, deltaY);
+          element.animate(
+            [
+              { transform: `translate(${deltaX}px, ${deltaY}px)` },
+              { transform: "translate(0, 0)" },
+            ],
+            {
+              duration: Math.min(240, Math.max(160, distance * 0.12)),
+              easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+            },
+          );
+        }
+      }
+    }
+
+    previousItemRectsRef.current = currentRects;
+  }, []);
+
+  useLayoutEffect(() => {
+    animateHistoryItemReorder();
+  }, [animateHistoryItemReorder, groups]);
+
+  const handlePin = (conversationId: string) => {
+    captureHistoryItemRects();
+    throttledPin(conversationId);
+  };
+
+  const handleUnpin = (conversationId: string) => {
+    captureHistoryItemRects();
+    throttledUnpin(conversationId);
+  };
 
   // 滚动接近底部时加载下一页：历史会话可能远超首屏加载的 20 条
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const { scrollTop, scrollHeight, clientHeight } = event.currentTarget;
+    captureHistoryItemRects();
     if (hasMore && scrollHeight - scrollTop - clientHeight < 40) {
       loadMore();
     }
@@ -244,7 +325,7 @@ export const DrawerHistory: React.FC = () => {
           {deleteError}
         </p>
       )}
-      <nav className="space-y-4 px-3 pb-4">
+      <nav ref={historyNavRef} className="space-y-4 px-3 pb-4">
         {groups.map((group) => (
           <React.Fragment key={group.label}>
             <div className="px-2 pb-1.5 pt-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-400">
@@ -262,8 +343,8 @@ export const DrawerHistory: React.FC = () => {
                   delete: t("history.delete"),
                 }}
                 onSelect={throttledSelectChat}
-                onPin={throttledPin}
-                onUnpin={throttledUnpin}
+                onPin={handlePin}
+                onUnpin={handleUnpin}
                 onDelete={requestDeleteHistory}
               />
             ))}
