@@ -1,9 +1,10 @@
 // account/src/index.ts
 import { registerNS } from "@ming/i18n";
-import en from "./locales/en.json";
-import zh from "./locales/zh.json";
+import enUS from "./locales/en-US.json";
+import zhCN from "./locales/zh-CN.json";
+import zhHK from "./locales/zh-HK.json";
 
-registerNS("account", en, zh);
+registerNS("account", enUS, zhCN, zhHK);
 
 export * from "./api";
 export * from "./hook";

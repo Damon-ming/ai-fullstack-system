@@ -1,4 +1,5 @@
 {
+  "language": "Language",
   "upload": {
     "uploading": "Uploading",
     "success": "Upload complete",
@@ -11,6 +12,7 @@
     "fileSuccess": "Succeeded",
     "fileFailed": "Failed",
     "fileDuplicate": "Duplicate",
-    "close": "OK"
+    "close": "OK",
+    "cancel": "Cancel upload"
   }
 }

@@ -17,7 +17,7 @@
 
 启动时（由 app_initializer 调用一次，配置值来自 YAML）：
   from i18n import initialize
-  initialize(default_locale="zh_CN", supported_locales=["zh_CN", "en_US"])
+  initialize(default_locale="zh_CN", supported_locales=["zh_CN", "zh_HK", "en_US"])
 """
 
 import contextvars

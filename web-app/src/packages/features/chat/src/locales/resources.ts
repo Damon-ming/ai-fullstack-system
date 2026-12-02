@@ -1,4 +1,5 @@
 export interface ChatPageResources {
+  language: string;
   upload: {
     uploading: string;
     success: string;
@@ -12,5 +13,6 @@ export interface ChatPageResources {
     fileFailed: string;
     fileDuplicate: string;
     close: string;
+    cancel: string;
   };
 }

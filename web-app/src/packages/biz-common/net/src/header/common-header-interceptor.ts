@@ -32,7 +32,7 @@ export function createCommonHeaderInterceptor() {
       };
 
       // X-Language：当前语言偏好，服务端据此返回对应 locale 的词条
-      // 后端 negotiate_locale 支持前缀匹配（zh → zh_CN, en → en_US）
+      // 后端将完整 BCP-47 locale 规范化后精确匹配（zh-CN → zh_CN, zh-HK → zh_HK, en-US → en_US）
       // 通过 setter 注入读取，避免 biz-common/net 直接依赖 @ming/i18n
       headers["X-Language"] = getLanguage();
 

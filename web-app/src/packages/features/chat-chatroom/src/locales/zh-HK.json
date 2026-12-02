@@ -1,0 +1,36 @@
+{
+  "reasoning": "正在深度思考中",
+  "generatingAnswer": "正在生成回答",
+  "generatingAnswerAria": "正在生成回答",
+  "reasoningProcess": "推理過程",
+  "reasonToggle": "深度推理",
+  "copy": "複製",
+  "copied": "已複製",
+  "references": "參考資料",
+  "downloadReference": "下載參考檔案",
+  "downloadReferenceFailed": "下載失敗，請稍後重試",
+  "referenceLocation": {
+    "page": "第 {{start}} 頁",
+    "row": "第 {{start}} 行",
+    "slide": "第 {{start}} 張幻燈片",
+    "line": "第 {{start}} 行",
+    "sheet": "工作表 {{sheetName}}"
+  },
+  "scrollToBottom": "滾動到底部",
+  "scrollToBottomAria": "滾動到底部",
+  "welcome": {
+    "title": "嗨，有什麼可以幫你的？",
+    "subtitle": "向我提問、寫點東西，或上載檔案一起分析。"
+  },
+  "input": {
+    "placeholder": "發送訊息...",
+    "send": "發送訊息",
+    "sendAria": "發送訊息"
+  },
+  "error": {
+    "streamFailed": "流式請求失敗",
+    "sendFailed": "訊息發送失敗，請稍後重試",
+    "network": "網絡異常，請檢查網絡連接後重試",
+    "rateLimited": "請求較多，請稍後重試。"
+  }
+}

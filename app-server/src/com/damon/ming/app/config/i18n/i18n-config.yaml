@@ -9,4 +9,5 @@
 default_locale: zh_CN          # 默认 / 回退 locale
 supported_locales:             # 支持的 locale 列表
   - zh_CN
+  - zh_HK
   - en_US

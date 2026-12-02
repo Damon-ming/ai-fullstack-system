@@ -6,9 +6,9 @@ X-Language 头由上层（中间件）解析后以字符串传入，本模块不
 配置由 app_initializer 从 YAML 注入（configure()），全部走配置，无硬编码默认值。
 
 支持格式：
-  X-Language: en-US,en;q=0.9,zh-CN;q=0.8
+  X-Language: en-US
+  X-Language: zh-HK
   X-Language: zh-CN
-  X-Language: en
 """
 
 from . import set_locale
@@ -38,10 +38,7 @@ def get_default_locale() -> str:
 def negotiate_locale(header_value: str) -> str:
     """解析 X-Language 头 → 最佳匹配 locale。
 
-    匹配优先级：
-      1. 精确匹配 (en_US → en_US)
-      2. 语言前缀匹配 (en → en_US)
-      3. 默认 locale（来自 YAML 配置）
+    只接受完整 locale 标识（连字符和下划线均可）；找不到时回退到 YAML 默认 locale。
     """
     if DEFAULT_LOCALE is None or SUPPORTED_LOCALES is None:
         raise RuntimeError("locale_negotiator 未配置，请先调用 configure()")
@@ -62,13 +59,6 @@ def negotiate_locale(header_value: str) -> str:
         # 大小写不敏感的精确匹配
         for supported in SUPPORTED_LOCALES:
             if supported.lower() == normalized.lower():
-                return supported
-
-    # 第二轮：语言前缀匹配
-    for locale_str, _ in tags:
-        lang_prefix = locale_str.replace("-", "_").split("_")[0].lower()
-        for supported in SUPPORTED_LOCALES:
-            if supported.lower().startswith(lang_prefix):
                 return supported
 
     return DEFAULT_LOCALE

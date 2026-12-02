@@ -1,0 +1,24 @@
+{
+  "corpus": {
+    "title": "知識庫檔案",
+    "close": "關閉",
+    "loading": "載入中...",
+    "error": "載入失敗",
+    "empty": "暫無上載檔案",
+    "fileCount": "共 {{count}} 個檔案",
+    "collapseAll": "全部收起",
+    "expandAll": "全部展開",
+    "refresh": "刷新列表",
+    "delete": "刪除檔案",
+    "download": "下載檔案",
+    "downloading": "下載中...",
+    "downloadError": "下載失敗，請稍後重試",
+    "fileActions": "檔案操作",
+    "confirmDeleteTitle": "確認刪除檔案",
+    "confirmDelete": "確定刪除“{{name}}”嗎？此操作不可撤銷。",
+    "cancel": "取消",
+    "deleteConfirm": "確認刪除",
+    "deleting": "刪除中...",
+    "deleteError": "刪除失敗，請稍後重試"
+  }
+}

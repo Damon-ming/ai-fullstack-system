@@ -35,8 +35,14 @@ export const ChatPage: React.FC = () => {
     };
   }, [abortUpload, upload.status]);
 
-  const switchLang = () => {
-    i18n.changeLanguage(i18n.language === "zh" ? "en" : "zh");
+  const currentLanguage = i18n.language.startsWith("zh-HK")
+    ? "zh-HK"
+    : i18n.language.startsWith("en")
+      ? "en-US"
+      : "zh-CN";
+
+  const switchLang = (language: string) => {
+    void i18n.changeLanguage(language);
   };
 
   const handleSearchSelect = async (id: string) => {
@@ -46,15 +52,23 @@ export const ChatPage: React.FC = () => {
 
   return (
     <div className="relative flex h-full w-full overflow-hidden bg-[#f3f6fb] font-sans text-slate-800">
-      {/* 右上角语言切换小图标 */}
-      <button
-        type="button"
-        onClick={switchLang}
-        className="fixed right-5 top-4 z-50 flex h-10 items-center justify-center rounded-2xl border border-white/80 bg-white/85 px-3 text-xs font-semibold tracking-wide text-slate-500 shadow-lg shadow-slate-900/5 backdrop-blur transition duration-200 hover:-translate-y-0.5 hover:text-blue-600 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
-        aria-label="Switch language"
-      >
-        {i18n.language === "zh" ? "EN" : "中"}
-      </button>
+      {/* 右上角语言选择 */}
+      <div className="fixed right-5 top-4 z-50 transition duration-200 hover:-translate-y-0.5">
+        <select
+          value={currentLanguage}
+          onChange={(event) => switchLang(event.target.value)}
+          className="h-10 cursor-pointer appearance-none rounded-2xl border border-white/80 bg-white/85 py-0 pl-3 pr-8 text-xs font-semibold tracking-wide text-slate-600 shadow-lg shadow-slate-900/5 backdrop-blur transition hover:text-blue-600 hover:shadow-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400"
+          aria-label={t("language")}
+        >
+          <option value="zh-CN">简体中文</option>
+          <option value="zh-HK">繁體中文（香港）</option>
+          <option value="en-US">English</option>
+        </select>
+        <Icon
+          name="chevronRight"
+          className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 rotate-90 text-slate-400"
+        />
+      </div>
 
       {/* 主内容区 */}
       <div className="flex w-full min-h-0 flex-1">
@@ -174,7 +188,7 @@ export const ChatPage: React.FC = () => {
                 onClick={abortUpload}
                 className="mt-6 min-w-[120px]"
               >
-                取消上传
+                {t("upload.cancel")}
               </Button>
             ) : (
               <Button

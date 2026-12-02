@@ -1,0 +1,43 @@
+{
+  "header": {
+    "brand": "Ming AI",
+    "collapse": "收起抽屜",
+    "expand": "展開抽屜"
+  },
+  "newChat": "新建對話",
+  "search": "搜尋對話",
+  "upload": {
+    "idle": "上載檔案",
+    "uploading": "正在上載檔案...",
+    "success_allIndexed": "檔案已經進入語料庫",
+    "success_with_failed": "上載完成：{{success_count}} 個成功，{{failed_count}} 個失敗",
+    "success_with_duplicates": "上載完成：{{success_count}} 個成功，{{duplicate_count}} 個已存在（已跳過）",
+    "error": "檔案上載失敗",
+    "fileTooLarge": "檔案“{{file_name}}”超過 {{max_size_mb}} MB 限制"
+  },
+  "corpus": {
+    "button": "知識庫"
+  },
+  "history": {
+    "title": "最近對話",
+    "pinned": "置頂",
+    "actions": "更多操作",
+    "pin": "置頂對話",
+    "unpin": "取消置頂",
+    "delete": "刪除記錄",
+    "deleteConfirmTitle": "刪除對話",
+    "deleteConfirmMessage": "確定刪除這條歷史對話嗎？刪除後無法恢復。",
+    "deleteFailed": "刪除對話失敗，請稍後重試",
+    "cancel": "取消",
+    "confirmDelete": "刪除",
+    "loading": "載入中"
+  },
+  "account": {
+    "settings": "帳戶設定 ›",
+    "logout": "登出"
+  },
+  "collapsed": {
+    "newChat": "新建對話",
+    "upload": "上載檔案"
+  }
+}

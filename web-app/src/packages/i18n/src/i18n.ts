@@ -7,8 +7,8 @@ export const defaultNS = "chat-drawer" as const;
 // i18next 原生支持 init 之后追加资源，组件会自动 re-render 获取新词条。
 i18n.use(initReactI18next).init({
   defaultNS,
-  lng: "zh",
-  fallbackLng: "zh",
+  lng: "zh-CN",
+  fallbackLng: "zh-CN",
   interpolation: { escapeValue: false },
 });
 

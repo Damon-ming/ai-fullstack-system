@@ -1,0 +1,23 @@
+{
+  "login": {
+    "title": "登入",
+    "phoneLabel": "手機號",
+    "phonePlaceholder": "+8613800138000",
+    "nameLabel": "姓名（首次註冊必填）",
+    "namePlaceholder": "已有帳號登入可留空",
+    "passwordLabel": "密碼",
+    "passwordPlaceholder": "請輸入密碼",
+    "passwordHint": "密碼至少 8 位，需同時包含大寫字母、小寫字母、數字，以及 . 或 _ 中至少一個",
+    "submit": "登入 / 註冊",
+    "submitting": "登入中..."
+  },
+  "dialog": {
+    "title": "帳戶信息",
+    "displayName": "暱稱",
+    "cancel": "取消",
+    "save": "儲存",
+    "saveError": "儲存暱稱失敗，請稍後重試",
+    "logout": "登出",
+    "logoutError": "退出失敗，請稍後重試"
+  }
+}

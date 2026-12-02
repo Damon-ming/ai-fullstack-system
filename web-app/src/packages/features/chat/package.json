@@ -5,8 +5,9 @@
   "exports": {
     ".": "./src/index.ts",
     "./locales": "./src/locales/resources.ts",
-    "./locales/en.json": "./src/locales/en.json",
-    "./locales/zh.json": "./src/locales/zh.json"
+    "./locales/en-US.json": "./src/locales/en-US.json",
+    "./locales/zh-CN.json": "./src/locales/zh-CN.json",
+    "./locales/zh-HK.json": "./src/locales/zh-HK.json"
   },
   "dependencies": {
     "@ming/core-log": "workspace:*",

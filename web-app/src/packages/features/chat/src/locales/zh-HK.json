@@ -1,0 +1,18 @@
+{
+  "language": "語言",
+  "upload": {
+    "uploading": "正在上載檔案",
+    "success": "上載完成",
+    "successAllIndexed": "上載完成 — 全部進入語料庫",
+    "successPartial": "上載完成 — 部分仍在更新",
+    "error": "上載失敗",
+    "fileExists": "已存在",
+    "fileIndexing": "更新中",
+    "totalCount": "上載總數：{{count}}",
+    "fileSuccess": "成功",
+    "fileFailed": "失敗",
+    "fileDuplicate": "重複",
+    "close": "知道",
+    "cancel": "取消上載"
+  }
+}

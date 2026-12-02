@@ -3,7 +3,7 @@
 本地翻译解析器 —— 从 JSON 文件加载文案，支持参数插值。
 
 回退链：
-  精确 locale (en_US) → 语言前缀 (en) → 默认 locale (zh_CN) → key 本身
+  精确 locale (en_US) → 默认 locale (zh_CN) → key 本身
 """
 
 import json
@@ -53,15 +53,7 @@ class LocalResolver:
         if template is not None:
             return template
 
-        # 2. 语言前缀匹配 (en_US → en)
-        lang_prefix = locale.split("_")[0]
-        for supported in self._supported_locales:
-            if supported.startswith(lang_prefix):
-                template = self._get_locale_dict(supported).get(key)
-                if template is not None:
-                    return template
-
-        # 3. 默认 locale 回退
+        # 2. 默认 locale 回退
         if locale != self._default_locale:
             template = self._get_locale_dict(self._default_locale).get(key)
             if template is not None:

@@ -1,8 +1,9 @@
 import { registerNS } from "@ming/i18n";
-import en from "./locales/en.json";
-import zh from "./locales/zh.json";
+import enUS from "./locales/en-US.json";
+import zhCN from "./locales/zh-CN.json";
+import zhHK from "./locales/zh-HK.json";
 
-registerNS("chat-drawer", en, zh);
+registerNS("chat-drawer", enUS, zhCN, zhHK);
 
 export * from './ui'
 export * from './hook'
