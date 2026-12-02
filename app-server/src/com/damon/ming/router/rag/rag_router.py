@@ -18,14 +18,15 @@ chat 链路两个端点 —— 每个端点自包含完整编排。
 import asyncio
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 from src.com.damon.ming.ai.inference.base_inference import STREAM_TYPE_REASONING
 from src.com.damon.ming.app.thread_pools import get_database_pool
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
+from src.com.damon.ming.limiter.rate_limiter import limit_with_breach_handler
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.middleware.rate_limiter import limiter
 from src.com.damon.ming.router.rag.failure import chat_error_event, chat_failure
 from src.com.damon.ming.router.rag.preflight import (
     check_guardrail,
@@ -38,7 +39,6 @@ from src.com.damon.ming.router.rag.schemas.response import (
     ChatDeltaData,
     ChatReferenceData,
 )
-from src.com.damon.ming.schemas.response import BaseBizSuccessData
 from src.com.damon.ming.router.rag.service.rag_core import generate_answer
 from src.com.damon.ming.router.rag.service.rag_turn import RagTurnRecorder
 from src.com.damon.ming.router.rag.sse import (
@@ -46,6 +46,7 @@ from src.com.damon.ming.router.rag.sse import (
     SseEventType,
     SseMessageFactory,
 )
+from src.com.damon.ming.schemas.response import BaseBizSuccessData
 from src.com.damon.ming.utils.time import now, to_unix_timestamp
 from src.com.damon.ming.utils.uuid import generate_uuid_hex
 from sse_starlette.sse import EventSourceResponse
@@ -82,8 +83,32 @@ def _blocked_message(blocked, fallback: str) -> str:
     return blocked.data.error_msg if blocked.data else fallback
 
 
+async def _persist_rate_limited_chat(request: Request, body: ChatRequest):
+    """保存被限流的 query，并返回带 conversationId 的 429 响应。"""
+    message = t(I18nKey.RATE_LIMITED)
+    recorder = _create_recorder(request, body)
+    recorder.set_error(message)
+
+    persisted = await recorder.persist()
+    if not persisted:
+        persisted = await recorder.ensure_persisted()
+    if not persisted:
+        logger.error(
+            "限流失败轮次未能落库 | conversation_id=%s | turn_id=%s",
+            recorder.conversation_id,
+            recorder.turn_id,
+        )
+
+    response = chat_failure(
+        ErrorCode.SYSTEM.RATE_LIMITED,
+        message,
+        recorder.conversation_id if persisted else None,
+    )
+    return JSONResponse(status_code=429, content=response.model_dump(mode="json"))
+
+
 @router.post("/rag/answer/v1")
-@limiter.limit("10/minute")
+@limit_with_breach_handler("10/minute", _persist_rate_limited_chat)
 async def answer(request: Request, body: ChatRequest):
     """同步问答 —— 走流式通道缓冲拼接，一次性返回完整回答。"""
     logger.info(
@@ -193,7 +218,7 @@ async def answer(request: Request, body: ChatRequest):
 
 
 @router.post("/rag/stream/v1")
-@limiter.limit("10/minute")
+@limit_with_breach_handler("10/minute", _persist_rate_limited_chat)
 async def stream(request: Request, body: ChatRequest):
     """流式问答接口，SSE流式输出（W3C EventSource 标准格式）"""
     logger.info("流式聊天请求开始 | query_length=%s", len(body.query))

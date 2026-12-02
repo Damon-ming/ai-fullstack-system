@@ -7,7 +7,7 @@
 
   "guardrail.blocked": "Input blocked by safety policy",
 
-  "rate_limited": "Too many requests, please try again later",
+  "rate_limited": "Too many requests. Please try again later.",
 
   "chat.timeout": "Request timed out, please try again later",
   "chat.model_error": "Model returned malformed content",

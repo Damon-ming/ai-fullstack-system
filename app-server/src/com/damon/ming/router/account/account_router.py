@@ -29,8 +29,8 @@ from src.com.damon.ming.app.thread_pools import (
     run_in_pool,
 )
 from src.com.damon.ming.exception.error_codes import ErrorCode
+from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.middleware.rate_limiter import limiter
 from src.com.damon.ming.middleware.ua_fingerprint import (
     compute_device_id,
     compute_ua_hash,

@@ -3,7 +3,7 @@
 from fastapi import FastAPI
 from slowapi.errors import RateLimitExceeded
 from src.com.damon.ming.exception import register_exception_handler
-from src.com.damon.ming.middleware.rate_limiter import rate_limit_handler
+from src.com.damon.ming.limiter.rate_limiter import rate_limit_handler
 
 
 def register_app_exception_handlers(app: FastAPI) -> None:

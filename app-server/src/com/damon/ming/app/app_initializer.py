@@ -305,7 +305,7 @@ class AppInitializer:
 
     def _init_rate_limiter(self) -> None:
         """速率限制器: slowapi 封装, per-IP 限流。"""
-        from src.com.damon.ming.middleware.rate_limiter import limiter
+        from src.com.damon.ming.limiter.rate_limiter import limiter
 
         self.limiter = limiter
         logger.info("速率限制器初始化完成(per-IP,内存存储)")

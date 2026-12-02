@@ -1,9 +1,9 @@
-# app-server/src/com/damon/ming/middleware/rate_limiter.py
+# app-server/src/com/damon/ming/limiter/rate_limiter.py
 """
 速率限制器 —— slowapi 封装，per-IP 限流。
 
 用法：
-    from src.com.damon.ming.middleware.rate_limiter import limiter
+    from src.com.damon.ming.limiter.rate_limiter import limiter
 
     @router.post("/rag/answer/v1")
     @limiter.limit("10/minute")
@@ -17,6 +17,9 @@
 """
 
 import ipaddress
+from collections.abc import Awaitable, Callable
+from functools import wraps
+from typing import Any
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -28,6 +31,7 @@ from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.schemas.response import EmptyFailedResponse
+from starlette.responses import Response
 
 logger = pin("rate_limiter")
 
@@ -73,6 +77,46 @@ limiter = Limiter(
     default_limits=["20/minute"],
     storage_uri="memory://",
 )
+
+
+def limit_with_breach_handler(
+    limit_value: str,
+    on_breach: Callable[[Request, Any], Awaitable[Response]],
+):
+    """使用 SlowAPI 原有限流计数，并允许业务处理已解析的超限请求。"""
+
+    def decorator(endpoint):
+        limited_endpoint = limiter.limit(limit_value)(endpoint)
+
+        @wraps(endpoint)
+        async def wrapper(*args, **kwargs):
+            request = kwargs.get("request")
+            body = kwargs.get("body")
+            if request is None:
+                request = next(
+                    (argument for argument in args if isinstance(argument, Request)),
+                    None,
+                )
+
+            try:
+                return await limited_endpoint(*args, **kwargs)
+            except RateLimitExceeded as exc:
+                if request is None:
+                    raise
+                logger.warning(
+                    "速率限制触发 | client=%s | path=%s",
+                    request.client.host if request.client else "unknown",
+                    request.url.path,
+                )
+                try:
+                    return await on_breach(request, body)
+                except Exception:
+                    logger.exception("限流请求业务记录失败 | path=%s", request.url.path)
+                    return await rate_limit_handler(request, exc)
+
+        return wrapper
+
+    return decorator
 
 
 # 429 响应处理器

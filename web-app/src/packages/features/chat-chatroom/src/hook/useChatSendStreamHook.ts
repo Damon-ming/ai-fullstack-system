@@ -1,7 +1,7 @@
 // web-app/src/packages/features/chat-chatroom/src/hook/useChatSendStreamHook.ts
 import { useChatMessageStore } from "@ming/store/biz/chat-state";
 import { useHistoryStore } from "@ming/store/biz/history-state";
-import { streamChatRoomMessage, ClientErrorCode } from "../api";
+import { streamChatRoomMessage, ClientErrorCode, ErrorCode } from "../api";
 import type { ChatDoneData, ChatRoomRequest, ChatStartData } from "../api";
 import { useTranslation } from "@ming/i18n";
 import { createLogger } from "@ming/core-log";
@@ -32,7 +32,10 @@ export function resolveChatErrorMessage(
   },
   fallbacks: { network: string; rateLimited: string; server: string },
 ): string {
-  if (error.code === 429) {
+  if (
+    error.code === 429 ||
+    error.code === ErrorCode.SYSTEM.RATE_LIMITED
+  ) {
     return fallbacks.rateLimited;
   }
   if (

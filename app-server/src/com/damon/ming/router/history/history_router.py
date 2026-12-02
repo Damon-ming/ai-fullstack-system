@@ -16,8 +16,8 @@ from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
+from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.middleware.rate_limiter import limiter
 from src.com.damon.ming.router.history.history_store import (
     DeleteHistoryResult,
     InvalidHistoryCursor,

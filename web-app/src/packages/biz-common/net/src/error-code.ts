@@ -117,6 +117,7 @@ const _System = {
   UPLOAD_FAILURE: _build(3, Business.SYSTEM),              // 200007003 上传子系统故障
   AI_FAILURE: _build(4, Business.SYSTEM),                  // 200007004 AI 子系统故障
   AUTH_FAILURE: _build(5, Business.SYSTEM),                // 200007005 认证子系统故障
+  RATE_LIMITED: _build(6, Business.SYSTEM),                // 200007006 请求频率受限
   UNKNOWN: _build(99, Business.SYSTEM),                    // 200007099 未知系统故障
 } as const;
 
