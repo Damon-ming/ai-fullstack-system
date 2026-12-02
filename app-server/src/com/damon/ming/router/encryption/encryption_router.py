@@ -22,7 +22,7 @@ from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.router.encryption.schemas import (
+from src.com.damon.ming.router.encryption.schema.response import (
     EncryptionSessionResponseData,
     PublicKeyResponseData,
 )

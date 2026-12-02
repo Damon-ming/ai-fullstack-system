@@ -23,7 +23,7 @@ from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.rag.failure import chat_failure
-from src.com.damon.ming.router.rag.schemas.response import BaseLLMFailedResponse
+from src.com.damon.ming.router.rag.schema.response import BaseLLMFailedResponse
 from src.com.damon.ming.router.rag.security import InputValidator
 
 logger = pin("chat.preflight")

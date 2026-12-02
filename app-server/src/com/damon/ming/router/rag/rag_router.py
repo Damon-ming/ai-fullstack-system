@@ -32,8 +32,8 @@ from src.com.damon.ming.router.rag.preflight import (
     check_guardrail,
     check_input,
 )
-from src.com.damon.ming.router.rag.schemas.bean import ChatRequest
-from src.com.damon.ming.router.rag.schemas.response import (
+from src.com.damon.ming.router.rag.schema.request import ChatRequest
+from src.com.damon.ming.router.rag.schema.response import (
     BaseLLMSuccessResponse,
     ChatAnswerData,
     ChatDeltaData,

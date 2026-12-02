@@ -17,7 +17,7 @@ from src.com.damon.ming.ai.inference.base_inference import (
 )
 from src.com.damon.ming.i18n import t
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.router.rag.schemas.response import (
+from src.com.damon.ming.router.rag.schema.response import (
     ChatReferenceData,
     ChatReferenceLocationData,
     ChatReferenceUploaderData,

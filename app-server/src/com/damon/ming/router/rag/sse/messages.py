@@ -12,7 +12,7 @@ import json
 from datetime import datetime
 
 from src.com.damon.ming.exception.error_codes import ErrorCode
-from src.com.damon.ming.router.rag.schemas.response import (
+from src.com.damon.ming.router.rag.schema.response import (
     BaseLLMFailedData,
     BaseLLMFailedResponse,
     ChatDeltaData,

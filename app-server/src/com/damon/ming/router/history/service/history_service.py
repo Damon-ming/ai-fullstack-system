@@ -12,16 +12,16 @@ from datetime import datetime
 from typing import Any
 
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.router.history import history_store
-from src.com.damon.ming.router.history.history_store import (
-    DeleteHistoryResult,
-    PinHistoryResult,
-)
-from src.com.damon.ming.router.history.schemas.bean import (
+from src.com.damon.ming.router.history.schema.response import (
     HistoryDetailData,
     HistoryListData,
     HistoryListItem,
     HistoryTurnItem,
+)
+from src.com.damon.ming.router.history.store import history_store
+from src.com.damon.ming.router.history.store.history_store import (
+    DeleteHistoryResult,
+    PinHistoryResult,
 )
 from src.com.damon.ming.utils.time import iso_format
 

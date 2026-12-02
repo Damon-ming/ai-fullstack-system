@@ -18,13 +18,7 @@ from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.router.history.history_store import (
-    DeleteHistoryResult,
-    InvalidHistoryCursor,
-    PinHistoryResult,
-    UnpinHistoryResult,
-)
-from src.com.damon.ming.router.history.schemas.bean import (
+from src.com.damon.ming.router.history.schema.response import (
     HistoryDeleteData,
     HistoryDetailData,
     HistoryListData,
@@ -32,6 +26,12 @@ from src.com.damon.ming.router.history.schemas.bean import (
     HistorySearchData,
 )
 from src.com.damon.ming.router.history.service.history_service import HistoryService
+from src.com.damon.ming.router.history.store.history_store import (
+    DeleteHistoryResult,
+    InvalidHistoryCursor,
+    PinHistoryResult,
+    UnpinHistoryResult,
+)
 from src.com.damon.ming.schemas.response import (
     BaseBizSuccessData,
     BaseSuccessResponse,

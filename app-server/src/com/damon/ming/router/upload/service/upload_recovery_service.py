@@ -12,12 +12,12 @@ from pathlib import Path
 
 from src.com.damon.ming.ai.rag.corpus.index_service import KnowledgeIndexService
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.router.upload.service.upload_audit_repository import (
-    get_processing_upload_records,
-    update_upload_record,
-)
 from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
+)
+from src.com.damon.ming.router.upload.store.upload_store import (
+    get_processing_upload_records,
+    update_upload_record,
 )
 
 logger = pin("upload.recovery")

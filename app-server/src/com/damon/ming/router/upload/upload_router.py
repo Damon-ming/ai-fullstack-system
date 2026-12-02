@@ -9,7 +9,7 @@ from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.account.service.account_service import AccountService
-from src.com.damon.ming.router.upload.schemas.bean import (
+from src.com.damon.ming.router.upload.schema.response import (
     FileUploadResponse,
 )
 from src.com.damon.ming.router.upload.service.upload_service import UploadService

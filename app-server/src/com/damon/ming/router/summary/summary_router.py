@@ -4,12 +4,15 @@ import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from pydantic import BaseModel, Field
-from src.com.damon.ming.app.thread_pools import run_in_pool
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.router.summary.schema.request import SummaryRequest
+from src.com.damon.ming.router.summary.schema.response import SummaryResult
+from src.com.damon.ming.router.summary.service.file_summary_service import (
+    FileSummaryService,
+)
 from src.com.damon.ming.router.upload.service.upload_service import UploadService
 from src.com.damon.ming.schemas.response import (
     BaseBizSuccessData,
@@ -22,53 +25,12 @@ logger = pin("summary.router")
 router = APIRouter(prefix="/api/llm", tags=["文件摘要"])
 
 
-class SummaryRequest(BaseModel):
-    """当前用户文件摘要请求。"""
-
-    max_tokens: int = Field(512, gt=0, le=4096, description="摘要最大输出 token 数")
-
-
-class SummaryResult(BaseModel):
-    """当前用户文件综合摘要。"""
-
-    summary: str
-    fileCount: int
-
-
-def _get_accessible_files(records: list[dict], corpus_dir: Path) -> list[Path]:
-    """按审计记录去重，并确保文件真实路径仍位于知识库目录内。"""
-    root = corpus_dir.resolve()
-    paths: list[Path] = []
-    seen_content: set[str] = set()
-
-    for record in records:
-        raw_path = record.get("file_path")
-        if not raw_path:
-            continue
-        try:
-            file_path = Path(raw_path).resolve()
-            if not file_path.is_relative_to(root) or not file_path.is_file():
-                continue
-        except (OSError, RuntimeError, ValueError):
-            continue
-
-        file_sha256 = record.get("file_sha256")
-        identity = f"sha256:{file_sha256}" if file_sha256 else f"path:{file_path}"
-        if identity in seen_content:
-            continue
-        seen_content.add(identity)
-        paths.append(file_path)
-
-    return paths
-
-
 @router.post("/summary/v1", response_model=None)
 @limiter.limit("2/minute")
 async def summarize_user_files(request: Request, body: SummaryRequest):
     """解析并摘要当前登录用户上传的全部可用文件。"""
     app_state = request.app.state
     rag_runtime = app_state.ai.rag
-    choreographer = rag_runtime.choreographer
     user_id = request.state.client.user_id
 
     try:
@@ -88,50 +50,27 @@ async def summarize_user_files(request: Request, body: SummaryRequest):
                     error_msg="当前用户没有可用于摘要的已上传文件",
                 )
 
-            file_paths = _get_accessible_files(
-                records, Path(app_state.config.system_config.corpus_dir)
+            summary, file_count = await FileSummaryService.summarize_files(
+                records,
+                Path(app_state.config.system_config.corpus_dir),
+                rag_runtime,
+                body.max_tokens,
             )
-            if not file_paths:
+            if summary is None:
                 return EmptyFailedResponse.from_error(
                     code=ErrorCode.UPLOAD.UPLOAD_FAILED,
                     error_msg="没有找到可读取的已上传文件",
                 )
-
-            source_texts: list[str] = []
-            for file_path in file_paths:
-                try:
-                    documents = await run_in_pool(
-                        choreographer.thread_pools.get_document_pool(),
-                        choreographer.source_manager.load_files,
-                        [str(file_path)],
-                    )
-                except Exception:
-                    logger.exception("摘要文件解析失败 | file_name=%s", file_path.name)
-                    continue
-
-                document_text = "\n".join(
-                    document.text.strip()
-                    for document in documents
-                    if document.text and document.text.strip()
-                )
-                if document_text:
-                    source_texts.append(f"### {file_path.name}\n{document_text}")
-
-            if not source_texts:
+            if not summary:
                 return EmptyFailedResponse.from_error(
                     code=ErrorCode.UPLOAD.UPLOAD_FAILED,
                     error_msg="文件内容为空或无法解析，暂时无法生成摘要",
                 )
 
-            async with rag_runtime.rag_sem:
-                summary = await choreographer.summary.run_summary(
-                    "\n\n".join(source_texts), body.max_tokens
-                )
-
             return BaseSuccessResponse[SummaryResult](
                 code=ErrorCode.OK,
                 data=BaseBizSuccessData(
-                    result=SummaryResult(summary=summary, fileCount=len(source_texts))
+                    result=SummaryResult(summary=summary, fileCount=file_count)
                 ),
             )
     except TimeoutError:

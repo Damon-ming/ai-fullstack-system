@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/router/upload/service/upload_audit_repository.py
+# app-server/src/com/damon/ming/router/upload/store/upload_store.py
 """上传操作审计记录持久化。"""
 
 from datetime import UTC, datetime

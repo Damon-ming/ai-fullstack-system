@@ -7,6 +7,6 @@ router 变量名与其它模块一致为 `router`，此处按 main.py 的引用�
 保证 `corpus_router.router` 可访问。
 """
 
-from src.com.damon.ming.router.corpus.schemas.bean import CorpusNode
+from src.com.damon.ming.router.corpus.schema.response import CorpusNode
 
 __all__ = ["CorpusNode", "corpus_router"]

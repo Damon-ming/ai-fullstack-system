@@ -35,21 +35,16 @@ from src.com.damon.ming.middleware.ua_fingerprint import (
     compute_device_id,
     compute_ua_hash,
 )
-from src.com.damon.ming.router.account.schemas.bean import (
+from src.com.damon.ming.router.account.schema.request import (
     LoginRequest,
+    UpdateProfileRequest,
+)
+from src.com.damon.ming.router.account.schema.response import (
     ProfileResponseData,
     TokenResponseData,
-    UpdateProfileRequest,
     UpdateProfileResponseData,
 )
-from src.com.damon.ming.router.account.token_store import (
-    create_session,
-    get_user_profile,
-    login_or_register,
-    register_device,
-    revoke_session,
-    update_user_nickname,
-)
+from src.com.damon.ming.router.account.service.account_service import AccountService
 from src.com.damon.ming.schemas.response import (
     BaseBizSuccessData,
     BaseSuccessResponse,
@@ -94,7 +89,7 @@ async def login(body: LoginRequest, request: Request):
     try:
         user_id, is_new = await run_in_pool(
             get_database_pool(),
-            login_or_register,
+            AccountService.login_or_register,
             body.phone,
             body.password,
             body.name,
@@ -118,14 +113,14 @@ async def login(body: LoginRequest, request: Request):
     ua_hash = compute_ua_hash(ua_profile)
 
     # 3. 注册设备（设备身份独立，不绑定 phone）
-    register_device(
+    AccountService.register_device(
         device_id=device_id,
         ua_hash=ua_hash,
         raw_ua=ua_profile.raw_ua,
     )
 
     # 4. 创建会话（原子操作：过期该设备旧会话 + 插入新会话）
-    token = create_session(user_id, device_id)
+    token = AccountService.create_session(user_id, device_id)
 
     action = "注册+登录" if is_new else "登录"
     logger.info(
@@ -151,7 +146,9 @@ async def login(body: LoginRequest, request: Request):
 async def logout(request: Request):
     """退出当前设备，立即撤销其会话 token。"""
     await run_in_pool(
-        get_database_pool(), revoke_session, request.state.client.session_id
+        get_database_pool(),
+        AccountService.revoke_session,
+        request.state.client.session_id,
     )
     return EmptySuccessResponse(code=ErrorCode.OK)
 
@@ -169,7 +166,7 @@ async def get_profile(request: Request):
     路径独立于 update：GET 无 body，命中加密白名单明文放行。
     """
     client = request.state.client
-    user = get_user_profile(client.user_id)
+    user = AccountService.get_user_profile(client.user_id)
     if user is None:
         return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
@@ -204,7 +201,7 @@ async def update_profile(body: UpdateProfileRequest, request: Request):
     """
     client = request.state.client
     nickname = body.nickname
-    updated = update_user_nickname(client.user_id, nickname)
+    updated = AccountService.update_user_nickname(client.user_id, nickname)
     if not updated:
         return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
