@@ -8,6 +8,7 @@
   "guardrail.blocked": "Input blocked by safety policy",
 
   "rate_limited": "Too many requests. Please try again later.",
+  "rag.no_relevant_materials": "No relevant materials were found in the corpus.",
 
   "chat.timeout": "Request timed out, please try again later",
   "chat.model_error": "Model returned malformed content",

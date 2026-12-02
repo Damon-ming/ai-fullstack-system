@@ -6,6 +6,7 @@
   "validation.param_format": "請求參數格式錯誤",
   "guardrail.blocked": "輸入內容被安全策略攔截",
   "rate_limited": "請求較多，請稍後重試。",
+  "rag.no_relevant_materials": "語料庫沒有相關資料。",
   "chat.timeout": "請求超時，請稍後再試",
   "chat.model_error": "模型返回內容格式異常",
   "chat.persist_failed": "回答已生成，但歷史記錄儲存失敗",

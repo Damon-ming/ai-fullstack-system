@@ -15,6 +15,7 @@ from src.com.damon.ming.ai.inference.base_inference import (
     STREAM_TYPE_CONTENT,
     StreamToken,
 )
+from src.com.damon.ming.i18n import t
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.rag.schemas.response import (
     ChatReferenceData,
@@ -123,9 +124,7 @@ async def generate_answer(
         if references_out is not None:
             references_out.extend(references)
         if prompt_messages is None:
-            no_materials_response = (
-                app_state.ai.rag.config.prompt.no_relevant_materials_response
-            )
+            no_materials_response = t("rag.no_relevant_materials")
             logger.debug(
                 "RAG inference 诊断 | references=0 | 使用无资料固定回复:\n%s",
                 no_materials_response,
