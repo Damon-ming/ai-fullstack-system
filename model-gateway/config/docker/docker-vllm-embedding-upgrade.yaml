@@ -13,7 +13,7 @@ services:
       --host 0.0.0.0 --port 8000
       --model Qwen/Qwen3-Embedding-4B
       --runner pooling
-      --max-model-len ${QWEN_QWEN3_EMBEDDING_4B_MAX_MODEL_LEN:?run model-gateway/export_model_env.py first}
+      --max-model-len ${QWEN_QWEN3_EMBEDDING_4B_MAX_MODEL_LEN}
       --gpu-memory-utilization 0.12
       --api-key uk_embedding_qwen3_4b
     healthcheck:

@@ -12,7 +12,7 @@ services:
       --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-14B-Instruct
       --served-model-name qwen2.5-14B-instruct
       --gpu-memory-utilization 0.45
-      --max-model-len ${QWEN2_5_14B_INSTRUCT_MAX_MODEL_LEN:?run model-gateway/export_model_env.py first}
+      --max-model-len ${QWEN2_5_14B_INSTRUCT_MAX_MODEL_LEN}
       --api-key uk_inference_003
     healthcheck:
       start_period: 300s
@@ -28,7 +28,7 @@ services:
       --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-3B-Instruct
       --served-model-name qwen2.5-3B-instruct
       --gpu-memory-utilization 0.12
-      --max-model-len ${QWEN2_5_3B_INSTRUCT_MAX_MODEL_LEN:?run model-gateway/export_model_env.py first}
+      --max-model-len ${QWEN2_5_3B_INSTRUCT_MAX_MODEL_LEN}
       --api-key uk_inference_004
     healthcheck:
       start_period: 300s

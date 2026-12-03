@@ -4,10 +4,9 @@ scripts/download-models.py —— 一键下载所有 AI 模型（Python 版，�
 
 用法：
     python scripts/download-models.py                # 下载全部
-    python scripts/download-models.py --vllm         # 仅 vLLM 推理模型
+    python scripts/download-models.py --inference    # 仅下载推理模型
     python scripts/download-models.py --embedding    # 仅 Embedding 模型
     python scripts/download-models.py --rerank       # 仅 Rerank 模型
-    python scripts/download-models.py --upgrade-models # 仅下载可选升级模型
 
 环境变量：
     MODEL_ROOT_DIR 必须在项目根目录 .env 中配置，作为模型下载目录
@@ -23,8 +22,8 @@ from pathlib import Path
 # ── 模型清单 ──────────────────────────────────────────────────────
 # 格式: (HuggingFace repo_id, 本地子目录, 描述)
 
-# 与 model-gateway/config/docker/docker-vllm-inference.yaml 保持一致。
-VLLM_MODELS = [
+# 推理模型统一维护在一个清单中，按需切换的模型也放在这里。
+INFERENCE_MODELS = [
     (
         "Qwen/Qwen2.5-1.5B-Instruct",
         "inference/Qwen2.5-1.5B-Instruct",
@@ -36,11 +35,33 @@ VLLM_MODELS = [
         "摘要模型 (0.5B)",
     ),
     ("Qwen/Qwen3Guard-Gen-0.6B", "inference/Qwen3Guard-Gen-0.6B", "护栏模型 (0.6B)"),
+    (
+        "Qwen/Qwen2.5-14B-Instruct",
+        "inference/Qwen2.5-14B-Instruct",
+        "主推理模型 (14B)",
+    ),
+    (
+        "Qwen/Qwen2.5-3B-Instruct",
+        "inference/Qwen2.5-3B-Instruct",
+        "摘要模型 (3B)",
+    ),
+    # 保留配置以便后续切回 32B；当前 summary 使用 72B AWQ。
+    # (
+    #     "Qwen/Qwen2.5-32B-Instruct",
+    #     "inference/Qwen2.5-32B-Instruct",
+    #     "专用摘要模型 (32B)",
+    # ),
+    (
+        "Qwen/Qwen2.5-72B-Instruct-AWQ",
+        "inference/Qwen2.5-72B-Instruct-AWQ",
+        "专用摘要模型 (72B AWQ 4-bit)",
+    ),
 ]
 
-# embedding 写入 Hub 缓存目录，供容器中的 model ID 与 tokenizer 复用。
+# embedding 使用 Hub 缓存目录，供容器中的模型服务和 app-server tokenizer 复用。
 EMBEDDING_MODELS = [
     ("BAAI/bge-m3", "embedding", "BGE-M3 多语言嵌入"),
+    ("Qwen/Qwen3-Embedding-4B", "embedding", "Qwen3 嵌入模型 (4B)"),
 ]
 
 RERANK_MODELS = [
@@ -49,43 +70,19 @@ RERANK_MODELS = [
         "rerank/bge-reranker-v2-m3",
         "BGE-Reranker v2 M3（中英文重排）",
     ),
-]
-
-# 可选升级模型不参与默认部署的下载标记，避免每次部署自动拉取大模型。
-UPGRADE_VLLM_MODELS = [
-    (
-        "Qwen/Qwen2.5-14B-Instruct",
-        "inference/Qwen2.5-14B-Instruct",
-        "可选主推理模型 (14B)",
-    ),
-    (
-        "Qwen/Qwen2.5-3B-Instruct",
-        "inference/Qwen2.5-3B-Instruct",
-        "可选摘要模型 (3B)",
-    ),
-]
-UPGRADE_EMBEDDING_MODELS = [
-    ("Qwen/Qwen3-Embedding-4B", "embedding", "可选 Qwen3 嵌入模型 (4B)"),
-]
-UPGRADE_RERANK_MODELS = [
     (
         "Qwen/Qwen3-Reranker-4B",
         "rerank/Qwen3-Reranker-4B",
-        "可选 Qwen3 重排模型 (4B)",
+        "Qwen3 重排模型 (4B)",
     ),
 ]
 
 DOWNLOAD_MARKER_NAME = ".initial-model-download-complete"
-UPGRADE_DOWNLOAD_MARKER_NAME = ".upgrade-model-download-complete"
 
 
-def get_download_manifest(*, upgrade: bool = False) -> str:
-    """Return a stable manifest so adding/removing a model triggers a new download."""
-    models = (
-        [*UPGRADE_VLLM_MODELS, *UPGRADE_EMBEDDING_MODELS, *UPGRADE_RERANK_MODELS]
-        if upgrade
-        else [*VLLM_MODELS, *EMBEDDING_MODELS, *RERANK_MODELS]
-    )
+def get_download_manifest() -> str:
+    """Return the unified model catalog so catalog changes trigger downloads."""
+    models = [*INFERENCE_MODELS, *EMBEDDING_MODELS, *RERANK_MODELS]
     return "\n".join(f"{repo_id}:{local_subdir}" for repo_id, local_subdir, _ in models)
 
 
@@ -189,24 +186,16 @@ def download_category(title: str, models, download_fn) -> None:
 
 def main():
     parser = argparse.ArgumentParser(description="AI Fullstack System 模型下载脚本")
-    parser.add_argument("--all", action="store_true", help="下载全部默认模型")
-    parser.add_argument("--vllm", action="store_true", help="仅下载 vLLM 推理模型")
+    parser.add_argument("--all", action="store_true", help="下载全部模型")
+    parser.add_argument("--inference", action="store_true", help="仅下载推理模型")
     parser.add_argument(
         "--embedding", action="store_true", help="仅下载 Embedding 模型"
     )
     parser.add_argument("--rerank", action="store_true", help="仅下载 Rerank 模型")
     parser.add_argument(
-        "--upgrade-models", action="store_true", help="仅下载可选升级模型"
-    )
-    parser.add_argument(
         "--if-missing",
         action="store_true",
-        help="仅在默认模型清单尚未成功下载时执行（供部署脚本使用）",
-    )
-    parser.add_argument(
-        "--upgrade-if-missing",
-        action="store_true",
-        help="仅在升级模型清单尚未成功下载时执行（供部署脚本使用）",
+        help="仅在统一模型清单尚未成功下载时执行（供部署脚本使用）",
     )
     args = parser.parse_args()
 
@@ -215,42 +204,21 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
 
-    if args.upgrade_if_missing and (
-        args.if_missing
-        or args.all
-        or args.vllm
-        or args.embedding
-        or args.rerank
-        or args.upgrade_models
-    ):
-        parser.error("--upgrade-if-missing 不能与其他筛选参数同时使用")
-    if args.if_missing and (
-        args.vllm or args.embedding or args.rerank or args.upgrade_models
-    ):
+    if args.if_missing and (args.inference or args.embedding or args.rerank):
         parser.error("--if-missing 不能与分类筛选参数同时使用")
 
-    marker_path = models_dir / (
-        UPGRADE_DOWNLOAD_MARKER_NAME
-        if args.upgrade_if_missing
-        else DOWNLOAD_MARKER_NAME
-    )
-    manifest = get_download_manifest(upgrade=args.upgrade_if_missing)
+    marker_path = models_dir / DOWNLOAD_MARKER_NAME
+    manifest = get_download_manifest()
     if (
-        (args.if_missing or args.upgrade_if_missing)
+        args.if_missing
         and marker_path.is_file()
         and marker_path.read_text(encoding="utf-8") == manifest
     ):
-        print(f"模型已完成首次下载，跳过: {models_dir}")
+        print(f"统一模型清单已完成下载，跳过: {models_dir}")
         return 0
 
     # 如果没有任何 --xxx 标记，下载全部
-    no_filter = args.all or not (
-        args.vllm
-        or args.embedding
-        or args.rerank
-        or args.upgrade_models
-        or args.upgrade_if_missing
-    )
+    no_filter = args.all or not (args.inference or args.embedding or args.rerank)
 
     print("=" * 60)
     print("  AI Fullstack System —— 模型一键下载")
@@ -279,22 +247,14 @@ def main():
         )
     if no_filter or args.rerank:
         download_category("Rerank 模型", RERANK_MODELS, _download)
-    if no_filter or args.vllm:
-        download_category("vLLM 推理模型", VLLM_MODELS, _download)
-    if args.upgrade_models or args.upgrade_if_missing:
-        download_category("可选主推理模型", UPGRADE_VLLM_MODELS, _download)
-        download_category(
-            "可选 Embedding 模型",
-            UPGRADE_EMBEDDING_MODELS,
-            lambda *args: _download(*args, cache=True),
-        )
-        download_category("可选 Rerank 模型", UPGRADE_RERANK_MODELS, _download)
+    if no_filter or args.inference:
+        download_category("推理模型", INFERENCE_MODELS, _download)
     print(f"\n{'=' * 60}")
     print(f"  下载完毕 —— 成功: {results['success']}  失败: {results['fail']}")
     print(f"{'=' * 60}")
     if results["fail"]:
         return 1
-    if args.if_missing or args.upgrade_if_missing:
+    if args.if_missing:
         marker_path.write_text(manifest, encoding="utf-8")
     return 0
 

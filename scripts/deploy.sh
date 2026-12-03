@@ -8,18 +8,24 @@ cd "$PROJECT_ROOT"
 # any container (including model-gateway) can start.
 python3 model-gateway/export_model_env.py
 
-# Download models on the first deployment; successful downloads are marked in
-# the persistent models directory so later code deployments do not repeat it.
+# 默认仅启动 72B AWQ summary 服务，让它使用 GPU。
+compose_profiles="maximum"
 python3 scripts/download-models.py --if-missing
-python3 scripts/download-models.py --upgrade-if-missing
 
 compose_env=(
   "SERVER_BUILD_ENV=${SERVER_BUILD_ENV:-1}"
   "FRONTEND_BUILD_ENV=${FRONTEND_BUILD_ENV:-1}"
-  "COMPOSE_PROFILES=upgrade-inference,upgrade-summary,upgrade-embedding"
+  "COMPOSE_PROFILES=${compose_profiles}"
 )
 if [[ ${INFERENCE_SERVER+x} ]]; then
   compose_env+=("INFERENCE_SERVER=${INFERENCE_SERVER}")
+fi
+
+# 确保旧 profile 的模型容器退出并释放显存；down 不删除数据库或模型卷。
+if [[ ${INFERENCE_SERVER+x} ]]; then
+  sudo env "INFERENCE_SERVER=${INFERENCE_SERVER}" docker compose down
+else
+  sudo docker compose down
 fi
 
 exec sudo env "${compose_env[@]}" docker compose up -d --build --remove-orphans

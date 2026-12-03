@@ -33,11 +33,11 @@ roles:
   #   options:
   #     temperature: 0.1
   #     top_p: 0.9
-  # 当前使用 3B 摘要模型；单次调用预算需小于 RAG 全流程超时。
+  # summary 使用独立路由；模型名保持兼容 app-server 当前调用，底层模型由 gateway 选择。
   summary:
-    api_key: ak_inference_004
-    timeout_seconds: 45
-    model_name: qwen2.5-3B-instruct
+    api_key: ak_inference_005
+    timeout_seconds: 180
+    model_name: qwen2.5-72b-instruct-awq
     max_model_len: "${model.max_model_len}"
     options:
       temperature: 0.1

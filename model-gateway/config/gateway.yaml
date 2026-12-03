@@ -42,6 +42,11 @@ routes:
     upstream: http://vllm-inferences-004:8000
     upstream_key: uk_inference_004
 
+  # 专用 72B AWQ 摘要服务
+  ak_inference_005:
+    upstream: http://vllm-inferences-005:8000
+    upstream_key: uk_inference_005
+
   # 保留 BGE-M3 embedding 路由供切换调试
   ak_embedding_001:
     upstream: http://vllm-embeddings-001:8000
@@ -52,7 +57,6 @@ routes:
     upstream: http://vllm-embeddings-002:8000
     upstream_key: uk_embedding_qwen3_4b
 
-  # 临时停用护栏模型以释放显存；恢复时取消以下路由注释。
   ak_guardrail:
     upstream: http://vllm-guardrail:8000
     upstream_key: uk_guardrail

@@ -10,6 +10,10 @@ models:
     max_model_len: 2048
   qwen2.5-3B-instruct:
     max_model_len: 4096
+  qwen2.5-32B-instruct:
+    max_model_len: 8192
+  qwen2.5-72b-instruct-awq:
+    max_model_len: 16384
   qwen3guard-gen-0.6b:
     max_model_len: 4096
   BAAI/bge-m3:

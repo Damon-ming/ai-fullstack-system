@@ -22,11 +22,12 @@
 # 优先级：命令行传值 > .env 文件 > 默认值（vllm）
 # 建议始终在 .env 中设置 INFERENCE_SERVER，或命令行显式传入
 #
-# Linux 一键部署（生成 Compose 参数、首次下载模型、构建并启动）：
+# Linux 一键部署（下载并启动 72B AWQ summary 服务）：
 #   INFERENCE_SERVER=vllm SERVER_BUILD_ENV=1 FRONTEND_BUILD_ENV=1 bash scripts/deploy.sh
 #
-#   deploy.sh 按默认与升级模型分别记录下载标记，后续部署自动跳过。
-#   脚本启用当前升级服务的 Compose profile，并执行 --build 和 --remove-orphans。
+#   vLLM 显存预算为 95%，模型上下文窗口为 16K；embedding 上游校验在 summary-only 模式下停用。
+#   deploy.sh 按统一模型清单记录下载标记，后续部署自动跳过。
+#   脚本会停止旧容器释放显存，再执行 --build 和 --remove-orphans。
 #
 #   停止:
 #     docker compose down
