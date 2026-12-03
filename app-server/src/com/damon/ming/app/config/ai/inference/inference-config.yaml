@@ -4,7 +4,7 @@
 # 各角色的 max_model_len 启动时从 model-gateway 模型配置接口加载。
 # options 是请求生成参数；调用方可通过 max_tokens 显式指定输出上限。
 transport:
-  timeout_seconds: 360
+  timeout_seconds: 600
 max_concurrency: 16  # 所有 role 共享的推理并发上限
 engine_options: {}
 roles:
@@ -36,7 +36,7 @@ roles:
   # summary 使用独立路由；模型名保持兼容 app-server 当前调用，底层模型由 gateway 选择。
   summary:
     api_key: ak_inference_005
-    timeout_seconds: 360
+    timeout_seconds: 600
     model_name: Qwen2.5-72B-Instruct-AWQ
     max_model_len: "${model.max_model_len}"
     options:
