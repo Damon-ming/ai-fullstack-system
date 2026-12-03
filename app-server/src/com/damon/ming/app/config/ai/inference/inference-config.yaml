@@ -11,16 +11,16 @@ roles:
   # inference:
   #   api_key: ak_inference_001
   #   timeout_seconds: 180  # 包含等待并发槽及完整输出
-  #   model_name: qwen2.5-1.5B-instruct
+  #   model_name: Qwen2.5-1.5B-Instruct
   #   max_model_len: "${model.max_model_len}"
   #   options:
   #     temperature: 0.1
   #     top_p: 0.9
-  # 可选 14B 角色；主流程仍通过 inference 角色使用 1.5B。
+  # 主推理角色当前使用 14B，旧 1.5B 配置保留供切换。
   inference:
     api_key: ak_inference_003
     timeout_seconds: 180
-    model_name: qwen2.5-14B-instruct
+    model_name: Qwen2.5-14B-Instruct
     max_model_len: "${model.max_model_len}"
     options:
       temperature: 0.1
@@ -28,7 +28,7 @@ roles:
   # summary:
   #   api_key: ak_inference_002
   #   timeout_seconds: 10   # 每次摘要调用预算
-  #   model_name: qwen2.5-0.5B-instruct
+  #   model_name: Qwen2.5-0.5B-Instruct
   #   max_model_len: "${model.max_model_len}"
   #   options:
   #     temperature: 0.1
@@ -37,7 +37,7 @@ roles:
   summary:
     api_key: ak_inference_005
     timeout_seconds: 180
-    model_name: qwen2.5-72b-instruct-awq
+    model_name: Qwen2.5-72B-Instruct-AWQ
     max_model_len: "${model.max_model_len}"
     options:
       temperature: 0.1
@@ -45,7 +45,7 @@ roles:
   guardrail:
     api_key: ak_guardrail
     timeout_seconds: 5    # 包含等待并发槽
-    model_name: qwen3guard-gen-0.6b
+    model_name: Qwen3Guard-Gen-0.6B
     max_model_len: "${model.max_model_len}"
     options:
       temperature: 0.0

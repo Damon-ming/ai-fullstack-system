@@ -2,19 +2,19 @@
 # 模型固定规格；gateway API 和 vLLM Compose 参数共用此文件。
 # dimension 表示 dense embedding 的输出维度，仅 embedding 模型需要配置。
 models:
-  qwen2.5-1.5B-instruct:
+  Qwen2.5-1.5B-Instruct:
     max_model_len: 4096
-  qwen2.5-14B-instruct:
+  Qwen2.5-14B-Instruct:
     max_model_len: 8192
-  qwen2.5-0.5B-instruct:
+  Qwen2.5-0.5B-Instruct:
     max_model_len: 2048
-  qwen2.5-3B-instruct:
+  Qwen2.5-3B-Instruct:
     max_model_len: 4096
-  qwen2.5-32B-instruct:
+  Qwen2.5-32B-Instruct:
     max_model_len: 8192
-  qwen2.5-72b-instruct-awq:
+  Qwen2.5-72B-Instruct-AWQ:
     max_model_len: 16384
-  qwen3guard-gen-0.6b:
+  Qwen3Guard-Gen-0.6B:
     max_model_len: 4096
   BAAI/bge-m3:
     max_model_len: 8192

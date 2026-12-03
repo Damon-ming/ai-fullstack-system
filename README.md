@@ -390,9 +390,10 @@ UA 指纹来自客户端提供的信息。SHA-256 让摘要难以直接反推，
 
 ## 配置说明
 
-`rag-runtime.yaml` 的每个角色使用 `model_name` 指定上游接受的模型名称，
-`options` 保存生成参数。当前短名称为 `qwen2.5-0.5B-instruct`；vLLM 的
-`--served-model-name` 已与其对应。
+`app-server` 的 `inference-config.yaml` 使用 `model_name` 指定各推理角色的模型，
+`options` 保存生成参数。推理模型的 `model_name`、vLLM 的
+`--served-model-name`、`model-gateway/config/models.yaml` 中的键和
+`inference/` 下的本地目录名保持一致。
 网关只按 API key 路由，不会改写请求中的模型名。
 
 所有配置通过 YAML 文件管理，零硬编码：

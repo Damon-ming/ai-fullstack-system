@@ -9,7 +9,7 @@ services:
     command: >
       --host 0.0.0.0 --port 8000
       --model ${MODEL_ROOT_DIR}/inference/Qwen3Guard-Gen-0.6B
-      --served-model-name qwen3guard-gen-0.6b
+      --served-model-name Qwen3Guard-Gen-0.6B
       --max-model-len ${QWEN3GUARD_GEN_0_6B_MAX_MODEL_LEN}
       --gpu-memory-utilization 0.08
       --api-key uk_guardrail

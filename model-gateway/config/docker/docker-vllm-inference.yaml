@@ -20,7 +20,7 @@ services:
     command: >
       --host 0.0.0.0 --port 8000
       --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-1.5B-Instruct
-      --served-model-name qwen2.5-1.5B-instruct
+      --served-model-name Qwen2.5-1.5B-Instruct
       --gpu-memory-utilization 0.4
       --max-model-len ${QWEN2_5_1_5B_INSTRUCT_MAX_MODEL_LEN}
       --api-key uk_inference_001
@@ -36,7 +36,7 @@ services:
     command: >
       --host 0.0.0.0 --port 8000
       --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-0.5B-Instruct
-      --served-model-name qwen2.5-0.5B-instruct
+      --served-model-name Qwen2.5-0.5B-Instruct
       --gpu-memory-utilization 0.3
       --max-model-len ${QWEN2_5_0_5B_INSTRUCT_MAX_MODEL_LEN}
       --api-key uk_inference_002
@@ -52,7 +52,7 @@ services:
     command: >
       --host 0.0.0.0 --port 8000
       --model ${MODEL_ROOT_DIR}/inference/Qwen3Guard-Gen-0.6B
-      --served-model-name qwen3guard-gen-0.6b
+      --served-model-name Qwen3Guard-Gen-0.6B
       --max-model-len ${QWEN3GUARD_GEN_0_6B_MAX_MODEL_LEN}
       --gpu-memory-utilization 0.1
       --api-key uk_guardrail
