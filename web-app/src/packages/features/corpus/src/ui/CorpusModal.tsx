@@ -4,6 +4,100 @@ import { useCorpusModalHook } from "../hook";
 import { useTranslation } from "@ming/i18n";
 import type { CorpusViewNode } from "../hook";
 import { Button, Dialog, Icon } from "@ming/ui-common";
+import type { UserFilesSummary } from "../api";
+
+function SummaryDialog({
+  loading,
+  error,
+  result,
+  copied,
+  copyError,
+  onClose,
+  onRetry,
+  onCopy,
+}: Readonly<{
+  loading: boolean;
+  error: boolean;
+  result: UserFilesSummary | null;
+  copied: boolean;
+  copyError: boolean;
+  onClose: () => void;
+  onRetry: () => void;
+  onCopy: () => void;
+}>) {
+  const { t } = useTranslation("corpus");
+
+  return (
+    <Dialog
+      onClose={onClose}
+      labelledBy="corpus-summary-title"
+      describedBy="corpus-summary-content"
+      zIndex={60}
+      panelClassName="flex max-h-[78vh] w-full max-w-2xl flex-col overflow-hidden p-0"
+    >
+      <div className="border-b border-slate-100 px-6 py-5 sm:px-7">
+        <h2
+          id="corpus-summary-title"
+          className="text-lg font-semibold tracking-tight text-slate-800"
+        >
+          {t("corpus.summaryTitle")}
+        </h2>
+        {result && (
+          <p className="mt-1 text-sm text-slate-400">
+            {t("corpus.summaryFileCount", { count: result.fileCount })}
+          </p>
+        )}
+      </div>
+      <div
+        id="corpus-summary-content"
+        className="ui-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-5 sm:px-7"
+      >
+        {loading && (
+          <div className="flex min-h-36 items-center justify-center gap-3 text-sm text-slate-500">
+            <span className="h-5 w-5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />
+            {t("corpus.summaryLoading")}
+          </div>
+        )}
+        {error && (
+          <div
+            role="alert"
+            className="flex min-h-36 flex-col items-center justify-center gap-4 text-sm text-rose-600"
+          >
+            <p>{t("corpus.summaryError")}</p>
+            <Button
+              variant="secondary"
+              size="sm"
+              cooldownMs={400}
+              onClick={onRetry}
+            >
+              {t("corpus.summaryRetry")}
+            </Button>
+          </div>
+        )}
+        {!loading && !error && result && (
+          <p className="whitespace-pre-wrap text-[15px] leading-7 text-slate-700">
+            {result.summary}
+          </p>
+        )}
+      </div>
+      <div className="flex justify-end gap-3 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:px-7">
+        {result && (
+          <Button variant="secondary" size="sm" onClick={onCopy}>
+            {copied ? t("corpus.summaryCopied") : t("corpus.summaryCopy")}
+          </Button>
+        )}
+        <Button variant="primary" size="sm" onClick={onClose}>
+          {t("corpus.close")}
+        </Button>
+      </div>
+      {copyError && (
+        <p role="alert" className="px-7 pb-3 text-right text-xs text-rose-600">
+          {t("corpus.summaryCopyError")}
+        </p>
+      )}
+    </Dialog>
+  );
+}
 
 /** 递归渲染目录树节点 */
 function TreeItem({
@@ -228,9 +322,34 @@ export function CorpusModal() {
     downloadFile,
     downloadingFileId,
     downloadErrorFileId,
+    ownedFileCount,
+    summaryDialogOpen,
+    summaryLoading,
+    summaryError,
+    summaryResult,
+    summaryCopied,
+    summaryCopyError,
+    summarizeFiles,
+    closeSummary,
+    copySummary,
   } = useCorpusModalHook();
 
   if (!open) return null;
+
+  if (summaryDialogOpen) {
+    return (
+      <SummaryDialog
+        loading={summaryLoading}
+        error={summaryError}
+        result={summaryResult}
+        copied={summaryCopied}
+        copyError={summaryCopyError}
+        onClose={closeSummary}
+        onRetry={() => void summarizeFiles()}
+        onCopy={() => void copySummary()}
+      />
+    );
+  }
 
   return (
     <Dialog
@@ -240,13 +359,22 @@ export function CorpusModal() {
       panelClassName="flex h-[82vh] max-h-[82vh] max-w-2xl flex-col overflow-hidden"
     >
       {/* 头部 */}
-      <div className="flex items-center border-b border-slate-100 px-6 py-5 sm:px-7">
+      <div className="flex items-center justify-between gap-4 border-b border-slate-100 px-6 py-5 sm:px-7">
         <h2
           id="corpus-title"
           className="text-lg font-semibold tracking-tight text-slate-800"
         >
           {t("corpus.title")}
         </h2>
+        <Button
+          variant="secondary"
+          size="sm"
+          cooldownMs={400}
+          disabled={ownedFileCount === 0 || summaryLoading}
+          onClick={() => void summarizeFiles()}
+        >
+          {t("corpus.summarize")}
+        </Button>
       </div>
 
       {!isLoading && !isError && totalFileCount > 0 && (

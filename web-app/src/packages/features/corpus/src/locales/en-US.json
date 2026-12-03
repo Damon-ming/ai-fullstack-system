@@ -19,6 +19,15 @@
     "cancel": "Cancel",
     "deleteConfirm": "Delete",
     "deleting": "Deleting...",
-    "deleteError": "Could not delete the file. Please try again."
+    "deleteError": "Could not delete the file. Please try again.",
+    "summarize": "Summarize my files",
+    "summaryTitle": "My files summary",
+    "summaryFileCount": "Generated from {{count}} files",
+    "summaryLoading": "Preparing your files and generating a summary...",
+    "summaryError": "Could not generate a summary. Please try again.",
+    "summaryRetry": "Retry",
+    "summaryCopy": "Copy summary",
+    "summaryCopied": "Copied",
+    "summaryCopyError": "Could not copy. Check your browser clipboard permissions."
   }
 }

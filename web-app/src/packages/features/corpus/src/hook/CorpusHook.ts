@@ -2,8 +2,13 @@
 import { useCallback, useMemo, useState } from "react";
 import { useAccountStore, useCorpusStore } from "@ming/store";
 import type { AccountState, CorpusState } from "@ming/store";
-import { deleteCorpusFile, downloadCorpusFile, useCorpusQuery } from "../api";
-import type { CorpusNode } from "../api";
+import {
+  deleteCorpusFile,
+  downloadCorpusFile,
+  summarizeUserFiles,
+  useCorpusQuery,
+} from "../api";
+import type { CorpusNode, UserFilesSummary } from "../api";
 import type { CorpusViewNode } from "./types";
 /** 格式化文件大小，供 Hook 构造目录树展示数据。 */
 export function formatFileSize(bytes: number): string {
@@ -16,6 +21,18 @@ function countFiles(node: CorpusNode | null | undefined): number {
   if (!node) return 0;
   if (node.type === "file") return 1;
   return node.children.reduce((count, child) => count + countFiles(child), 0);
+}
+
+function countOwnedFiles(
+  node: CorpusNode | null | undefined,
+  userId: number | null,
+): number {
+  if (!node || userId === null) return 0;
+  if (node.type === "file") return node.owner_id === userId ? 1 : 0;
+  return node.children.reduce(
+    (count, child) => count + countOwnedFiles(child, userId),
+    0,
+  );
 }
 
 function getCollapsiblePaths(node: CorpusNode): string[] {
@@ -72,6 +89,12 @@ export function useCorpusModalHook() {
   const [downloadErrorFileId, setDownloadErrorFileId] = useState<string | null>(
     null,
   );
+  const [summaryDialogOpen, setSummaryDialogOpen] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState(false);
+  const [summaryResult, setSummaryResult] = useState<UserFilesSummary | null>(null);
+  const [summaryCopied, setSummaryCopied] = useState(false);
+  const [summaryCopyError, setSummaryCopyError] = useState(false);
   const [collapsedPaths, setCollapsedPaths] = useState<Set<string>>(
     () => new Set(),
   );
@@ -83,6 +106,43 @@ export function useCorpusModalHook() {
   }, [openCorpus, refetch]);
 
   const refresh = useCallback(() => refetch(), [refetch]);
+
+  const closeSummary = useCallback(() => {
+    setSummaryDialogOpen(false);
+  }, []);
+
+  const summarizeFiles = useCallback(async () => {
+    if (summaryLoading) return;
+    setSummaryDialogOpen(true);
+    setSummaryLoading(true);
+    setSummaryError(false);
+    setSummaryResult(null);
+    setSummaryCopied(false);
+    setSummaryCopyError(false);
+    try {
+      const response = await summarizeUserFiles();
+      const result = response.data?.result;
+      if (!result?.summary) throw new Error("Summary response is empty");
+      setSummaryResult(result);
+    } catch {
+      setSummaryError(true);
+    } finally {
+      setSummaryLoading(false);
+    }
+  }, [summaryLoading]);
+
+  const copySummary = useCallback(async () => {
+    if (!summaryResult) return;
+    setSummaryCopied(false);
+    setSummaryCopyError(false);
+    try {
+      await navigator.clipboard.writeText(summaryResult.summary);
+      setSummaryCopied(true);
+      window.setTimeout(() => setSummaryCopied(false), 1800);
+    } catch {
+      setSummaryCopyError(true);
+    }
+  }, [summaryResult]);
 
   const confirmDelete = useCallback(async () => {
     if (!pendingDelete?.file_id || deleting) return;
@@ -168,6 +228,7 @@ export function useCorpusModalHook() {
     allCollapsed: collapsiblePaths.every((path) => collapsedPaths.has(path)),
     allExpanded: collapsiblePaths.every((path) => !collapsedPaths.has(path)),
     totalFileCount,
+    ownedFileCount: countOwnedFiles(data?.data?.result?.root, profile.userId),
     isLoading,
     isFetching,
     isError,
@@ -181,5 +242,14 @@ export function useCorpusModalHook() {
     downloadFile,
     downloadingFileId,
     downloadErrorFileId,
+    summaryDialogOpen,
+    summaryLoading,
+    summaryError,
+    summaryResult,
+    summaryCopied,
+    summaryCopyError,
+    summarizeFiles,
+    closeSummary,
+    copySummary,
   };
 }

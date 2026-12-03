@@ -22,6 +22,19 @@ export interface CorpusFileDownload {
   contentBase64: string;
 }
 
+export interface UserFilesSummary {
+  summary: string;
+  fileCount: number;
+}
+
+export async function summarizeUserFiles(): Promise<
+  DataApiResponse<UserFilesSummary>
+> {
+  return dataApi.post<UserFilesSummary>("/api/llm/summary/v1", undefined, {
+    timeout: 125_000,
+  });
+}
+
 export async function downloadCorpusFile(
   fileId: string,
 ): Promise<CorpusFileDownload> {

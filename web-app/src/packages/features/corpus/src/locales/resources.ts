@@ -20,5 +20,14 @@ export interface CorpusResources {
     deleteConfirm: string;
     deleting: string;
     deleteError: string;
+    summarize: string;
+    summaryTitle: string;
+    summaryFileCount: string;
+    summaryLoading: string;
+    summaryError: string;
+    summaryRetry: string;
+    summaryCopy: string;
+    summaryCopied: string;
+    summaryCopyError: string;
   };
 }
