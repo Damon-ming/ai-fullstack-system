@@ -11,7 +11,7 @@ PDF 解析策略层 —— 多策略解析 + 路由。
     2. 在 route_pdf_parser() 中加一条规则
 """
 
-import fitz
+import pymupdf
 from src.com.damon.ming.ai.rag.source.pdf.base_pdf import BasePdfParser
 from src.com.damon.ming.ai.rag.source.pdf.scanned_pdf import ScannedPdfParser
 from src.com.damon.ming.ai.rag.source.pdf.text_pdf import TextPdfParser
@@ -53,7 +53,7 @@ def _has_selectable_text(file_path: str) -> bool:
     采样前 5 页，检查每页提取的文字是否超过阈值。
     """
     try:
-        doc = fitz.open(file_path)
+        doc = pymupdf.open(file_path)
         sample_pages = min(5, doc.page_count)
         if sample_pages == 0:
             doc.close()

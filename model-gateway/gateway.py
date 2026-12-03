@@ -16,6 +16,7 @@ vLLM API Gateway —— 按 API key 路由推理请求。
 import json
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from urllib.parse import urlsplit
 
@@ -31,7 +32,8 @@ logger = logging.getLogger("gateway")
 _CONFIG_PATH = "/etc/gateway/gateway.yaml"
 _MODEL_CONFIG_PATH = "/etc/gateway/models.yaml"
 _MAX_BODY_SIZE = 10 * 1024 * 1024  # 10 MiB
-_DEFAULT_TIMEOUT_SECONDS = 30
+_DEFAULT_TIMEOUT_SECONDS = 150  # 等待 vLLM 上游响应的超时
+
 
 # api_key → {upstream, upstream_key}
 ROUTING_TABLE: dict[str, dict[str, str]] = {}
@@ -262,9 +264,17 @@ async def _forward_stream(
             url=target_url,
             content=body,
             headers=upstream_headers,
+            timeout=_DEFAULT_TIMEOUT_SECONDS,
         )
         upstream_response = await client.send(upstream_request, stream=True)
-    except httpx.TimeoutException:
+    except httpx.TimeoutException as exc:
+        logger.warning(
+            "流式上游请求超时 | upstream=%s | path=%s | timeout_seconds=%s | error_type=%s",
+            upstream_base,
+            request.url.path,
+            _DEFAULT_TIMEOUT_SECONDS,
+            type(exc).__name__,
+        )
         raise HTTPException(status_code=504, detail="上游服务超时") from None
     except httpx.HTTPError as exc:
         logger.warning(
@@ -330,12 +340,14 @@ async def _forward_buffered(
     """转发普通请求，失败时返回合适的网关错误状态码。"""
     upstream_response: httpx.Response | None = None
     for attempt in range(2):
+        started_at = time.monotonic()
         try:
             upstream_response = await client.request(
                 method=request.method,
                 url=target_url,
                 content=body,
                 headers=upstream_headers,
+                timeout=_DEFAULT_TIMEOUT_SECONDS,
             )
             break
         except httpx.ConnectError as exc:
@@ -348,7 +360,15 @@ async def _forward_buffered(
             if attempt == 0:
                 continue
             raise HTTPException(status_code=502, detail="上游服务不可达") from None
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as exc:
+            logger.warning(
+                "上游请求超时 | upstream=%s | path=%s | elapsed_seconds=%.1f | timeout_seconds=%s | error_type=%s",
+                upstream_base,
+                request.url.path,
+                time.monotonic() - started_at,
+                _DEFAULT_TIMEOUT_SECONDS,
+                type(exc).__name__,
+            )
             raise HTTPException(status_code=504, detail="上游服务超时") from None
         except httpx.HTTPError as exc:
             logger.warning(

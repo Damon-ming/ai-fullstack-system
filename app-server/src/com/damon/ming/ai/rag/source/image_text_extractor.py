@@ -18,9 +18,9 @@ import re
 import threading
 from pathlib import Path
 
-import fitz  # pymupdf
 import ollama
 import paddle
+import pymupdf
 from paddleocr import PaddleOCR
 from src.com.damon.ming.log import pin
 
@@ -196,7 +196,7 @@ def extract_images_from_pdf_page(
     """
     image_paths: list[str] = []
     try:
-        doc = fitz.open(pdf_path)
+        doc = pymupdf.open(pdf_path)
         if page_no >= doc.page_count:
             doc.close()
             return []

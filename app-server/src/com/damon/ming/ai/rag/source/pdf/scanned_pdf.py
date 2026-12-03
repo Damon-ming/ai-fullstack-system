@@ -3,12 +3,12 @@
 扫描件 PDF 解析器 —— 基于 PaddleOCR 的图像路径。
 
 适用于：纯图片扫描件（无可选中字层）。
-策略：fitz 逐页提取图片 → PaddleOCR 识别文字 → Document。
+策略：pymupdf 逐页提取图片 → PaddleOCR 识别文字 → Document。
 """
 
 import os
 
-import fitz
+import pymupdf
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_NAME,
@@ -49,7 +49,7 @@ class ScannedPdfParser(BasePdfParser):
         file_name = os.path.basename(file_path)
         try:
             file_sha256 = self._get_file_sha256(file_path)
-            doc = fitz.open(file_path)
+            doc = pymupdf.open(file_path)
             total_page_count = doc.page_count
             docs: list[Document] = []
 

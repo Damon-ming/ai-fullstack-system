@@ -256,7 +256,7 @@ reranker 只能对这 5 个重新排序，无法把排名第 6~20 的候选捞�
 
 1. **`BasePdfParser`** — 抽象基类，定义 `parse() -> list[Document]` 契约
 2. **`TextPdfParser`** — 文本 PDF 路径（pymupdf4llm + OCR 图片提取）
-3. **`ScannedPdfParser`** — 扫描件路径（fitz 逐页提取图片 → PaddleOCR）
+3. **`ScannedPdfParser`** — 扫描件路径（pymupdf 逐页提取图片 → PaddleOCR）
 4. **`route_pdf_parser()`** — 路由函数，采样前 5 页检测可选中文字占比，自动选解析器
 5. **`LocalPDFDataSource`** — 变为薄路由层，构造函数和接口不变，内部委托给解析器
 
