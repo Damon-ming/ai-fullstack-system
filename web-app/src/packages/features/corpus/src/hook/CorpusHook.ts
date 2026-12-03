@@ -1,15 +1,15 @@
-// corpus/src/hook/useCorpusModalHook.ts
-import { useCallback, useMemo, useState } from "react";
+// web-app/src/packages/features/corpus/src/hook/CorpusHook.ts
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAccountStore, useCorpusStore } from "@ming/store";
 import type { AccountState, CorpusState } from "@ming/store";
 import {
-  deleteCorpusFile,
+  deleteCorpusFiles,
   downloadCorpusFile,
   summarizeUserFiles,
   useCorpusQuery,
 } from "../api";
 import type { CorpusNode, UserFilesSummary } from "../api";
-import type { CorpusViewNode } from "./types";
+import type { CorpusViewNode, PendingCorpusDelete } from "./types";
 /** 格式化文件大小，供 Hook 构造目录树展示数据。 */
 export function formatFileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
@@ -23,16 +23,13 @@ function countFiles(node: CorpusNode | null | undefined): number {
   return node.children.reduce((count, child) => count + countFiles(child), 0);
 }
 
-function countOwnedFiles(
+function collectOwnedFiles(
   node: CorpusNode | null | undefined,
   userId: number | null,
-): number {
-  if (!node || userId === null) return 0;
-  if (node.type === "file") return node.owner_id === userId ? 1 : 0;
-  return node.children.reduce(
-    (count, child) => count + countOwnedFiles(child, userId),
-    0,
-  );
+): CorpusNode[] {
+  if (!node || userId === null) return [];
+  if (node.type === "file") return node.owner_id === userId ? [node] : [];
+  return node.children.flatMap((child) => collectOwnedFiles(child, userId));
 }
 
 function getCollapsiblePaths(node: CorpusNode): string[] {
@@ -78,11 +75,19 @@ export function useCorpusModalHook() {
   const openCorpus = useCorpusStore((s: CorpusState) => s.openCorpus);
   const closeCorpus = useCorpusStore((s: CorpusState) => s.closeCorpus);
   const { data, isLoading, isFetching, isError, refetch } = useCorpusQuery();
-  const [pendingDelete, setPendingDelete] = useState<CorpusViewNode | null>(
+  const [pendingDelete, setPendingDelete] = useState<PendingCorpusDelete | null>(
     null,
   );
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [deletePartialResult, setDeletePartialResult] = useState<{
+    deletedCount: number;
+    failedCount: number;
+  } | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [downloadingFileId, setDownloadingFileId] = useState<string | null>(
     null,
   );
@@ -101,9 +106,17 @@ export function useCorpusModalHook() {
 
   const handleOpen = useCallback(() => {
     setCollapsedPaths(new Set());
+    setSelectionMode(false);
+    setSelectedFileIds(new Set());
     openCorpus();
     refetch();
   }, [openCorpus, refetch]);
+
+  useEffect(() => {
+    setSelectionMode(false);
+    setSelectedFileIds(new Set());
+    setPendingDelete(null);
+  }, [profile.userId]);
 
   const refresh = useCallback(() => refetch(), [refetch]);
 
@@ -144,13 +157,105 @@ export function useCorpusModalHook() {
     }
   }, [summaryResult]);
 
+  const requestDeleteFile = useCallback((node: CorpusViewNode) => {
+    if (!node.file_id) return;
+    setDeleteError("");
+    setDeletePartialResult(null);
+    setPendingDelete({
+      fileIds: [node.file_id],
+      displayNames: [node.display_name],
+      scope: "single",
+    });
+  }, []);
+
+  const ownedFiles = useMemo(
+    () => collectOwnedFiles(data?.data?.result?.root, profile.userId),
+    [data, profile.userId],
+  );
+  const ownedFileIds = useMemo(
+    () => ownedFiles.flatMap((file) => (file.file_id ? [file.file_id] : [])),
+    [ownedFiles],
+  );
+  const ownedFilesWithIds = useMemo(
+    () => ownedFiles.filter((file) => file.file_id !== null),
+    [ownedFiles],
+  );
+  const selectedOwnedFileIds = useMemo(
+    () => ownedFileIds.filter((fileId) => selectedFileIds.has(fileId)),
+    [ownedFileIds, selectedFileIds],
+  );
+
+  const toggleSelectionMode = useCallback(() => {
+    if (selectionMode) setSelectedFileIds(new Set());
+    setSelectionMode(!selectionMode);
+  }, [selectionMode]);
+
+  const toggleFileSelection = useCallback((fileId: string) => {
+    setSelectedFileIds((current) => {
+      const next = new Set(current);
+      if (next.has(fileId)) next.delete(fileId);
+      else next.add(fileId);
+      return next;
+    });
+  }, []);
+
+  const selectAllOwnedFiles = useCallback(() => {
+    setSelectedFileIds(new Set(ownedFileIds));
+  }, [ownedFileIds]);
+
+  const requestDeleteSelected = useCallback(() => {
+    const selected = new Set(selectedOwnedFileIds);
+    if (selected.size === 0) return;
+    setDeleteError("");
+    setDeletePartialResult(null);
+    setPendingDelete({
+      fileIds: selectedOwnedFileIds,
+      displayNames: ownedFilesWithIds
+        .filter((file) => selected.has(file.file_id!))
+        .map((file) => file.display_name),
+      scope: "selected",
+    });
+  }, [ownedFilesWithIds, selectedOwnedFileIds]);
+
+  const requestDeleteAll = useCallback(() => {
+    if (ownedFileIds.length === 0) return;
+    setDeleteError("");
+    setDeletePartialResult(null);
+    setPendingDelete({
+      fileIds: ownedFileIds,
+      displayNames: ownedFilesWithIds.map((file) => file.display_name),
+      scope: "all",
+    });
+  }, [ownedFilesWithIds, ownedFileIds]);
+
   const confirmDelete = useCallback(async () => {
-    if (!pendingDelete?.file_id || deleting) return;
+    if (!pendingDelete || deleting) return;
     setDeleting(true);
     setDeleteError("");
+    setDeletePartialResult(null);
     try {
-      await deleteCorpusFile(pendingDelete.file_id);
-      setPendingDelete(null);
+      const response = await deleteCorpusFiles(pendingDelete.fileIds);
+      const result = response.data?.result;
+      if (!result) throw new Error("批量删除响应缺少结果");
+
+      if (result.failed_file_ids.length > 0) {
+        const failedIds = new Set(result.failed_file_ids);
+        setPendingDelete({
+          fileIds: result.failed_file_ids,
+          displayNames: pendingDelete.displayNames.filter((_, index) =>
+            failedIds.has(pendingDelete.fileIds[index] ?? ""),
+          ),
+          scope: "selected",
+        });
+        setDeletePartialResult({
+          deletedCount: result.deleted_count,
+          failedCount: result.failed_file_ids.length,
+        });
+      } else {
+        setPendingDelete(null);
+        setSelectionMode(false);
+        setSelectedFileIds(new Set());
+      }
       await refetch();
     } catch {
       setDeleteError("corpus.deleteError");
@@ -228,17 +333,29 @@ export function useCorpusModalHook() {
     allCollapsed: collapsiblePaths.every((path) => collapsedPaths.has(path)),
     allExpanded: collapsiblePaths.every((path) => !collapsedPaths.has(path)),
     totalFileCount,
-    ownedFileCount: countOwnedFiles(data?.data?.result?.root, profile.userId),
+    ownedFileCount: ownedFiles.length,
+    selectionMode,
+    selectedFileIds,
+    selectedFileCount: selectedOwnedFileIds.length,
+    allOwnedFilesSelected:
+      ownedFileIds.length > 0 && selectedOwnedFileIds.length === ownedFileIds.length,
+    toggleSelectionMode,
+    toggleFileSelection,
+    selectAllOwnedFiles,
+    requestDeleteSelected,
+    requestDeleteAll,
     isLoading,
     isFetching,
     isError,
     refresh,
     currentUserId: profile.userId,
     pendingDelete,
+    requestDeleteFile,
     setPendingDelete,
     confirmDelete,
     deleting,
     deleteError,
+    deletePartialResult,
     downloadFile,
     downloadingFileId,
     downloadErrorFileId,

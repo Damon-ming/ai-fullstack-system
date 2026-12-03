@@ -6,3 +6,9 @@ export type CorpusViewNode = Omit<CorpusNode, "children"> & {
   displaySize: string;
   children: CorpusViewNode[];
 };
+
+export interface PendingCorpusDelete {
+  fileIds: string[];
+  displayNames: string[];
+  scope: "single" | "selected" | "all";
+}

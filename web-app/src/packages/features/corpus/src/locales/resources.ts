@@ -20,6 +20,16 @@ export interface CorpusResources {
     deleteConfirm: string;
     deleting: string;
     deleteError: string;
+    selectFiles: string;
+    selectFile: string;
+    cancelSelection: string;
+    selectedCount: string;
+    selectAllMine: string;
+    deleteSelected: string;
+    deleteAllMine: string;
+    confirmDeleteMultiple: string;
+    confirmDeleteAll: string;
+    deletePartial: string;
     summarize: string;
     summaryTitle: string;
     summaryFileCount: string;

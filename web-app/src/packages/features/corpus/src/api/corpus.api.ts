@@ -1,7 +1,7 @@
 // corpus/src/api/corpus.api.ts
 import { dataApi } from "@ming/data-layer";
 import type { DataApiResponse } from "@ming/data-layer";
-import type { CorpusTreeData } from "./types/corpus";
+import type { CorpusFilesDeleteData, CorpusTreeData } from "./types/corpus";
 
 /**
  * 获取知识库目录树。
@@ -15,6 +15,14 @@ export async function fetchCorpusTree(): Promise<
 
 export async function deleteCorpusFile(fileId: string): Promise<void> {
   await dataApi.delete(`/api/corpus/file/v1/${encodeURIComponent(fileId)}`);
+}
+
+export async function deleteCorpusFiles(
+  fileIds: string[],
+): Promise<DataApiResponse<CorpusFilesDeleteData>> {
+  return dataApi.post<CorpusFilesDeleteData>("/api/corpus/files/delete/v1", {
+    file_ids: fileIds,
+  });
 }
 
 export interface CorpusFileDownload {

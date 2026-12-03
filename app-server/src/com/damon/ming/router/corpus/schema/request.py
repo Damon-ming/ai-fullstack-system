@@ -1,0 +1,9 @@
+"""知识库批量删除请求 Schema。"""
+
+from pydantic import BaseModel, Field
+
+
+class CorpusFilesDeleteRequest(BaseModel):
+    """当前用户批量删除自己上传的文件。"""
+
+    file_ids: list[str] = Field(..., min_length=1, max_length=500)

@@ -105,6 +105,9 @@ function TreeItem({
   depth,
   currentUserId,
   onDelete,
+  selectionMode,
+  selectedFileIds,
+  onToggleFileSelection,
   collapsedPaths,
   onToggleDirectory,
   onDownload,
@@ -115,6 +118,9 @@ function TreeItem({
   depth: number;
   currentUserId: number | null;
   onDelete: (node: CorpusViewNode) => void;
+  selectionMode: boolean;
+  selectedFileIds: ReadonlySet<string>;
+  onToggleFileSelection: (fileId: string) => void;
   collapsedPaths: ReadonlySet<string>;
   onToggleDirectory: (path: string) => void;
   onDownload: (fileId: string) => void;
@@ -196,6 +202,9 @@ function TreeItem({
                 depth={depth + 1}
                 currentUserId={currentUserId}
                 onDelete={onDelete}
+                selectionMode={selectionMode}
+                selectedFileIds={selectedFileIds}
+                onToggleFileSelection={onToggleFileSelection}
                 collapsedPaths={collapsedPaths}
                 onToggleDirectory={onToggleDirectory}
                 onDownload={onDownload}
@@ -214,7 +223,17 @@ function TreeItem({
       className={`group relative flex items-center gap-2.5 rounded-xl py-2 pr-9 text-sm text-slate-500 transition hover:bg-slate-50 ${actionsOpen ? "z-30" : ""}`}
       style={{ paddingLeft: `${depth * 16 + 8}px` }}
     >
-      <span className="w-5 shrink-0" />
+      {selectionMode && node.owner_id === currentUserId && node.file_id ? (
+        <input
+          type="checkbox"
+          checked={selectedFileIds.has(node.file_id)}
+          onChange={() => onToggleFileSelection(node.file_id!)}
+          aria-label={t("corpus.selectFile", { name: displayName })}
+          className="h-4 w-4 shrink-0 cursor-pointer rounded border-slate-300 accent-blue-600"
+        />
+      ) : (
+        <span className="w-5 shrink-0" />
+      )}
       <Icon name="file" className="h-[18px] w-[18px] shrink-0 text-blue-400" />
       <span className="flex-1 truncate text-slate-700">{displayName}</span>
       <span className="shrink-0 text-[11px] tabular-nums text-slate-400">
@@ -223,7 +242,7 @@ function TreeItem({
       <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-medium text-slate-500">
         {node.displaySize}
       </span>
-      {node.file_id && (
+      {node.file_id && (!selectionMode || node.owner_id !== currentUserId) && (
         <div
           ref={actionsRef}
           className="absolute right-1 top-1/2 -translate-y-1/2"
@@ -314,15 +333,26 @@ export function CorpusModal() {
     isError,
     refresh,
     currentUserId,
-    setPendingDelete,
     pendingDelete,
+    requestDeleteFile,
+    setPendingDelete,
     confirmDelete,
     deleting,
     deleteError,
+    deletePartialResult,
     downloadFile,
     downloadingFileId,
     downloadErrorFileId,
     ownedFileCount,
+    selectionMode,
+    selectedFileIds,
+    selectedFileCount,
+    allOwnedFilesSelected,
+    toggleSelectionMode,
+    toggleFileSelection,
+    selectAllOwnedFiles,
+    requestDeleteSelected,
+    requestDeleteAll,
     summaryDialogOpen,
     summaryLoading,
     summaryError,
@@ -378,41 +408,97 @@ export function CorpusModal() {
       </div>
 
       {!isLoading && !isError && totalFileCount > 0 && (
-        <div className="flex shrink-0 flex-wrap justify-end gap-2 border-b border-slate-100 px-4 py-3 sm:px-6">
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={allCollapsed}
-            onClick={collapseAll}
-            aria-label={t("corpus.collapseAll")}
-            title={t("corpus.collapseAll")}
-          >
-            <Icon name="collapseAll" className="h-5 w-5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={allExpanded}
-            onClick={expandAll}
-            aria-label={t("corpus.expandAll")}
-            title={t("corpus.expandAll")}
-          >
-            <Icon name="expandAll" className="h-5 w-5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            cooldownMs={400}
-            disabled={isFetching}
-            onClick={() => void refresh()}
-            aria-label={t("corpus.refresh")}
-            title={t("corpus.refresh")}
-          >
-            <Icon
-              name="refresh"
-              className={`h-5 w-5 ${isFetching ? "animate-spin" : ""}`}
-            />
-          </Button>
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 sm:px-6">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {selectionMode ? (
+              <>
+                <span className="px-2 text-xs font-medium text-slate-500">
+                  {t("corpus.selectedCount", { count: selectedFileCount })}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={ownedFileCount === 0 || allOwnedFilesSelected}
+                  onClick={selectAllOwnedFiles}
+                >
+                  {t("corpus.selectAllMine")}
+                </Button>
+                <Button
+                  variant="dangerGhost"
+                  size="sm"
+                  disabled={selectedFileCount === 0 || deleting}
+                  onClick={requestDeleteSelected}
+                >
+                  <Icon name="trash" className="h-4 w-4" />
+                  {t("corpus.deleteSelected")}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={deleting}
+                  onClick={toggleSelectionMode}
+                >
+                  {t("corpus.cancelSelection")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={ownedFileCount === 0}
+                  onClick={toggleSelectionMode}
+                >
+                  {t("corpus.selectFiles")}
+                </Button>
+                <Button
+                  variant="dangerGhost"
+                  size="sm"
+                  disabled={ownedFileCount === 0 || deleting}
+                  onClick={requestDeleteAll}
+                >
+                  <Icon name="trash" className="h-4 w-4" />
+                  {t("corpus.deleteAllMine")}
+                </Button>
+              </>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={allCollapsed}
+              onClick={collapseAll}
+              aria-label={t("corpus.collapseAll")}
+              title={t("corpus.collapseAll")}
+            >
+              <Icon name="collapseAll" className="h-5 w-5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={allExpanded}
+              onClick={expandAll}
+              aria-label={t("corpus.expandAll")}
+              title={t("corpus.expandAll")}
+            >
+              <Icon name="expandAll" className="h-5 w-5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              cooldownMs={400}
+              disabled={isFetching}
+              onClick={() => void refresh()}
+              aria-label={t("corpus.refresh")}
+              title={t("corpus.refresh")}
+            >
+              <Icon
+                name="refresh"
+                className={`h-5 w-5 ${isFetching ? "animate-spin" : ""}`}
+              />
+            </Button>
+          </div>
         </div>
       )}
 
@@ -441,7 +527,10 @@ export function CorpusModal() {
             node={treeData!}
             depth={0}
             currentUserId={currentUserId}
-            onDelete={setPendingDelete}
+            onDelete={requestDeleteFile}
+            selectionMode={selectionMode}
+            selectedFileIds={selectedFileIds}
+            onToggleFileSelection={toggleFileSelection}
             collapsedPaths={collapsedPaths}
             onToggleDirectory={toggleDirectory}
             onDownload={(fileId) => void downloadFile(fileId)}
@@ -475,10 +564,25 @@ export function CorpusModal() {
             id="corpus-delete-message"
             className="mt-2 break-all text-sm text-slate-500"
           >
-            {t("corpus.confirmDelete", {
-              name: pendingDelete.display_name,
-            })}
+            {pendingDelete.scope === "single"
+              ? t("corpus.confirmDelete", {
+                  name: pendingDelete.displayNames[0] ?? "",
+                })
+              : t(
+                  pendingDelete.scope === "all"
+                    ? "corpus.confirmDeleteAll"
+                    : "corpus.confirmDeleteMultiple",
+                  { count: pendingDelete.fileIds.length },
+                )}
           </p>
+          {deletePartialResult && (
+            <p className="mt-3 text-sm text-amber-700">
+              {t("corpus.deletePartial", {
+                deleted: deletePartialResult.deletedCount,
+                failed: deletePartialResult.failedCount,
+              })}
+            </p>
+          )}
           {deleteError && (
             <p role="alert" className="mt-3 text-sm text-rose-600">
               {t("corpus.deleteError")}

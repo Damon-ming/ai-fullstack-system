@@ -24,8 +24,12 @@ from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.router.corpus.schema.request import (
+    CorpusFilesDeleteRequest,
+)
 from src.com.damon.ming.router.corpus.schema.response import (
     CorpusFileDownloadData,
+    CorpusFilesDeleteData,
     CorpusNode,
     CorpusTreeData,
 )
@@ -173,25 +177,20 @@ async def get_corpus_tree(request: Request):
         )
 
 
-@router.delete("/file/v1/{file_id}", response_model=None)
-@limiter.limit("20/minute")
-async def delete_corpus_file(file_id: str, request: Request):
-    """删除当前用户自己上传且已入库的文件。"""
-    user_id = request.state.client.user_id
+async def _delete_owned_corpus_file(
+    file_id: str,
+    user_id: int,
+    request: Request,
+) -> tuple[bool, str, int]:
+    """删除一个当前用户上传且已入库的文件。"""
     record = await UploadService.get_indexed_upload_record(file_id)
     if record is None or record.user_id != user_id:
-        return EmptyFailedResponse.from_error(
-            code=ErrorCode.AUTH.INVALID_SESSION,
-            error_msg="文件不存在或无权删除",
-        )
+        return False, "文件不存在或无权删除", ErrorCode.AUTH.INVALID_SESSION
 
     file_path = Path(record.file_path).resolve()
     corpus_dir = Path(request.app.state.config.system_config.corpus_dir).resolve()
     if not file_path.is_relative_to(corpus_dir):
-        return EmptyFailedResponse.from_error(
-            code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-            error_msg="文件路径无效",
-        )
+        return False, "文件路径无效", ErrorCode.UPLOAD.UPLOAD_FAILED
 
     choreographer = request.app.state.ai.rag.choreographer
     index = choreographer.knowledge_index_service
@@ -199,21 +198,64 @@ async def delete_corpus_file(file_id: str, request: Request):
         get_database_pool(), index.delete_by_id, file_id
     )
     if deleted_vectors <= 0:
-        return EmptyFailedResponse.from_error(
-            code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-            error_msg="向量索引未删除，已保留磁盘文件",
+        return (
+            False,
+            "向量索引未删除，已保留磁盘文件",
+            ErrorCode.UPLOAD.UPLOAD_FAILED,
         )
     if not UploadFileStorage.remove_file(file_path):
-        return EmptyFailedResponse.from_error(
-            code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-            error_msg="删除文件失败，请重试",
-        )
+        return False, "删除文件失败，请重试", ErrorCode.UPLOAD.UPLOAD_FAILED
     await UploadService.update_upload_record(
         file_id,
         status="deleted",
         finished=True,
     )
+    return True, "", ErrorCode.OK
+
+
+@router.delete("/file/v1/{file_id}", response_model=None)
+@limiter.limit("20/minute")
+async def delete_corpus_file(file_id: str, request: Request):
+    """删除当前用户自己上传且已入库的文件。"""
+    deleted, error_msg, code = await _delete_owned_corpus_file(
+        file_id,
+        request.state.client.user_id,
+        request,
+    )
+    if not deleted:
+        return EmptyFailedResponse.from_error(code=code, error_msg=error_msg)
     return EmptySuccessResponse(code=ErrorCode.OK)
+
+
+@router.post("/files/delete/v1", response_model=None)
+@limiter.limit("5/minute")
+async def delete_corpus_files(payload: CorpusFilesDeleteRequest, request: Request):
+    """批量删除当前用户自己上传的文件；逐项处理并返回可重试失败项。"""
+    user_id = request.state.client.user_id
+    file_ids = list(dict.fromkeys(payload.file_ids))
+    failed_file_ids: list[str] = []
+    deleted_count = 0
+
+    for file_id in file_ids:
+        try:
+            deleted, _, _ = await _delete_owned_corpus_file(file_id, user_id, request)
+        except Exception:
+            logger.exception("批量删除知识库文件异常 | file_id=%s", file_id)
+            deleted = False
+        if deleted:
+            deleted_count += 1
+        else:
+            failed_file_ids.append(file_id)
+
+    return BaseSuccessResponse[CorpusFilesDeleteData](
+        code=ErrorCode.OK,
+        data=BaseBizSuccessData(
+            result=CorpusFilesDeleteData(
+                deleted_count=deleted_count,
+                failed_file_ids=failed_file_ids,
+            )
+        ),
+    )
 
 
 @router.get("/file/v1/{file_id}/download", response_model=None)

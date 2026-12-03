@@ -26,3 +26,9 @@ export interface CorpusTreeData {
   /** 根节点；知识库为空时为 null */
   root: CorpusNode | null;
 }
+
+/** 批量删除接口结果。 */
+export interface CorpusFilesDeleteData {
+  deleted_count: number;
+  failed_file_ids: string[];
+}

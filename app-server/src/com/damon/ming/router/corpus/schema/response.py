@@ -43,3 +43,10 @@ class CorpusFileDownloadData(BaseModel):
 
     fileName: str
     contentBase64: str
+
+
+class CorpusFilesDeleteData(BaseModel):
+    """批量删除结果；失败项由前端保留并可重试。"""
+
+    deleted_count: int
+    failed_file_ids: list[str]
