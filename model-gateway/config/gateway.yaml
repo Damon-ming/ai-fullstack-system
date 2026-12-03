@@ -52,7 +52,7 @@ routes:
     upstream: http://vllm-embeddings-002:8000
     upstream_key: uk_embedding_qwen3_4b
 
-  # Qwen3Guard 独立模型服务
+  # 临时停用护栏模型以释放显存；恢复时取消以下路由注释。
   ak_guardrail:
     upstream: http://vllm-guardrail:8000
     upstream_key: uk_guardrail
