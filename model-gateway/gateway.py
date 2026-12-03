@@ -32,7 +32,7 @@ logger = logging.getLogger("gateway")
 _CONFIG_PATH = "/etc/gateway/gateway.yaml"
 _MODEL_CONFIG_PATH = "/etc/gateway/models.yaml"
 _MAX_BODY_SIZE = 10 * 1024 * 1024  # 10 MiB
-_DEFAULT_TIMEOUT_SECONDS = 360  # 等待 vLLM 上游响应的超时
+_DEFAULT_TIMEOUT_SECONDS = 480  # 等待 vLLM 上游响应的超时
 
 
 # api_key → {upstream, upstream_key}

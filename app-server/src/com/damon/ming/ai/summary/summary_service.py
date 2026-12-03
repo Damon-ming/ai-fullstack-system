@@ -334,7 +334,14 @@ class SummaryService:
                 )
                 summaries.append(self.truncate_by_token(segment.content, output_budget))
             else:
-                summaries.append(self.truncate_by_token(result, output_budget))
+                summary = self.truncate_by_token(result, output_budget)
+                logger.info(
+                    "第%d/%d段摘要成功 | output_tokens=%d",
+                    index,
+                    len(segments),
+                    self.tokenizer.count_tokens(summary),
+                )
+                summaries.append(summary)
 
         combined = "\n".join(summaries)
         return self.truncate_by_token(combined, aggregate_output_budget)
