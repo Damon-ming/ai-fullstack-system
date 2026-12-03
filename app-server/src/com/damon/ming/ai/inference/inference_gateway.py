@@ -151,6 +151,10 @@ class RoleInference:
         """返回该角色的默认生成参数副本。"""
         return self._gateway._resolve(self._role)[2]
 
+    def model_name(self) -> str:
+        """返回该角色配置的服务模型名。"""
+        return self._gateway._roles[self._role].model_name
+
     def context_window(self) -> int:
         """返回该角色在 inference YAML 中配置的上下文窗口。"""
         return self._gateway._roles[self._role].max_model_len

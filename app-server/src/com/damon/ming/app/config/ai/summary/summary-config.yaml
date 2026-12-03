@@ -4,7 +4,7 @@ max_summary_token: 512
 execution_timeout_seconds: 600  # 文件解析、多轮分段摘要及最终汇总的总预算
 max_concurrency: 2  # 文件摘要请求独立于 RAG 的并发预算
 tokenizer:
-  model_dir: "${MODEL_DIR}/inference/Qwen2.5-72B-Instruct-AWQ"
+  models_dir: "${MODEL_DIR}/inference"
 pipeline:
   context_margin_ratio: 0.02
   context_overlap_ratio: 0.1

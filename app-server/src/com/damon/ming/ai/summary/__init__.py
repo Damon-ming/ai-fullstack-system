@@ -20,7 +20,9 @@ def create_summary_service(
 ) -> SummaryService:
     """根据摘要配置装配 tokenizer 和摘要服务。"""
     return SummaryService(
-        tokenizer=create_summary_tokenizer(config.tokenizer),
+        tokenizer=create_summary_tokenizer(
+            config.tokenizer, model_name=summary_inference.model_name()
+        ),
         summary_inference=summary_inference,
         config=SummaryConfig.from_mapping(config.pipeline),
     )

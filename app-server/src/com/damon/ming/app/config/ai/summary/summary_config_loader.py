@@ -45,12 +45,12 @@ class SummaryConfigLoader:
         tokenizer = self._config.get("tokenizer")
         if not isinstance(tokenizer, dict):
             raise TypeError("summary.tokenizer 必须是配置映射")
-        model_dir = tokenizer.get("model_dir")
+        models_dir = tokenizer.get("models_dir")
         prefix = "${MODEL_DIR}/"
-        if not isinstance(model_dir, str) or not model_dir.startswith(prefix):
-            raise ValueError("summary.tokenizer.model_dir 必须以 ${MODEL_DIR}/ 开头")
+        if not isinstance(models_dir, str) or not models_dir.startswith(prefix):
+            raise ValueError("summary.tokenizer.models_dir 必须以 ${MODEL_DIR}/ 开头")
         resolved_tokenizer = {
-            "model_dir": str(Path(self._model_root_dir) / model_dir[len(prefix) :])
+            "models_dir": str(Path(self._model_root_dir) / models_dir[len(prefix) :])
         }
         pipeline = self._config.get("pipeline")
         if not isinstance(pipeline, dict):

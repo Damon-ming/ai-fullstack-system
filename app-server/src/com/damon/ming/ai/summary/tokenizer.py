@@ -25,11 +25,19 @@ class HuggingFaceSummaryTokenizer:
         return len(self._tokenizer.encode(text, add_special_tokens=False))
 
 
-def create_summary_tokenizer(config: Any) -> SummaryTokenizer:
-    """解析摘要 tokenizer 配置，并加载对应模型的本地分词器。"""
+def create_summary_tokenizer(config: Any, *, model_name: str) -> SummaryTokenizer:
+    """按摘要推理角色的模型名加载同名目录中的本地分词器。"""
     if not isinstance(config, dict):
         raise TypeError("summary.tokenizer 必须是配置映射")
-    model_dir = config.get("model_dir")
-    if not isinstance(model_dir, str) or not model_dir.strip():
-        raise ValueError("summary.tokenizer.model_dir 必须是非空路径")
-    return HuggingFaceSummaryTokenizer(model_dir)
+    models_dir = config.get("models_dir")
+    if not isinstance(models_dir, str) or not models_dir.strip():
+        raise ValueError("summary.tokenizer.models_dir 必须是非空路径")
+    if (
+        not isinstance(model_name, str)
+        or not model_name.strip()
+        or model_name in {".", ".."}
+        or "/" in model_name
+        or "\\" in model_name
+    ):
+        raise ValueError("摘要推理模型名必须是单个目录名")
+    return HuggingFaceSummaryTokenizer(str(Path(models_dir) / model_name))
