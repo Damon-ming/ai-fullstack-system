@@ -33,8 +33,6 @@ modules:
     include: modules/retriever.yaml
   splitter:
     include: modules/splitter.yaml
-  summary:
-    include: modules/summary.yaml
   source:
     include: modules/source.yaml
   tokenizer:

@@ -30,8 +30,12 @@ if TYPE_CHECKING:
 
     from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
     from src.com.damon.ming.ai.rag.rag_tool import RagChoreographer
+    from src.com.damon.ming.ai.summary import SummaryService
     from src.com.damon.ming.app.background import BackgroundTaskScheduler
     from src.com.damon.ming.app.config.ai.rag.config import RagConfig
+    from src.com.damon.ming.app.config.ai.summary.summary_config_loader import (
+        SummaryRuntimeConfig,
+    )
     from src.com.damon.ming.app.config.system.system_config_loader import SystemConfig
     from src.com.damon.ming.app.config.upload.upload_config_loader import UploadConfig
     from src.com.damon.ming.app.encryption.session_service import SessionService
@@ -79,12 +83,21 @@ class InferenceRuntime:
 
 
 @dataclass
+class SummaryRuntime:
+    """文件摘要使用独立的请求预算和应用共享的摘要引擎。"""
+
+    service: SummaryService
+    config: SummaryRuntimeConfig
+    sem: asyncio.Semaphore
+
+
+@dataclass
 class AIRuntime:
     """进程级 AI 子系统。"""
 
     rag: RagRuntime
     inference: InferenceRuntime
-    max_summary_token: int
+    summary: SummaryRuntime
 
 
 @dataclass

@@ -13,6 +13,7 @@ from src.com.damon.ming.app.config.ai.model_config_client import load_model_conf
 from src.com.damon.ming.app.config.ai.rag.config import RagConfig, RagConfigLoader
 from src.com.damon.ming.app.config.ai.summary.summary_config_loader import (
     SummaryConfigLoader,
+    SummaryRuntimeConfig,
 )
 from src.com.damon.ming.app.config.env import (
     get_inference_gateway_url as read_inference_gateway_url,
@@ -72,7 +73,7 @@ class AiConfig:
     """启动时装配完成的应用侧 AI 配置。"""
 
     inference: dict[str, Any]
-    max_summary_token: int
+    summary: SummaryRuntimeConfig
     embedding: dict[str, Any]
     rag_runtime_config: RagConfig
     rag_module_configs: dict[str, dict[str, Any]]
@@ -110,7 +111,7 @@ class AiConfigLoader:
                 InferenceConfigLoader().load(),
                 model_catalog,
             ),
-            max_summary_token=SummaryConfigLoader().load(),
+            summary=SummaryConfigLoader(model_root_dir=self._model_root_dir).load(),
             embedding=merged_embedding,
             rag_runtime_config=RagConfig.from_mapping(rag_loader.get_rag_config()),
             rag_module_configs=resolved_modules,

@@ -46,7 +46,9 @@ class AppInitializer:
         self.rag_choreographer = None
         self.inference_gateway = None
         self.embedding_gateway = None
-        self.max_summary_token = None
+        self.summary_service = None
+        self.summary_config = None
+        self.summary_sem = None
 
     # -----------------------------------------------------------------------
     # 生命周期
@@ -88,6 +90,7 @@ class AppInitializer:
             InferenceRuntime,
             RagRuntime,
             Storage,
+            SummaryRuntime,
             ThreadRuntime,
         )
 
@@ -108,7 +111,11 @@ class AppInitializer:
             inference=InferenceRuntime(
                 gateway=self.inference_gateway,
             ),
-            max_summary_token=self.max_summary_token,
+            summary=SummaryRuntime(
+                service=self.summary_service,
+                config=self.summary_config,
+                sem=self.summary_sem,
+            ),
         )
 
         app.state.storage = Storage(db_conn=self.db_conn)
@@ -422,6 +429,7 @@ class AppInitializer:
         from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
         from src.com.damon.ming.ai.rag.embedding import EmbeddingGateway
         from src.com.damon.ming.ai.rag.rag_tool import get_rag_choreographer
+        from src.com.damon.ming.ai.summary import create_summary_service
         from src.com.damon.ming.app.config.ai.ai_config_loader import (
             AiConfigLoader,
         )
@@ -449,7 +457,6 @@ class AppInitializer:
         # Semaphore 在 lifespan 事件循环内创建，绑定到正确的 loop
         self.rag_sem = asyncio.Semaphore(ai_config.rag_runtime_config.max_concurrency)
         self.rag_runtime_config = ai_config.rag_runtime_config
-        self.max_summary_token = ai_config.max_summary_token
 
         # 所有推理角色共享 Gateway 的并发限制。
         self.inference_gateway = InferenceGateway.from_mapping(
@@ -458,11 +465,19 @@ class AppInitializer:
             engine_type=get_inference_server(),
         )
 
+        self.summary_config = ai_config.summary
+        self.summary_sem = asyncio.Semaphore(ai_config.summary.max_concurrency)
+        self.summary_service = create_summary_service(
+            summary_inference=self.inference_gateway.get_summary(),
+            config=ai_config.summary,
+        )
+
         self.rag_choreographer = get_rag_choreographer(
             pools=get_rag_pool_group(),
             corpus_dir=self.system_config.corpus_dir,
             inference_gateway=self.inference_gateway,
             embedding_gateway=self.embedding_gateway,
+            summary_service=self.summary_service,
             vector_db_url=self.db_config.get_sqlalchemy_url(),
             config=ai_config.rag_module_configs,
         )

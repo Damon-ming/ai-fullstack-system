@@ -29,49 +29,50 @@ router = APIRouter(prefix="/api/llm", tags=["文件摘要"])
 async def summarize_user_files(request: Request):
     """解析并摘要当前登录用户上传的全部可用文件。"""
     app_state = request.app.state
-    rag_runtime = app_state.ai.rag
+    summary_runtime = app_state.ai.summary
+    rag = app_state.ai.rag.choreographer
     user_id = request.state.client.user_id
 
     try:
-        async with asyncio.timeout(rag_runtime.config.execution_timeout_seconds):
-            try:
-                records = await UploadService.get_user_files(user_id)
-            except Exception as exc:
-                logger.exception("查询用户摘要文件失败 | user_id=%s", user_id)
-                return EmptyFailedResponse.from_error(
-                    code=ErrorCode.SYSTEM.DATABASE_FAILURE,
-                    error_msg=get_safe_error_message(exc),
-                )
+        try:
+            records = await UploadService.get_user_files(user_id)
+        except Exception as exc:
+            logger.exception("查询用户摘要文件失败 | user_id=%s", user_id)
+            return EmptyFailedResponse.from_error(
+                code=ErrorCode.SYSTEM.DATABASE_FAILURE,
+                error_msg=get_safe_error_message(exc),
+            )
 
-            if not records:
-                return EmptyFailedResponse.from_error(
-                    code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-                    error_msg="当前用户没有可用于摘要的已上传文件",
-                )
+        if not records:
+            return EmptyFailedResponse.from_error(
+                code=ErrorCode.UPLOAD.UPLOAD_FAILED,
+                error_msg="当前用户没有可用于摘要的已上传文件",
+            )
 
+        async with asyncio.timeout(summary_runtime.config.execution_timeout_seconds):
             summary, file_count = await FileSummaryService.summarize_files(
                 records,
                 Path(app_state.config.system_config.corpus_dir),
-                rag_runtime,
-                app_state.ai.max_summary_token,
+                rag.load_source_files,
+                summary_runtime,
             )
-            if summary is None:
-                return EmptyFailedResponse.from_error(
-                    code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-                    error_msg="没有找到可读取的已上传文件",
-                )
-            if not summary:
-                return EmptyFailedResponse.from_error(
-                    code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-                    error_msg="文件内容为空或无法解析，暂时无法生成摘要",
-                )
+        if summary is None:
+            return EmptyFailedResponse.from_error(
+                code=ErrorCode.UPLOAD.UPLOAD_FAILED,
+                error_msg="没有找到可读取的已上传文件",
+            )
+        if not summary:
+            return EmptyFailedResponse.from_error(
+                code=ErrorCode.UPLOAD.UPLOAD_FAILED,
+                error_msg="文件内容为空或无法解析，暂时无法生成摘要",
+            )
 
-            return BaseSuccessResponse[SummaryResult](
-                code=ErrorCode.OK,
-                data=BaseBizSuccessData(
-                    result=SummaryResult(summary=summary, fileCount=file_count)
-                ),
+        return BaseSuccessResponse[SummaryResult](
+            code=ErrorCode.OK,
+            data=BaseBizSuccessData(
+                result=SummaryResult(summary=summary, fileCount=file_count)
             )
+        )
     except TimeoutError:
         return EmptyFailedResponse.from_error(
             code=ErrorCode.CHAT.TIMEOUT,

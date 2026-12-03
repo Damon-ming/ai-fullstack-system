@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/summary/summary_service.py
+# app-server/src/com/damon/ming/ai/summary/summary_service.py
 """
 摘要服务 —— 封装所有 LLM 摘要压缩能力，与 reconstruction 解耦。
 
@@ -17,12 +17,12 @@ from math import floor
 
 from src.com.damon.ming.ai.inference.base_inference import ContextWindowExceededError
 from src.com.damon.ming.ai.inference.inference_gateway import RoleInference
-from src.com.damon.ming.ai.rag.summary.config import SummaryConfig
-from src.com.damon.ming.ai.rag.summary.summary_segmenter import (
+from src.com.damon.ming.ai.summary.config import SummaryConfig
+from src.com.damon.ming.ai.summary.summary_segmenter import (
     SummarySegment,
     SummarySegmenter,
 )
-from src.com.damon.ming.ai.rag.tokenizer.base_tokenizer import BaseTokenizer
+from src.com.damon.ming.ai.summary.tokenizer import SummaryTokenizer
 from src.com.damon.ming.log import pin
 
 logger = pin("SummaryService")
@@ -33,7 +33,7 @@ class SummaryService:
 
     def __init__(
         self,
-        tokenizer: BaseTokenizer,
+        tokenizer: SummaryTokenizer,
         summary_inference: RoleInference,
         config: SummaryConfig,
     ):

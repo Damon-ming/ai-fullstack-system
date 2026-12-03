@@ -26,6 +26,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from llama_index.core import Document
 from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
 from src.com.damon.ming.ai.rag.config import RagModuleConfig
 from src.com.damon.ming.ai.rag.constructor.constructor import SectionReconstructor
@@ -41,10 +42,9 @@ from src.com.damon.ming.ai.rag.retriever import create_retrievers
 from src.com.damon.ming.ai.rag.retriever.bm25_index import BM25Index
 from src.com.damon.ming.ai.rag.source.manager import DataSourceManager
 from src.com.damon.ming.ai.rag.spliter import create_splitters
-from src.com.damon.ming.ai.rag.summary import create_summary_service
 from src.com.damon.ming.ai.rag.thread_pools import RagThreadPools
 from src.com.damon.ming.ai.rag.tokenizer import create_tokenizers
-from src.com.damon.ming.ai.rag.tokenizer.base_tokenizer import BaseTokenizer
+from src.com.damon.ming.ai.summary import SummaryService
 from src.com.damon.ming.ai.vector_db import BaseVectorStore, create_vector_stores
 from src.com.damon.ming.app.thread_pools import run_in_pool
 from src.com.damon.ming.log import pin
@@ -61,6 +61,7 @@ def get_rag_choreographer(
     corpus_dir: str,
     inference_gateway: InferenceGateway,
     embedding_gateway: EmbeddingGateway,
+    summary_service: SummaryService,
     vector_db_url: str,
     config: dict[str, Any],
 ):
@@ -71,6 +72,7 @@ def get_rag_choreographer(
         corpus_dir: 知识库语料目录绝对路径（由 app.config 注入，必填）。
         inference_gateway: 启动时装配的统一推理入口（必填）。
         embedding_gateway: 启动时装配的统一 embedding 入口（必填）。
+        summary_service: 应用初始化的共享摘要服务。
         vector_db_url: AppInitializer 从 DbConfig 注入的数据库连接串（必填）。
         config: AppInitializer 透传的 RAG YAML modules 配置段。
     """
@@ -83,6 +85,7 @@ def get_rag_choreographer(
                     corpus_dir=corpus_dir,
                     inference_gateway=inference_gateway,
                     embedding_gateway=embedding_gateway,
+                    summary_service=summary_service,
                     vector_db_url=vector_db_url,
                     config=config,
                 )
@@ -98,6 +101,7 @@ class RagChoreographer:
         corpus_dir: str = "",
         inference_gateway: InferenceGateway | None = None,
         embedding_gateway: EmbeddingGateway | None = None,
+        summary_service: SummaryService | None = None,
         config: dict[str, Any] | None = None,
     ):
         logger.info("RAG 容器初始化开始")
@@ -113,6 +117,9 @@ class RagChoreographer:
         if embedding_gateway is None:
             raise ValueError("RagChoreographer 初始化失败：embedding_gateway 不能为空")
 
+        if summary_service is None:
+            raise ValueError("RagChoreographer 初始化失败：摘要服务不能为空")
+
         self.config = RagModuleConfig(config)
 
         self.thread_pools = RagThreadPools()
@@ -124,19 +131,17 @@ class RagChoreographer:
         embedding_max_document_tokens = self.embedder.max_document_tokens
         embedding_dimension = self.embedder.dimension
 
-        # 步骤2：加载通用 tokenizer，并注入 embedding 模型实际使用的 tokenizer
+        # 步骤2：RAG 自行装配分词器，摘要服务由应用注入。
         self.tokenizer_manager = create_tokenizers(
             config=self.config.get_tokenizer_config(),
             embedding_tokenizer=self.embedder.get_tokenizer(),
         )
-        self.llm_tokenizer: BaseTokenizer = (
-            self.tokenizer_manager.get_qwen2_5_tokenizer()
-        )
+
+        self.summary = summary_service
+
         # BM25 词语分词器（中文关键词检索）
         self.bm25_tokenizer = self.tokenizer_manager.get_bm25_tokenizer()
-        embedding_tokenizer = (
-            self.tokenizer_manager.get_embedding_tokenizer() or self.llm_tokenizer
-        )
+        embedding_tokenizer = self.tokenizer_manager.get_embedding_tokenizer()
 
         # 步骤3：初始化向量库
         self.vector_store_manager = create_vector_stores(
@@ -145,15 +150,9 @@ class RagChoreographer:
         )
         self._vector_store: BaseVectorStore = self.vector_store_manager.get_pgvector()
 
-        # 步骤4：初始化章节重构 + 摘要服务
+        # 步骤4：初始化章节重构
         self.section_recon = SectionReconstructor(
             self.thread_pools.get_retrieval_pool(), self.config.get_constructor_config()
-        )
-
-        self.summary = create_summary_service(
-            tokenizer=self.llm_tokenizer,
-            summary_inference=inference_gateway.get_summary(),
-            config=self.config.get_summary_config(),
         )
 
         # 步骤5：启动时加载当前选中的重排模型，避免首次请求时产生加载延迟
@@ -212,6 +211,14 @@ class RagChoreographer:
             bootstrap_result=bootstrap_result,
         )
         logger.info("RAG 容器初始化完成")
+
+    async def load_source_files(self, file_paths: list[str]) -> list[Document]:
+        """在 RAG 文档线程池中按数据源配置解析指定文件。"""
+        return await run_in_pool(
+            self.thread_pools.get_document_pool(),
+            self.source_manager.load_files,
+            file_paths,
+        )
 
     async def build_rag_context(
         self,

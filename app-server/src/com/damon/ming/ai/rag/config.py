@@ -18,7 +18,6 @@ class RagModuleConfig:
             "rerank",
             "retriever",
             "splitter",
-            "summary",
             "source",
             "tokenizer",
         ):
@@ -54,9 +53,6 @@ class RagModuleConfig:
 
     def get_splitter_config(self) -> dict[str, Any]:
         return self._sections["splitter"]
-
-    def get_summary_config(self) -> dict[str, Any]:
-        return self._sections["summary"]
 
     def get_source_config(self) -> dict[str, Any]:
         return self._sections["source"]

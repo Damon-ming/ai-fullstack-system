@@ -76,7 +76,7 @@ from src.com.damon.ming.ai.rag.tokenizer.tiktoken_tokenizer import TiktokenToken
 
 
 def create_tokenizers(*, config: dict[str, object], embedding_tokenizer=None):
-    """初始化并返回已加载的分词器集合。"""
+    """解析角色配置，按需加载对应分词器。"""
     from src.com.damon.ming.ai.rag.tokenizer.manager import RagTokenizers
 
     manager = RagTokenizers()

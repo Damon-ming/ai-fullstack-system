@@ -1,10 +1,18 @@
+# app-server/src/com/damon/ming/router/summary/service/file_summary_service.py
 """汇总当前用户已上传文件并生成一段总体摘要。"""
 
-from pathlib import Path
+from __future__ import annotations
 
-from src.com.damon.ming.app.thread_pools import run_in_pool
+from collections.abc import Awaitable, Callable
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from llama_index.core import Document
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.upload.store.upload_store import UserSummaryUploadRecord
+
+if TYPE_CHECKING:
+    from src.com.damon.ming.app.app_state import SummaryRuntime
 
 logger = pin("summary.service")
 
@@ -16,22 +24,17 @@ class FileSummaryService:
     async def summarize_files(
         records: list[UserSummaryUploadRecord],
         corpus_dir: Path,
-        rag_runtime,
-        max_tokens: int,
+        load_files: Callable[[list[str]], Awaitable[list[Document]]],
+        summary_runtime: SummaryRuntime,
     ) -> tuple[str | None, int]:
         """解析用户文件并合并成一段总览，返回（摘要、不同内容文件数）。"""
         file_paths = _get_accessible_files(records, corpus_dir)
         if not file_paths:
             return None, 0
-        choreographer = rag_runtime.choreographer
         source_texts: list[str] = []
         for file_path in file_paths:
             try:
-                documents = await run_in_pool(
-                    choreographer.thread_pools.get_document_pool(),
-                    choreographer.source_manager.load_files,
-                    [str(file_path)],
-                )
+                documents = await load_files([str(file_path)])
             except Exception:
                 logger.exception("摘要文件解析失败 | file_name=%s", file_path.name)
                 continue
@@ -47,9 +50,10 @@ class FileSummaryService:
         if not source_texts:
             return "", 0
 
-        async with rag_runtime.rag_sem:
-            summary = await choreographer.summary.run_summary(
-                "\n\n".join(source_texts), max_tokens
+        async with summary_runtime.sem:
+            summary = await summary_runtime.service.run_summary(
+                "\n\n".join(source_texts),
+                summary_runtime.config.max_summary_token,
             )
         return summary, len(source_texts)
 

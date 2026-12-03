@@ -1,11 +1,11 @@
-# app-server/src/com/damon/ming/ai/rag/summary/summary_segmenter.py
+# app-server/src/com/damon/ming/ai/summary/summary_segmenter.py
 """摘要输入分段与上下文重叠处理。"""
 
 import re
 from dataclasses import dataclass
 from math import floor
 
-from src.com.damon.ming.ai.rag.tokenizer.base_tokenizer import BaseTokenizer
+from src.com.damon.ming.ai.summary.tokenizer import SummaryTokenizer
 
 
 @dataclass(frozen=True)
@@ -21,7 +21,7 @@ class SummarySegmenter:
 
     def __init__(
         self,
-        tokenizer: BaseTokenizer,
+        tokenizer: SummaryTokenizer,
         context_message_template: str,
         context_overlap_ratio: float | None,
     ):
