@@ -13,6 +13,7 @@
 """
 
 import asyncio
+import time
 from math import floor
 
 from src.com.damon.ming.ai.inference.base_inference import ContextWindowExceededError
@@ -147,6 +148,15 @@ class SummaryService:
     ) -> str:
         """单段摘要，带容错降级。"""
         messages = self._build_messages(text, max_tokens, context)
+        started_at = time.monotonic()
+        input_tokens = self.tokenizer.count_tokens(
+            self._build_user_content(text, context)
+        )
+        logger.info(
+            "单段摘要请求开始 | input_tokens=%d | output_budget=%d",
+            input_tokens,
+            max_tokens,
+        )
         # max_tokens 为 vLLM OpenAI 兼容接口的输出上限参数。
         # 目标值覆盖角色默认值，保证摘要长度受调用方控制。
         try:
@@ -154,12 +164,24 @@ class SummaryService:
                 messages=messages,
                 options={"max_tokens": max_tokens},
             )
+            logger.info(
+                "单段摘要请求完成 | input_tokens=%d | output_budget=%d | "
+                "elapsed_seconds=%.1f | output_tokens=%d",
+                input_tokens,
+                max_tokens,
+                time.monotonic() - started_at,
+                self.tokenizer.count_tokens(summary),
+            )
             return self.truncate_by_token(summary, max_tokens)
         except asyncio.CancelledError:
             logger.warning("_run_single_summary | 摘要生成被取消")
             raise
         except Exception as e:
-            error_details = f"exception_type={type(e).__name__} error={e!r}"
+            error_details = (
+                f"exception_type={type(e).__name__} error={e!r} "
+                f"elapsed_seconds={time.monotonic() - started_at:.1f} "
+                f"input_tokens={input_tokens} output_budget={max_tokens}"
+            )
             if isinstance(e, ContextWindowExceededError):
                 if fallback_on_error:
                     logger.warning(
@@ -195,8 +217,8 @@ class SummaryService:
         while self.tokenizer.count_tokens(current_text) > final_input_limit:
             level += 1
             input_tokens = self.tokenizer.count_tokens(current_text)
-            # 每层至少压缩一半，同时允许中间结果最多达到最终输入窗口的两倍；
-            # 超出的部分交给后续层处理，避免一开始就把每段压到最终窗口的碎片预算。
+            # 每层至少压缩一半；中间结果最多达到最终输入窗口的两倍，
+            # 避免大上下文模型一次生成数万 token，导致 72B 摘要请求长时间不结束。
             aggregate_output_budget = min(
                 (input_tokens + 1) // 2,
                 final_input_limit * 2,
@@ -206,11 +228,13 @@ class SummaryService:
                 return self.truncate_by_token(current_text, max_tokens)
 
             logger.info(
-                "执行分层摘要 | level=%d | 输入tokens=%d | 中间结果预算=%d | 最终输入上限=%d",
+                "执行分层摘要 | level=%d | 输入tokens=%d | 中间结果预算=%d | "
+                "最终输入上限=%d | 最终输出目标=%d",
                 level,
                 input_tokens,
                 aggregate_output_budget,
                 final_input_limit,
+                max_tokens,
             )
             next_text = await self._summarize_level(
                 current_text,

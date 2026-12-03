@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import Any
@@ -16,6 +17,9 @@ from src.com.damon.ming.ai.inference.base_inference import (
 )
 from src.com.damon.ming.ai.inference.config import InferenceConfig
 from src.com.damon.ming.ai.inference.params import InferenceRoleParams
+from src.com.damon.ming.log import pin
+
+logger = pin("InferenceGateway")
 
 
 class InferenceGateway:
@@ -107,11 +111,22 @@ class InferenceGateway:
                 options=role_options,
             )
 
-        async with (
-            asyncio.timeout(self._roles[role].timeout_seconds),
-            self._inference_semaphore,
-        ):
-            return await call()
+        timeout_seconds = self._roles[role].timeout_seconds
+        started_at = time.monotonic()
+        semaphore_acquired = False
+        try:
+            async with asyncio.timeout(timeout_seconds), self._inference_semaphore:
+                semaphore_acquired = True
+                return await call()
+        except TimeoutError:
+            logger.warning(
+                "推理请求超时 | role=%s | timeout_seconds=%.1f | elapsed_seconds=%.1f | phase=%s",
+                role,
+                timeout_seconds,
+                time.monotonic() - started_at,
+                "upstream_request" if semaphore_acquired else "semaphore_wait",
+            )
+            raise
 
     async def stream(
         self,
