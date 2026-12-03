@@ -18,7 +18,7 @@ include:
       - config/docker/docker-${INFERENCE_SERVER:-vllm}-inference-upgrade.yaml
       # - config/docker/docker-vllm-embedding.yaml
       # 临时停用护栏模型以释放显存；恢复时取消下一行注释。
-      # - config/docker/docker-vllm-guardrail.yaml
+      - config/docker/docker-vllm-guardrail.yaml
       - config/docker/docker-vllm-embedding-upgrade.yaml
 
     env_file: ./model-gateway-models.env
