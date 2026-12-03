@@ -8,7 +8,7 @@ cd "$PROJECT_ROOT"
 # any container (including model-gateway) can start.
 python3 model-gateway/export_model_env.py
 
-# 默认仅启动 72B AWQ summary 服务，让它使用 GPU。
+# 默认仅启动 32B AWQ summary 服务，让它使用 GPU。
 compose_profiles="maximum"
 python3 scripts/download-models.py --if-missing
 

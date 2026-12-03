@@ -45,17 +45,17 @@ INFERENCE_MODELS = [
         "inference/Qwen2.5-3B-Instruct",
         "摘要模型 (3B)",
     ),
-    # 保留配置以便后续切回 32B；当前 summary 使用 72B AWQ。
-    # (
-    #     "Qwen/Qwen2.5-32B-Instruct",
-    #     "inference/Qwen2.5-32B-Instruct",
-    #     "专用摘要模型 (32B)",
-    # ),
     (
-        "Qwen/Qwen2.5-72B-Instruct-AWQ",
-        "inference/Qwen2.5-72B-Instruct-AWQ",
-        "专用摘要模型 (72B AWQ 4-bit)",
+        "Qwen/Qwen2.5-32B-Instruct-AWQ",
+        "inference/Qwen2.5-32B-Instruct-AWQ",
+        "专用摘要模型 (32B AWQ 4-bit)",
     ),
+    # 保留 72B AWQ 下载项供后续切回时手动启用。
+    # (
+    #     "Qwen/Qwen2.5-72B-Instruct-AWQ",
+    #     "inference/Qwen2.5-72B-Instruct-AWQ",
+    #     "专用摘要模型 (72B AWQ 4-bit)",
+    # ),
 ]
 
 # embedding 使用 Hub 缓存目录，供容器中的模型服务和 app-server tokenizer 复用。

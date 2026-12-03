@@ -22,10 +22,10 @@
 # 优先级：命令行传值 > .env 文件 > 默认值（vllm）
 # 建议始终在 .env 中设置 INFERENCE_SERVER，或命令行显式传入
 #
-# Linux 一键部署（下载并启动 72B AWQ summary 服务）：
+# Linux 一键部署（下载并启动 32B AWQ summary 服务）：
 #   INFERENCE_SERVER=vllm SERVER_BUILD_ENV=1 FRONTEND_BUILD_ENV=1 bash scripts/deploy.sh
 #
-#   vLLM 显存预算为 95%，模型上下文窗口为 16K；embedding 上游校验在 summary-only 模式下停用。
+#   vLLM 显存预算为 95%，摘要模型上下文窗口为 8K；embedding 上游校验在 summary-only 模式下停用。
 #   deploy.sh 按统一模型清单记录下载标记，后续部署自动跳过。
 #   脚本会停止旧容器释放显存，再执行 --build 和 --remove-orphans。
 #

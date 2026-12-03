@@ -1,7 +1,7 @@
 # app-server/src/com/damon/ming/app/config/ai/summary/summary-config.yaml
 # 当前用户上传文件综合摘要的最大输出 token 数。
 max_summary_token: 512
-execution_timeout_seconds: 1800  # 文件解析、多层分段摘要及最终汇总的总预算
+execution_timeout_seconds: 1200  # 文件解析、多层分段摘要及最终汇总的总预算
 max_concurrency: 2  # 文件摘要请求独立于 RAG 的并发预算
 tokenizer:
   models_dir: "${MODEL_DIR}/inference"

@@ -10,7 +10,7 @@ models:
     max_model_len: 2048
   Qwen2.5-3B-Instruct:
     max_model_len: 4096
-  Qwen2.5-32B-Instruct:
+  Qwen2.5-32B-Instruct-AWQ:
     max_model_len: 8192
   Qwen2.5-72B-Instruct-AWQ:
     max_model_len: 16384

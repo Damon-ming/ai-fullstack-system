@@ -1,5 +1,5 @@
 # model-gateway/config/docker/docker-vllm-inference-maximum.yaml
-# maximum profile：单个 Qwen2.5-72B AWQ vLLM 服务使用 GPU。
+# maximum profile：单个 Qwen2.5-32B AWQ vLLM 服务使用 GPU。
 services:
   vllm-inferences-005:
     extends:
@@ -9,11 +9,11 @@ services:
     container_name: vllm-inferences-005
     command: >
       --host 0.0.0.0 --port 8000
-      --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-72B-Instruct-AWQ
-      --served-model-name Qwen2.5-72B-Instruct-AWQ
+      --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-32B-Instruct-AWQ
+      --served-model-name Qwen2.5-32B-Instruct-AWQ
       --quantization awq
       --gpu-memory-utilization 0.95
-      --max-model-len ${QWEN2_5_72B_INSTRUCT_AWQ_MAX_MODEL_LEN}
+      --max-model-len ${QWEN2_5_32B_INSTRUCT_AWQ_MAX_MODEL_LEN}
       --api-key uk_inference_005
     healthcheck:
       start_period: 600s

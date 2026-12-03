@@ -42,7 +42,7 @@ routes:
     upstream: http://vllm-inferences-004:8000
     upstream_key: uk_inference_004
 
-  # 专用 72B AWQ 摘要服务
+  # 专用 32B AWQ 摘要服务
   ak_inference_005:
     upstream: http://vllm-inferences-005:8000
     upstream_key: uk_inference_005
