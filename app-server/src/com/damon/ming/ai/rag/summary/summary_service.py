@@ -54,11 +54,11 @@ class SummaryService:
             raise ValueError("摘要输出目标 max_tokens 必须大于 0")
 
         num_ctx = self.summary_inference.context_window()
-        system_prompt = self._build_system_prompt(max_tokens)
-        prompt_tokens = self.tokenizer.count_tokens(system_prompt)
+        prompt_tokens = self.tokenizer.count_tokens(
+            self._build_system_prompt(max_tokens)
+        )
         margin_ratio = self.config.context_margin_ratio or 0.0
-        prompt_limit = floor((num_ctx - max_tokens) / (1 + margin_ratio))
-        input_limit = prompt_limit - prompt_tokens
+        input_limit = self._input_limit(max_tokens)
         text_tokens = self.tokenizer.count_tokens(text)
 
         if input_limit <= 0:
@@ -113,6 +113,14 @@ class SummaryService:
     def _build_system_prompt(self, max_tokens: int) -> str:
         return self.config.system_prompt_template.replace(
             "{max_tokens}", str(max_tokens), 1
+        )
+
+    def _input_limit(self, output_tokens: int) -> int:
+        """扣除输出、系统提示词及安全余量后的 user 消息预算。"""
+        window = self.summary_inference.context_window()
+        margin = self.config.context_margin_ratio or 0.0
+        return floor((window - output_tokens) / (1 + margin)) - (
+            self.tokenizer.count_tokens(self._build_system_prompt(output_tokens))
         )
 
     def _build_messages(
@@ -181,19 +189,44 @@ class SummaryService:
     async def _run_segmented_summary(
         self, text: str, max_tokens: int, segment_size: int
     ) -> str:
-        """将超长文本分段摘要，再合并结果。"""
-        segments = self.segmenter.split(text, segment_size)
+        """平均分配最终输入窗口给中间摘要，再生成目标长度的总体摘要。"""
+        final_input_limit = segment_size
+        # 中间输出额度变化会影响分段调用可用的输入窗口，因此重新切分直到
+        # 每段原文、衔接上下文、提示词和中间输出均可容纳。只缩小分段上限，
+        # 避免段数改变后在两个切分方案之间来回振荡。
+        while True:
+            segments = self.segmenter.split(text, segment_size)
+            separator_tokens = self.tokenizer.count_tokens("\n") * max(
+                len(segments) - 1, 0
+            )
+            content_budget = max(final_input_limit - separator_tokens, 1)
+            output_budgets = self._allocate_output_budgets(segments, content_budget)
+            if all(
+                self.tokenizer.count_tokens(
+                    self._build_user_content(segment.content, segment.context)
+                )
+                <= self._input_limit(budget)
+                for segment, budget in zip(segments, output_budgets)
+            ):
+                break
+            next_size = min(self._input_limit(budget) for budget in output_budgets)
+            if next_size <= 0 or next_size >= segment_size:
+                logger.warning("分段摘要窗口不足，降级到原文截断")
+                return self.truncate_by_token(text, max_tokens)
+            segment_size = next_size
+
         logger.info(
-            f"文本超长({self.tokenizer.count_tokens(text)}tokens)，"
-            f"分{len(segments)}段摘要 | segment_size={segment_size}"
+            "分段摘要预算 | 输入tokens=%d | 段数=%d | 分段输入上限=%d | "
+            "合并输入上限=%d | 各段输出上限=%s | 最终输出上限=%d",
+            self.tokenizer.count_tokens(text),
+            len(segments),
+            segment_size,
+            final_input_limit,
+            output_budgets,
+            max_tokens,
         )
 
         separator = "\n"
-        separator_tokens = self.tokenizer.count_tokens(
-            separator * max(len(segments) - 1, 0)
-        )
-        content_budget = max(max_tokens - separator_tokens, 1)
-        output_budgets = self._allocate_output_budgets(segments, content_budget)
         summary_tasks = [
             asyncio.create_task(
                 self._run_single_summary(
@@ -240,40 +273,41 @@ class SummaryService:
 
         combined_summary = separator.join(summaries)
 
-        if self.tokenizer.count_tokens(combined_summary) > max_tokens:
-            logger.warning(
-                "分段摘要合并后仍超过目标，执行一次摘要收敛 | 摘要tokens=%d | max=%d",
-                self.tokenizer.count_tokens(combined_summary),
-                max_tokens,
+        combined_tokens = self.tokenizer.count_tokens(combined_summary)
+        if combined_tokens > final_input_limit:
+            # 拼接后的 token 数不一定等于各段之和；极多段时每段至少一个
+            # token 也可能超窗。继续分层收敛，但必须确保文本在缩短。
+            logger.info(
+                "中间摘要合并后超出输入窗口，继续分层收敛 | tokens=%d | 输入上限=%d",
+                combined_tokens,
+                final_input_limit,
             )
+            if combined_tokens >= self.tokenizer.count_tokens(text):
+                logger.warning("中间摘要未缩短，截取到最终调用的输入上限")
+                combined_summary = self.truncate_by_token(
+                    combined_summary, final_input_limit
+                )
+                return await self._run_single_summary(combined_summary, max_tokens)
             return await self.run_summary(combined_summary, max_tokens)
 
-        return combined_summary
+        logger.info(
+            "执行最终汇总摘要 | 中间摘要tokens=%d | 输入上限=%d | 输出上限=%d",
+            combined_tokens,
+            final_input_limit,
+            max_tokens,
+        )
+        return await self._run_single_summary(combined_summary, max_tokens)
 
     def _allocate_output_budgets(
         self, segments: list[SummarySegment], max_tokens: int
     ) -> list[int]:
-        """按片段输入长度分配输出额度，保证片段数不超过预算时额度总和相等于总预算。"""
+        """将合并输入预算平均分给各段，余数按原文顺序分配。"""
         segment_count = len(segments)
         if segment_count == 0:
             return []
         if segment_count > max_tokens:
-            # 每段至少需要一个输出 token；合并后由一次收敛摘要压回总预算。
+            # 每段至少一个 token；合并超窗时继续分层收敛。
             return [1] * segment_count
 
-        weights = [
-            max(self.tokenizer.count_tokens(segment.content), 1) for segment in segments
-        ]
-        remaining = max_tokens - segment_count
-        total_weight = sum(weights)
-        shares = [remaining * weight / total_weight for weight in weights]
-        budgets = [1 + floor(share) for share in shares]
-        leftover = max_tokens - sum(budgets)
-        order = sorted(
-            range(segment_count),
-            key=lambda index: shares[index] - floor(shares[index]),
-            reverse=True,
-        )
-        for index in order[:leftover]:
-            budgets[index] += 1
-        return budgets
+        budget, remainder = divmod(max_tokens, segment_count)
+        return [budget + (index < remainder) for index in range(segment_count)]
