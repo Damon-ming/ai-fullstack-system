@@ -78,7 +78,7 @@ class SummaryService:
                 input_limit,
                 max_tokens,
             )
-            return await self._run_segmented_summary(text, max_tokens, input_limit)
+            return await self._run_segmented_summary(text, max_tokens)
 
         logger.info(
             "摘要选择单段流程 | 输入tokens=%d | 输入上限=%d | 摘要目标=%d",
@@ -186,48 +186,93 @@ class SummaryService:
                 raise
             return self.truncate_by_token(text, max_tokens)
 
-    async def _run_segmented_summary(
-        self, text: str, max_tokens: int, segment_size: int
+    async def _run_segmented_summary(self, text: str, max_tokens: int) -> str:
+        """分层摘要：中间层先保留更多内容，再逐层压到最终输入窗口。"""
+        final_input_limit = self._input_limit(max_tokens)
+        current_text = text
+        level = 0
+
+        while self.tokenizer.count_tokens(current_text) > final_input_limit:
+            level += 1
+            input_tokens = self.tokenizer.count_tokens(current_text)
+            # 每层至少压缩一半，同时允许中间结果最多达到最终输入窗口的两倍；
+            # 超出的部分交给后续层处理，避免一开始就把每段压到最终窗口的碎片预算。
+            aggregate_output_budget = min(
+                (input_tokens + 1) // 2,
+                final_input_limit * 2,
+            )
+            if aggregate_output_budget <= 0 or aggregate_output_budget >= input_tokens:
+                logger.warning("分层摘要预算无法继续收敛，降级到原文截断")
+                return self.truncate_by_token(current_text, max_tokens)
+
+            logger.info(
+                "执行分层摘要 | level=%d | 输入tokens=%d | 中间结果预算=%d | 最终输入上限=%d",
+                level,
+                input_tokens,
+                aggregate_output_budget,
+                final_input_limit,
+            )
+            next_text = await self._summarize_level(
+                current_text,
+                aggregate_output_budget,
+                self._input_limit(1),
+            )
+            next_tokens = self.tokenizer.count_tokens(next_text)
+            if next_tokens >= input_tokens:
+                logger.warning("分层摘要未缩短，截断到本层预算以继续收敛")
+                next_text = self.truncate_by_token(next_text, aggregate_output_budget)
+            current_text = next_text
+
+        logger.info(
+            "执行最终汇总摘要 | 中间摘要tokens=%d | 输入上限=%d | 输出上限=%d",
+            self.tokenizer.count_tokens(current_text),
+            final_input_limit,
+            max_tokens,
+        )
+        return await self._run_single_summary(current_text, max_tokens)
+
+    async def _summarize_level(
+        self,
+        text: str,
+        aggregate_output_budget: int,
+        initial_segment_size: int,
     ) -> str:
-        """平均分配最终输入窗口给中间摘要，再生成目标长度的总体摘要。"""
-        final_input_limit = segment_size
-        # 中间输出额度变化会影响分段调用可用的输入窗口，因此重新切分直到
-        # 每段原文、衔接上下文、提示词和中间输出均可容纳。只缩小分段上限，
-        # 避免段数改变后在两个切分方案之间来回振荡。
+        """将一层原文分段摘要，并把合并结果限制在本层预算内。"""
+        segment_size = max(initial_segment_size, 1)
         while True:
             segments = self.segmenter.split(text, segment_size)
             separator_tokens = self.tokenizer.count_tokens("\n") * max(
                 len(segments) - 1, 0
             )
-            content_budget = max(final_input_limit - separator_tokens, 1)
+            content_budget = max(aggregate_output_budget - separator_tokens, 1)
             output_budgets = self._allocate_output_budgets(segments, content_budget)
-            if all(
+            fits = all(
                 self.tokenizer.count_tokens(
                     self._build_user_content(segment.content, segment.context)
                 )
                 <= self._input_limit(budget)
                 for segment, budget in zip(segments, output_budgets)
-            ):
+            )
+            if fits:
                 break
+
             next_size = min(self._input_limit(budget) for budget in output_budgets)
-            if next_size <= 0 or next_size >= segment_size:
-                logger.warning("分段摘要窗口不足，降级到原文截断")
-                return self.truncate_by_token(text, max_tokens)
-            segment_size = next_size
+            if segment_size <= 1 or next_size <= 0:
+                logger.warning("分层摘要窗口不足，使用原文截断兜底")
+                return self.truncate_by_token(text, aggregate_output_budget)
+            segment_size = min(segment_size - 1, next_size)
 
         logger.info(
-            "分段摘要预算 | 输入tokens=%d | 段数=%d | 分段输入上限=%d | "
-            "合并输入上限=%d | 各段输出上限=%s | 最终输出上限=%d",
+            "分层摘要分段预算 | 输入tokens=%d | 段数=%d | 分段输入上限=%d | "
+            "本层输出预算=%d | 各段输出上限=%s",
             self.tokenizer.count_tokens(text),
             len(segments),
             segment_size,
-            final_input_limit,
+            aggregate_output_budget,
             output_budgets,
-            max_tokens,
         )
 
-        separator = "\n"
-        summary_tasks = [
+        tasks = [
             asyncio.create_task(
                 self._run_single_summary(
                     segment.content,
@@ -239,16 +284,16 @@ class SummaryService:
             for segment, output_budget in zip(segments, output_budgets)
         ]
         try:
-            results = await asyncio.gather(*summary_tasks, return_exceptions=True)
-        except (asyncio.CancelledError, Exception) as e:
-            for task in summary_tasks:
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+        except (asyncio.CancelledError, Exception) as exc:
+            for task in tasks:
                 if not task.done():
                     task.cancel()
-            await asyncio.gather(*summary_tasks, return_exceptions=True)
-            if isinstance(e, asyncio.CancelledError):
+            await asyncio.gather(*tasks, return_exceptions=True)
+            if isinstance(exc, asyncio.CancelledError):
                 raise
-            logger.warning("分段摘要任务异常，整批降级到硬截断 | error=%s", e)
-            return self.truncate_by_token(text, max_tokens)
+            logger.warning("分层摘要任务异常，整层降级到硬截断 | error=%s", exc)
+            return self.truncate_by_token(text, aggregate_output_budget)
 
         summaries: list[str] = []
         for index, (result, segment, output_budget) in enumerate(
@@ -264,39 +309,11 @@ class SummaryService:
                     result,
                 )
                 summaries.append(self.truncate_by_token(segment.content, output_budget))
-                continue
-            summaries.append(self.truncate_by_token(result, output_budget))
+            else:
+                summaries.append(self.truncate_by_token(result, output_budget))
 
-        if not summaries:
-            logger.warning("全部分段摘要失败，降级到整体硬截断")
-            return self.truncate_by_token(text, max_tokens)
-
-        combined_summary = separator.join(summaries)
-
-        combined_tokens = self.tokenizer.count_tokens(combined_summary)
-        if combined_tokens > final_input_limit:
-            # 拼接后的 token 数不一定等于各段之和；极多段时每段至少一个
-            # token 也可能超窗。继续分层收敛，但必须确保文本在缩短。
-            logger.info(
-                "中间摘要合并后超出输入窗口，继续分层收敛 | tokens=%d | 输入上限=%d",
-                combined_tokens,
-                final_input_limit,
-            )
-            if combined_tokens >= self.tokenizer.count_tokens(text):
-                logger.warning("中间摘要未缩短，截取到最终调用的输入上限")
-                combined_summary = self.truncate_by_token(
-                    combined_summary, final_input_limit
-                )
-                return await self._run_single_summary(combined_summary, max_tokens)
-            return await self.run_summary(combined_summary, max_tokens)
-
-        logger.info(
-            "执行最终汇总摘要 | 中间摘要tokens=%d | 输入上限=%d | 输出上限=%d",
-            combined_tokens,
-            final_input_limit,
-            max_tokens,
-        )
-        return await self._run_single_summary(combined_summary, max_tokens)
+        combined = "\n".join(summaries)
+        return self.truncate_by_token(combined, aggregate_output_budget)
 
     def _allocate_output_budgets(
         self, segments: list[SummarySegment], max_tokens: int

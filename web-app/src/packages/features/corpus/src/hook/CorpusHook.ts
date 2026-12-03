@@ -10,6 +10,33 @@ import {
 } from "../api";
 import type { CorpusNode, UserFilesSummary } from "../api";
 import type { CorpusViewNode, PendingCorpusDelete } from "./types";
+
+async function copyTextToClipboard(text: string): Promise<void> {
+  if (window.isSecureContext && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return;
+    } catch {
+      // Clipboard API may be unavailable or denied; try the browser fallback.
+    }
+  }
+
+  const textArea = document.createElement("textarea");
+  textArea.value = text;
+  textArea.setAttribute("readonly", "");
+  textArea.style.position = "fixed";
+  textArea.style.left = "-9999px";
+  textArea.style.top = "0";
+  document.body.appendChild(textArea);
+  textArea.focus();
+  textArea.select();
+  textArea.setSelectionRange(0, textArea.value.length);
+
+  const copied = document.execCommand("copy");
+  textArea.remove();
+  if (!copied) throw new Error("Clipboard copy command failed");
+}
+
 /** 格式化文件大小，供 Hook 构造目录树展示数据。 */
 export function formatFileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
@@ -149,7 +176,7 @@ export function useCorpusModalHook() {
     setSummaryCopied(false);
     setSummaryCopyError(false);
     try {
-      await navigator.clipboard.writeText(summaryResult.summary);
+      await copyTextToClipboard(summaryResult.summary);
       setSummaryCopied(true);
       window.setTimeout(() => setSummaryCopied(false), 1800);
     } catch {
