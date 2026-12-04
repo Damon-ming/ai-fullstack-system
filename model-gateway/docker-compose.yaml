@@ -40,6 +40,15 @@ services:
       - ./config/models.yaml:/etc/gateway/models.yaml:ro
     networks:
       - ai-network
+    depends_on:
+      vllm-inferences-001:
+        condition: service_healthy
+      vllm-inferences-005:
+        condition: service_healthy
+      vllm-embeddings-001:
+        condition: service_healthy
+      vllm-guardrail:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/docs')"]
       interval: 10s
