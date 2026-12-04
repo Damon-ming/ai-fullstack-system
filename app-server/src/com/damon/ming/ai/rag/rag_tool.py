@@ -225,6 +225,8 @@ class RagChoreographer:
         query: str,
         top_k: int | None = None,
         context_max_tokens: int | None = None,
+        *,
+        context_summary_prompt_template: str,
     ) -> RagContext:
         """RAG 检索主流程。
 
@@ -243,6 +245,7 @@ class RagChoreographer:
         top_k 可覆盖本轮重排后保留的 section 数；不传时使用 rerank YAML 默认值。
         超过检索候选上限时按 retrieve_top_k 执行。
         context_max_tokens 由调用方提供本轮参考资料的 token 预算。
+        context_summary_prompt_template 由调用方注入 RAG 专用超限摘要提示词。
 
         Returns:
             检索上下文及 PDF 来源。取消时抛出 asyncio.CancelledError。
@@ -311,7 +314,9 @@ class RagChoreographer:
             total_tokens = self.summary.tokenizer.count_tokens(full_text)
             if total_tokens > context_max_tokens:
                 full_text = await self.summary.run_summary(
-                    full_text, context_max_tokens
+                    full_text,
+                    context_max_tokens,
+                    final_prompt_template=context_summary_prompt_template,
                 )
                 # 摘要后仍超限则截断兜底
                 if self.summary.tokenizer.count_tokens(full_text) > context_max_tokens:

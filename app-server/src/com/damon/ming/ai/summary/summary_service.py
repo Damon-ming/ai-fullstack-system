@@ -49,17 +49,35 @@ class SummaryService:
 
     # ── 公开接口 ──────────────────────────────────────────────────────
 
-    async def run_summary(self, text: str, max_tokens: int) -> str:
+    async def run_summary(
+        self,
+        text: str,
+        max_tokens: int,
+        *,
+        final_prompt_template: str,
+    ) -> str:
         """单文本摘要压缩。超长自动分段，失败降级硬截断。"""
         if max_tokens <= 0:
             raise ValueError("摘要输出目标 max_tokens 必须大于 0")
+        if not isinstance(final_prompt_template, str) or not final_prompt_template.strip():
+            raise ValueError("最终摘要提示词必须是非空字符串")
+        if "{max_tokens}" not in final_prompt_template:
+            raise ValueError("最终摘要提示词必须包含 {max_tokens}")
 
         num_ctx = self.summary_inference.context_window()
         prompt_tokens = self.tokenizer.count_tokens(
-            self._build_system_prompt(max_tokens)
+            self._build_system_prompt(
+                max_tokens,
+                final_summary=True,
+                final_prompt_template=final_prompt_template,
+            )
         )
         margin_ratio = self.config.context_margin_ratio or 0.0
-        input_limit = self._input_limit(max_tokens)
+        input_limit = self._input_limit(
+            max_tokens,
+            final_summary=True,
+            final_prompt_template=final_prompt_template,
+        )
         text_tokens = self.tokenizer.count_tokens(text)
 
         if input_limit <= 0:
@@ -79,7 +97,11 @@ class SummaryService:
                 input_limit,
                 max_tokens,
             )
-            return await self._run_segmented_summary(text, max_tokens)
+            return await self._run_segmented_summary(
+                text,
+                max_tokens,
+                final_prompt_template=final_prompt_template,
+            )
 
         logger.info(
             "摘要选择单段流程 | 输入tokens=%d | 输入上限=%d | 摘要目标=%d",
@@ -87,7 +109,12 @@ class SummaryService:
             input_limit,
             max_tokens,
         )
-        return await self._run_single_summary(text, max_tokens)
+        return await self._run_single_summary(
+            text,
+            max_tokens,
+            final_summary=True,
+            final_prompt_template=final_prompt_template,
+        )
 
     def truncate_by_token(self, text: str, max_tokens: int) -> str:
         """二分法按 token 截断文本: 按 token 上限截取原文前缀，避免 token decode 切断 UTF-8 字符。"""
@@ -111,25 +138,62 @@ class SummaryService:
 
     # ── 私有：摘要实现 ────────────────────────────────────────────────
 
-    def _build_system_prompt(self, max_tokens: int) -> str:
-        return self.config.system_prompt_template.replace(
+    def _build_system_prompt(
+        self,
+        max_tokens: int,
+        *,
+        final_summary: bool = False,
+        final_prompt_template: str | None = None,
+    ) -> str:
+        if not final_summary:
+            template = self.config.segment_summary_prompt_template
+        else:
+            template = final_prompt_template
+            if not isinstance(template, str) or not template.strip():
+                raise ValueError("最终摘要提示词必须是非空字符串")
+        return template.replace(
             "{max_tokens}", str(max_tokens), 1
         )
 
-    def _input_limit(self, output_tokens: int) -> int:
+    def _input_limit(
+        self,
+        output_tokens: int,
+        *,
+        final_summary: bool = False,
+        final_prompt_template: str | None = None,
+    ) -> int:
         """扣除输出、系统提示词及安全余量后的 user 消息预算。"""
         window = self.summary_inference.context_window()
         margin = self.config.context_margin_ratio or 0.0
         return floor((window - output_tokens) / (1 + margin)) - (
-            self.tokenizer.count_tokens(self._build_system_prompt(output_tokens))
+            self.tokenizer.count_tokens(
+                self._build_system_prompt(
+                    output_tokens,
+                    final_summary=final_summary,
+                    final_prompt_template=final_prompt_template,
+                )
+            )
         )
 
     def _build_messages(
-        self, text: str, max_tokens: int, context: str = ""
+        self,
+        text: str,
+        max_tokens: int,
+        context: str = "",
+        *,
+        final_summary: bool = False,
+        final_prompt_template: str | None = None,
     ) -> list[dict[str, str]]:
         user_content = self._build_user_content(text, context)
         return [
-            {"role": "system", "content": self._build_system_prompt(max_tokens)},
+            {
+                "role": "system",
+                "content": self._build_system_prompt(
+                    max_tokens,
+                    final_summary=final_summary,
+                    final_prompt_template=final_prompt_template,
+                ),
+            },
             {"role": "user", "content": user_content},
         ]
 
@@ -145,9 +209,17 @@ class SummaryService:
         *,
         context: str = "",
         fallback_on_error: bool = True,
+        final_summary: bool = False,
+        final_prompt_template: str | None = None,
     ) -> str:
         """单段摘要，带容错降级。"""
-        messages = self._build_messages(text, max_tokens, context)
+        messages = self._build_messages(
+            text,
+            max_tokens,
+            context,
+            final_summary=final_summary,
+            final_prompt_template=final_prompt_template,
+        )
         started_at = time.monotonic()
         input_tokens = self.tokenizer.count_tokens(
             self._build_user_content(text, context)
@@ -208,9 +280,19 @@ class SummaryService:
                 raise
             return self.truncate_by_token(text, max_tokens)
 
-    async def _run_segmented_summary(self, text: str, max_tokens: int) -> str:
+    async def _run_segmented_summary(
+        self,
+        text: str,
+        max_tokens: int,
+        *,
+        final_prompt_template: str,
+    ) -> str:
         """分层摘要：中间层先保留更多内容，再逐层压到最终输入窗口。"""
-        final_input_limit = self._input_limit(max_tokens)
+        final_input_limit = self._input_limit(
+            max_tokens,
+            final_summary=True,
+            final_prompt_template=final_prompt_template,
+        )
         current_text = text
         level = 0
 
@@ -253,7 +335,12 @@ class SummaryService:
             final_input_limit,
             max_tokens,
         )
-        return await self._run_single_summary(current_text, max_tokens)
+        return await self._run_single_summary(
+            current_text,
+            max_tokens,
+            final_summary=True,
+            final_prompt_template=final_prompt_template,
+        )
 
     async def _summarize_level(
         self,

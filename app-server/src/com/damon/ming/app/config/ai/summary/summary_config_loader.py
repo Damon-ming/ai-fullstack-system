@@ -13,6 +13,7 @@ class SummaryRuntimeConfig:
     max_summary_token: int
     execution_timeout_seconds: float
     max_concurrency: int
+    file_summary_prompt_template: str
     tokenizer: dict[str, Any]
     pipeline: dict[str, Any]
 
@@ -42,6 +43,13 @@ class SummaryConfigLoader:
         concurrency = self._config.get("max_concurrency")
         if type(concurrency) is not int or concurrency <= 0:
             raise ValueError("summary.max_concurrency 必须是正整数")
+        file_summary_prompt = self._config.get("file_summary_prompt_template")
+        if not isinstance(file_summary_prompt, str) or not file_summary_prompt.strip():
+            raise ValueError("summary.file_summary_prompt_template 必须是非空字符串")
+        if "{max_tokens}" not in file_summary_prompt:
+            raise ValueError(
+                "summary.file_summary_prompt_template 必须包含 {max_tokens}"
+            )
         tokenizer = self._config.get("tokenizer")
         if not isinstance(tokenizer, dict):
             raise TypeError("summary.tokenizer 必须是配置映射")
@@ -59,6 +67,7 @@ class SummaryConfigLoader:
             max_summary_token=max_summary_token,
             execution_timeout_seconds=float(timeout),
             max_concurrency=concurrency,
+            file_summary_prompt_template=file_summary_prompt,
             tokenizer=resolved_tokenizer,
             pipeline=pipeline,
         )

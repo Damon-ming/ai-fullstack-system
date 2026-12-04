@@ -67,11 +67,18 @@ async def summarize_user_files(request: Request):
                 error_msg="文件内容为空或无法解析，暂时无法生成摘要",
             )
 
+        logger.info(
+            "用户文件摘要完成 | user_id=%s | file_count=%d | output_chars=%d",
+            user_id,
+            file_count,
+            len(summary),
+        )
+
         return BaseSuccessResponse[SummaryResult](
             code=ErrorCode.OK,
             data=BaseBizSuccessData(
                 result=SummaryResult(summary=summary, fileCount=file_count)
-            )
+            ),
         )
     except TimeoutError:
         return EmptyFailedResponse.from_error(

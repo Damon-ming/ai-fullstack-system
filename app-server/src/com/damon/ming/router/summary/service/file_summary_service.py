@@ -54,6 +54,9 @@ class FileSummaryService:
             summary = await summary_runtime.service.run_summary(
                 "\n\n".join(source_texts),
                 summary_runtime.config.max_summary_token,
+                final_prompt_template=(
+                    summary_runtime.config.file_summary_prompt_template
+                ),
             )
         return summary, len(source_texts)
 
