@@ -9,19 +9,17 @@
 # 原因：gateway.yaml 含明文路由 key（ak_inference_* / ak_embedding_*），避免 key 进镜像层随镜像分发泄露。
 # 若改为 COPY 进 Dockerfile，请先评估镜像是否会上传公共/共享仓库。
 # 推理后端配置在本目录 config/docker/ 下。
-# 本模块加载推理与 embedding Compose 文件，并从生成的 env 文件读取模型窗口。
+# 本模块加载推理、摘要、embedding 与 guardrail Compose 文件，并从生成的 env 文件读取模型窗口。
 # ai-network 在根 docker-compose.yaml 统一声明，此处不再重复定义。
 
 include:
-  - path:
-      # - config/docker/docker-${INFERENCE_SERVER:-vllm}-inference.yaml
-      # - config/docker/docker-vllm-embedding.yaml
-      # - config/docker/docker-${INFERENCE_SERVER:-vllm}-inference-upgrade.yaml
-      - config/docker/docker-vllm-inference-maximum.yaml
-      # - config/docker/docker-vllm-embedding-upgrade.yaml
-      # 临时停用护栏模型以释放显存；恢复时取消以下 include 注释。
-      # - config/docker/docker-vllm-guardrail.yaml
-
+  - path: config/docker/basic/vllm-inference.yaml
+    env_file: ./model-gateway-models.env
+  - path: config/docker/basic/vllm-embedding.yaml
+    env_file: ./model-gateway-models.env
+  - path: config/docker/maximum/vllm-summary.yaml
+    env_file: ./model-gateway-models.env
+  - path: config/docker/vllm-guardrail.yaml
     env_file: ./model-gateway-models.env
 
 services:

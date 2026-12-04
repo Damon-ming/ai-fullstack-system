@@ -1,9 +1,8 @@
-# 当前升级服务由 deploy.sh 启用；profile 保留供手动选择。
-# 部署前按实际显存核对所有 vLLM 实例及本地 reranker 的占用。
+# 升级 RAG embedding 服务：Qwen3-Embedding-4B。
 services:
   vllm-embeddings-002:
     extends:
-      file: docker-vllm-common.yaml
+      file: ../vllm-common.yaml
       service: vllm-base
     profiles: [upgrade-embedding]
     container_name: vllm-embeddings-002

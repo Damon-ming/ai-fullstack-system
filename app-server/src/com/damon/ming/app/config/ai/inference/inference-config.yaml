@@ -16,24 +16,14 @@ roles:
   #   options:
   #     temperature: 0.1
   #     top_p: 0.9
-  # 主推理角色当前使用 14B，旧 1.5B 配置保留供切换。
   inference:
-    api_key: ak_inference_003
+    api_key: ak_inference_001
     timeout_seconds: 180
-    model_name: Qwen2.5-14B-Instruct
+    model_name: Qwen2.5-1.5B-Instruct
     max_model_len: "${model.max_model_len}"
     options:
       temperature: 0.1
       top_p: 0.9
-  # summary:
-  #   api_key: ak_inference_002
-  #   timeout_seconds: 10   # 每次摘要调用预算
-  #   model_name: Qwen2.5-0.5B-Instruct
-  #   max_model_len: "${model.max_model_len}"
-  #   options:
-  #     temperature: 0.1
-  #     top_p: 0.9
-  # summary 使用独立路由；模型名保持兼容 app-server 当前调用，底层模型由 gateway 选择。
   summary:
     api_key: ak_inference_005
     timeout_seconds: 480

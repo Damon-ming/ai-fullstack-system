@@ -1,0 +1,16 @@
+# 基础摘要模型，与主推理池隔离。
+services:
+  vllm-inferences-002:
+    extends:
+      file: ../vllm-common.yaml
+      service: vllm-base
+    container_name: vllm-inferences-002
+    command: >
+      --host 0.0.0.0 --port 8000
+      --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-0.5B-Instruct
+      --served-model-name Qwen2.5-0.5B-Instruct
+      --gpu-memory-utilization 0.3
+      --max-model-len ${QWEN2_5_0_5B_INSTRUCT_MAX_MODEL_LEN}
+      --api-key uk_inference_002
+    healthcheck:
+      start_period: 120s

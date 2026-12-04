@@ -127,7 +127,7 @@ class RagChoreographer:
 
         # 步骤1：使用 AppInitializer 装配并注入的 embedding gateway。
         self.embedding_gateway = embedding_gateway
-        self.embedder = self.embedding_gateway.get_qwen3_embedding_4b()
+        self.embedder = self.embedding_gateway.get_bge_m3()
         embedding_max_document_tokens = self.embedder.max_document_tokens
         embedding_dimension = self.embedder.dimension
 

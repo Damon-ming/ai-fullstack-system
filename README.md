@@ -106,8 +106,18 @@ ai-fullstack-system/
 │   ├── config/
 │   │   ├── gateway.yaml         # 路由表
 │   │   └── docker/
-│   │       ├── docker-vllm-inference.yaml # vLLM 文本生成实例
-│   │       ├── docker-vllm-embedding.yaml # vLLM embedding 实例
+│   │       ├── basic/                     # 基础模型服务
+│   │       │   ├── vllm-inference.yaml
+│   │       │   ├── vllm-summary.yaml
+│   │       │   └── vllm-embedding.yaml
+│   │       ├── upgrade/                   # 升级模型服务
+│   │       │   ├── vllm-inference.yaml
+│   │       │   ├── vllm-summary.yaml
+│   │       │   └── vllm-embedding.yaml
+│   │       ├── maximum/
+│   │       │   └── vllm-summary.yaml     # Qwen2.5-32B AWQ 摘要
+│   │       ├── vllm-common.yaml
+│   │       └── vllm-guardrail.yaml
 │   └── requirements.txt
 ├── web-app/                     # React 前端
 │   ├── Dockerfile
@@ -133,8 +143,8 @@ ai-fullstack-system/
 
 | 资源 | 最低 | 推荐 | 说明 |
 |------|------|------|------|
-| GPU | 1× 16GB VRAM | 1× 24GB+ VRAM | 主推理、摘要、护栏与 embedding 共用 |
-| GPU 型号 | RTX 3090 / A4000 | A100 / H100 | 支持 CUDA + Tensor Core |
+| GPU | 1× 72GB VRAM | 1× 72GB+ VRAM | 当前 maximum 32B AWQ 摘要与 RAG 模型共用 |
+| GPU 型号 | NVIDIA RTX PRO 5000 72GB | A100 / H100 80GB | 支持 CUDA + Tensor Core |
 | CPU | 8 核 | 16 核+ | 多路推理调度 |
 | 内存 | 16 GB | 32 GB+ | 多个 vLLM 进程共享 |
 | 磁盘 | 50 GB | 100 GB+ | 模型权重 + 知识库 |
@@ -143,13 +153,13 @@ ai-fullstack-system/
 
 | 实例 | 模型 | gpu-memory-utilization | 16 GB GPU 的配置预算 |
 |------|------|----------------------|-------------------|
-| vllm-inferences-001（主推理） | Qwen2.5-1.5B-Instruct | 0.4 | ~6.4 GB |
-| vllm-inferences-002（摘要） | Qwen2.5-0.5B-Instruct | 0.3 | ~4.8 GB |
-| vllm-guardrail | Qwen3Guard-Gen-0.6B | 0.1 | ~1.6 GB |
-| vllm-embeddings-001 | BAAI/bge-m3 | 0.1（可配置） | ~1.6 GB |
-| **合计** | | **0.9** | **~14.4 GB** |
+| vllm-inferences-001（主推理） | Qwen2.5-1.5B-Instruct | 0.15 | ~11.0 GB |
+| vllm-inferences-005（摘要） | Qwen2.5-32B-Instruct-AWQ | 0.65 | ~47.7 GB |
+| vllm-guardrail | Qwen3Guard-Gen-0.6B | 0.05 | ~3.7 GB |
+| vllm-embeddings-001 | BAAI/bge-m3 | 0.08 | ~5.9 GB |
+| **vLLM 配额合计** | | **0.93** | **~68.3 GB** |
 
-主推理、摘要、护栏和 embedding 分别使用独立 vLLM 服务。四个 vLLM 进程共用 GPU，需为驱动、CUDA context 和其他进程留出空间。embedding 服务可通过 `.env` 中的 `EMBEDDING_GPU_MEMORY_UTILIZATION` 调整。
+主推理、摘要、护栏和 embedding 分别使用独立 vLLM 服务，RAG reranker 也会使用 GPU。当前配置为 72GB GPU 预留约 7% 配额空间；仍需观察实际显存占用，必要时继续下调各实例的 `gpu-memory-utilization`。
 
 ### 宿主机目录结构
 
@@ -160,6 +170,7 @@ ${DATA_DIR}/                          # 默认 /root/damon
 │   └── inference/
 │       ├── Qwen2.5-0.5B-Instruct/
 │       ├── Qwen2.5-1.5B-Instruct/
+│       ├── Qwen2.5-32B-Instruct-AWQ/
 │       └── Qwen3Guard-Gen-0.6B/
 ├── chroma/                           # Chroma 向量缓存
 ├── knowledge/                        # 上传知识库文件
@@ -427,7 +438,7 @@ max_model_len ≥ system_prompt + labels + max_context_tokens + query + 模板�
 
 | 参数 | 当前值 | 配置位置 | 作用 |
 |---|---|---|---|
-| `max_model_len` | 2048 | `model-gateway/config/docker/docker-vllm-inference.yaml` → `--max-model-len` | vLLM 单次请求的总长度上限（prompt + 输出），硬约束 |
+| `max_model_len` | 2048 | `model-gateway/config/docker/basic/vllm-inference.yaml` → `--max-model-len` | vLLM 单次请求的总长度上限（prompt + 输出），硬约束 |
 | `max_tokens` | 1024 | `app-server/src/com/damon/ming/app/config/rag/rag-runtime.yaml` → `rag.roles.inference.options.max_tokens` | 主推理的**输出** token 上限 |
 | `max_context_tokens` | 512 | `app-server/src/com/damon/ming/router/rag/rag_router.py` → `MAX_CONTEXT_TOKEN_BUDGET` | RAG 检索上下文的**输入** token 上限（章节拼接 + 全局摘要后的最终值） |
 

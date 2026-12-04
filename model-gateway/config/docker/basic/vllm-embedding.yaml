@@ -1,0 +1,19 @@
+# 基础 RAG embedding 服务：BGE-M3。
+services:
+  vllm-embeddings-001:
+    extends:
+      file: ../vllm-common.yaml
+      service: vllm-base
+    container_name: vllm-embeddings-001
+    environment:
+      HF_HUB_CACHE: ${MODEL_ROOT_DIR}/embedding
+    command: >
+      --host 0.0.0.0 --port 8000
+      --model BAAI/bge-m3
+      --runner pooling
+      --hf-overrides '{"architectures":["BgeM3EmbeddingModel"]}'
+      --max-model-len ${BAAI_BGE_M3_MAX_MODEL_LEN}
+      --gpu-memory-utilization 0.08
+      --api-key uk_embedding_bge-m3
+    healthcheck:
+      start_period: 300s

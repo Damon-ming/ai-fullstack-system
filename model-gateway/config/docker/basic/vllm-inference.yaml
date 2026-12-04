@@ -1,0 +1,16 @@
+# 基础主推理模型。
+services:
+  vllm-inferences-001:
+    extends:
+      file: ../vllm-common.yaml
+      service: vllm-base
+    container_name: vllm-inferences-001
+    command: >
+      --host 0.0.0.0 --port 8000
+      --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-1.5B-Instruct
+      --served-model-name Qwen2.5-1.5B-Instruct
+      --gpu-memory-utilization 0.15
+      --max-model-len ${QWEN2_5_1_5B_INSTRUCT_MAX_MODEL_LEN}
+      --api-key uk_inference_001
+    healthcheck:
+      start_period: 300s

@@ -1,0 +1,17 @@
+# 升级主推理模型。
+services:
+  vllm-inferences-003:
+    extends:
+      file: ../vllm-common.yaml
+      service: vllm-base
+    profiles: [upgrade-inference]
+    container_name: vllm-inferences-003
+    command: >
+      --host 0.0.0.0 --port 8000
+      --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-14B-Instruct
+      --served-model-name Qwen2.5-14B-Instruct
+      --gpu-memory-utilization 0.45
+      --max-model-len ${QWEN2_5_14B_INSTRUCT_MAX_MODEL_LEN}
+      --api-key uk_inference_003
+    healthcheck:
+      start_period: 300s

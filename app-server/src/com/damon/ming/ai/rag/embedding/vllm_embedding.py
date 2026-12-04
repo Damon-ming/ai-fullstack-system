@@ -46,15 +46,14 @@ class VllmEmbedding(BaseEmbeddingService):
             api_key=self._api_key,
             timeout=self._timeout,
         )
-        # maximum summary-only profile 不启动 embedding 上游；暂时跳过启动校验，
-        # 使与 RAG 无关的 summary 接口仍能启动。实际 embedding 请求仍要求上游可用。
-        # models = self._client.with_options(timeout=10, max_retries=0).models.list()
-        # available_models = {model.id for model in models.data}
-        # if params.model_name not in available_models:
-        #     raise RuntimeError(
-        #         f"Embedding 上游未提供配置的模型 {params.model_name}；"
-        #         f"可用模型: {sorted(available_models)}"
-        #     )
+        # 网关健康不代表选中的 embedding 上游已加载模型；启动时校验实际可用模型。
+        models = self._client.with_options(timeout=10, max_retries=0).models.list()
+        available_models = {model.id for model in models.data}
+        if params.model_name not in available_models:
+            raise RuntimeError(
+                f"Embedding 上游未提供配置的模型 {params.model_name}；"
+                f"可用模型: {sorted(available_models)}"
+            )
         logger.info(
             "[VllmEmbedding] 初始化成功 | model=%s | url=%s | "
             "max_model_len=%s | max_document_tokens=%s",

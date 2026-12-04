@@ -6,8 +6,8 @@
 #
 # SECURITY: 每个 vLLM 实例使用独立的 upstream_key，
 # 主推理、摘要、护栏和 embedding 使用独立 upstream key 与服务池。
-# upstream_key 与 docker-vllm-inference.yaml / docker-vllm-embedding.yaml /
-# docker-vllm-upgrades.yaml 中的 --api-key 一一对应。
+# upstream_key 与 config/docker/basic、config/docker/upgrade 下的
+# Compose 模型服务 --api-key 一一对应。
 #
 # SECURITY: P1-21 网关→上游全明文 HTTP（http://vllm-inferences-NNN:8000）。
 # 通信限于 Docker ai-network 内部，不经过宿主机/公网网卡。
