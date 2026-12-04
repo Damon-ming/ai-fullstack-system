@@ -32,17 +32,18 @@ class UserSummaryUploadRecord:
 
 
 @dataclass(frozen=True)
-class IndexedUploadRecord:
-    """已入库文件的所有权和磁盘位置。"""
+class CorpusUploadRecord:
+    """已上传文件的所有权、状态和磁盘位置。"""
 
     file_id: str
     user_id: int
     file_path: str
+    status: str
 
 
 @dataclass(frozen=True)
-class IndexedUploadDownloadRecord(IndexedUploadRecord):
-    """已入库文件下载所需信息。"""
+class CorpusUploadDownloadRecord(CorpusUploadRecord):
+    """已上传文件下载所需信息。"""
 
     user_name: str
 
@@ -108,8 +109,8 @@ def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, UploaderInfo]:
         return {}
 
 
-def get_indexed_file_ownership_map() -> dict[str, FileOwnership]:
-    """查询已入库文件的所有权信息，按文件路径索引。"""
+def get_corpus_file_ownership_map() -> dict[str, FileOwnership]:
+    """查询已上传文件的所有权信息，按文件路径索引。"""
     try:
         with get_default_db().engine.connect() as conn:
             rows = (
@@ -119,7 +120,7 @@ def get_indexed_file_ownership_map() -> dict[str, FileOwnership]:
                         upload_records.c.user_id,
                         upload_records.c.file_id,
                         upload_records.c.file_sha256,
-                    ).where(upload_records.c.status == "indexed")
+                    ).where(upload_records.c.status.in_(["indexed", "stored"]))
                 )
                 .mappings()
                 .all()
@@ -161,8 +162,8 @@ def get_user_summary_upload_records(user_id: int) -> list[UserSummaryUploadRecor
     return [UserSummaryUploadRecord(**row) for row in rows]
 
 
-def get_indexed_upload_record(file_id: str) -> IndexedUploadRecord | None:
-    """读取已入库文件记录，用于所有权校验后删除。"""
+def get_corpus_upload_record(file_id: str) -> CorpusUploadRecord | None:
+    """读取已上传文件记录，用于所有权校验后删除。"""
     with get_default_db().engine.connect() as conn:
         row = (
             conn.execute(
@@ -170,9 +171,10 @@ def get_indexed_upload_record(file_id: str) -> IndexedUploadRecord | None:
                     upload_records.c.file_id,
                     upload_records.c.user_id,
                     upload_records.c.file_path,
+                    upload_records.c.status,
                 ).where(
                     upload_records.c.file_id == file_id,
-                    upload_records.c.status == "indexed",
+                    upload_records.c.status.in_(["indexed", "stored"]),
                 )
             )
             .mappings()
@@ -180,13 +182,13 @@ def get_indexed_upload_record(file_id: str) -> IndexedUploadRecord | None:
         )
     if row is None:
         return None
-    return IndexedUploadRecord(**row)
+    return CorpusUploadRecord(**row)
 
 
-def get_indexed_upload_download_record(
+def get_corpus_upload_download_record(
     file_id: str,
-) -> IndexedUploadDownloadRecord | None:
-    """读取已入库文件下载信息和上传者姓名。"""
+) -> CorpusUploadDownloadRecord | None:
+    """读取已上传文件下载信息和上传者姓名。"""
     with get_default_db().engine.connect() as conn:
         row = (
             conn.execute(
@@ -194,6 +196,7 @@ def get_indexed_upload_download_record(
                     upload_records.c.file_id,
                     upload_records.c.user_id,
                     upload_records.c.file_path,
+                    upload_records.c.status,
                     users.c.user_name,
                 )
                 .select_from(
@@ -203,7 +206,7 @@ def get_indexed_upload_download_record(
                 )
                 .where(
                     upload_records.c.file_id == file_id,
-                    upload_records.c.status == "indexed",
+                    upload_records.c.status.in_(["indexed", "stored"]),
                 )
             )
             .mappings()
@@ -211,7 +214,7 @@ def get_indexed_upload_download_record(
         )
     if row is None:
         return None
-    return IndexedUploadDownloadRecord(**row)
+    return CorpusUploadDownloadRecord(**row)
 
 
 def create_upload_records(records: list[dict]) -> None:

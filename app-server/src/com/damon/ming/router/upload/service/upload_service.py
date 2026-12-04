@@ -21,24 +21,24 @@ from src.com.damon.ming.router.upload.service.upload_file_storage import (
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
     FileOwnership,
-    IndexedUploadDownloadRecord,
-    IndexedUploadRecord,
+    CorpusUploadDownloadRecord,
+    CorpusUploadRecord,
     UploaderInfo,
     UserSummaryUploadRecord,
     create_upload_records,
     update_upload_record,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
-    get_indexed_file_ownership_map as query_indexed_file_ownership_map,
+    get_corpus_file_ownership_map as query_corpus_file_ownership_map,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
     get_indexed_file_uploaders as query_indexed_file_uploaders,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
-    get_indexed_upload_download_record as query_indexed_upload_download_record,
+    get_corpus_upload_download_record as query_corpus_upload_download_record,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
-    get_indexed_upload_record as query_indexed_upload_record,
+    get_corpus_upload_record as query_corpus_upload_record,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
     get_user_summary_upload_records as query_user_summary_upload_records,
@@ -66,9 +66,9 @@ class UploadService:
         )
 
     @staticmethod
-    async def get_indexed_file_ownership_map() -> dict[str, FileOwnership]:
-        """读取已入库文件所有权映射，供知识库目录树展示。"""
-        return await run_in_pool(get_database_pool(), query_indexed_file_ownership_map)
+    async def get_corpus_file_ownership_map() -> dict[str, FileOwnership]:
+        """读取已上传文件所有权映射，供知识库目录树展示。"""
+        return await run_in_pool(get_database_pool(), query_corpus_file_ownership_map)
 
     @staticmethod
     async def get_user_files(user_id: int) -> list[UserSummaryUploadRecord]:
@@ -78,19 +78,19 @@ class UploadService:
         )
 
     @staticmethod
-    async def get_indexed_upload_record(file_id: str) -> IndexedUploadRecord | None:
-        """读取已入库文件的所有权和磁盘位置。"""
+    async def get_corpus_upload_record(file_id: str) -> CorpusUploadRecord | None:
+        """读取已上传文件的所有权、状态和磁盘位置。"""
         return await run_in_pool(
-            get_database_pool(), query_indexed_upload_record, file_id
+            get_database_pool(), query_corpus_upload_record, file_id
         )
 
     @staticmethod
-    async def get_indexed_upload_download_record(
+    async def get_corpus_upload_download_record(
         file_id: str,
-    ) -> IndexedUploadDownloadRecord | None:
-        """读取已入库文件的下载信息。"""
+    ) -> CorpusUploadDownloadRecord | None:
+        """读取已上传文件的下载信息。"""
         return await run_in_pool(
-            get_database_pool(), query_indexed_upload_download_record, file_id
+            get_database_pool(), query_corpus_upload_download_record, file_id
         )
 
     @staticmethod

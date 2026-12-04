@@ -152,7 +152,7 @@ async def get_corpus_tree(request: Request):
     文件展示名已自动剥除 UUID_ 前缀，前端直接渲染即可。
     """
     try:
-        ownership_map = await UploadService.get_indexed_file_ownership_map()
+        ownership_map = await UploadService.get_corpus_file_ownership_map()
 
         corpus_dir = Path(request.app.state.config.system_config.corpus_dir)
         root = None
@@ -182,8 +182,8 @@ async def _delete_owned_corpus_file(
     user_id: int,
     request: Request,
 ) -> tuple[bool, str, int]:
-    """删除一个当前用户上传且已入库的文件。"""
-    record = await UploadService.get_indexed_upload_record(file_id)
+    """删除一个当前用户上传的文件。"""
+    record = await UploadService.get_corpus_upload_record(file_id)
     if record is None or record.user_id != user_id:
         return False, "文件不存在或无权删除", ErrorCode.AUTH.INVALID_SESSION
 
@@ -192,17 +192,18 @@ async def _delete_owned_corpus_file(
     if not file_path.is_relative_to(corpus_dir):
         return False, "文件路径无效", ErrorCode.UPLOAD.UPLOAD_FAILED
 
-    choreographer = request.app.state.ai.rag.choreographer
-    index = choreographer.knowledge_index_service
-    deleted_vectors = await run_in_pool(
-        get_database_pool(), index.delete_by_id, file_id
-    )
-    if deleted_vectors <= 0:
-        return (
-            False,
-            "向量索引未删除，已保留磁盘文件",
-            ErrorCode.UPLOAD.UPLOAD_FAILED,
+    if record.status == "indexed":
+        choreographer = request.app.state.ai.rag.choreographer
+        index = choreographer.knowledge_index_service
+        deleted_vectors = await run_in_pool(
+            get_database_pool(), index.delete_by_id, file_id
         )
+        if deleted_vectors <= 0:
+            return (
+                False,
+                "向量索引未删除，已保留磁盘文件",
+                ErrorCode.UPLOAD.UPLOAD_FAILED,
+            )
     if not UploadFileStorage.remove_file(file_path):
         return False, "删除文件失败，请重试", ErrorCode.UPLOAD.UPLOAD_FAILED
     await UploadService.update_upload_record(
@@ -216,7 +217,7 @@ async def _delete_owned_corpus_file(
 @router.delete("/file/v1/{file_id}", response_model=None)
 @limiter.limit("20/minute")
 async def delete_corpus_file(file_id: str, request: Request):
-    """删除当前用户自己上传且已入库的文件。"""
+    """删除当前用户自己上传的文件。"""
     deleted, error_msg, code = await _delete_owned_corpus_file(
         file_id,
         request.state.client.user_id,
@@ -261,8 +262,8 @@ async def delete_corpus_files(payload: CorpusFilesDeleteRequest, request: Reques
 @router.get("/file/v1/{file_id}/download", response_model=None)
 @limiter.limit("30/minute")
 async def download_corpus_file(file_id: str, request: Request):
-    """下载已入库的知识库文件；knowledge base is shared among authenticated users."""
-    record = await UploadService.get_indexed_upload_download_record(file_id)
+    """下载已上传的知识库文件；knowledge base is shared among authenticated users."""
+    record = await UploadService.get_corpus_upload_download_record(file_id)
     if record is None:
         return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
