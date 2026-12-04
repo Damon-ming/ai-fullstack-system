@@ -1,5 +1,5 @@
 // web-app/src/packages/features/corpus/src/hook/CorpusHook.ts
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAccountStore, useCorpusStore } from "@ming/store";
 import type { AccountState, CorpusState } from "@ming/store";
 import {
@@ -123,6 +123,8 @@ export function useCorpusModalHook() {
   );
   const [summaryDialogOpen, setSummaryDialogOpen] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryElapsedMs, setSummaryElapsedMs] = useState(0);
+  const summaryStartedAtRef = useRef<number | null>(null);
   const [summaryError, setSummaryError] = useState(false);
   const [summaryResult, setSummaryResult] = useState<UserFilesSummary | null>(null);
   const [summaryCopied, setSummaryCopied] = useState(false);
@@ -151,10 +153,22 @@ export function useCorpusModalHook() {
     setSummaryDialogOpen(false);
   }, []);
 
+  useEffect(() => {
+    if (!summaryLoading || summaryStartedAtRef.current === null) return;
+    const startedAt = summaryStartedAtRef.current;
+    const timerId = window.setInterval(() => {
+      setSummaryElapsedMs(performance.now() - startedAt);
+    }, 100);
+    return () => window.clearInterval(timerId);
+  }, [summaryLoading]);
+
   const summarizeFiles = useCallback(async () => {
     if (summaryLoading) return;
+    const startedAt = performance.now();
+    summaryStartedAtRef.current = startedAt;
     setSummaryDialogOpen(true);
     setSummaryLoading(true);
+    setSummaryElapsedMs(0);
     setSummaryError(false);
     setSummaryResult(null);
     setSummaryCopied(false);
@@ -163,10 +177,13 @@ export function useCorpusModalHook() {
       const response = await summarizeUserFiles();
       const result = response.data?.result;
       if (!result?.summary) throw new Error("Summary response is empty");
+      setSummaryElapsedMs(performance.now() - startedAt);
       setSummaryResult(result);
     } catch {
+      setSummaryElapsedMs(performance.now() - startedAt);
       setSummaryError(true);
     } finally {
+      summaryStartedAtRef.current = null;
       setSummaryLoading(false);
     }
   }, [summaryLoading]);
@@ -388,6 +405,7 @@ export function useCorpusModalHook() {
     downloadErrorFileId,
     summaryDialogOpen,
     summaryLoading,
+    summaryElapsedMs,
     summaryError,
     summaryResult,
     summaryCopied,

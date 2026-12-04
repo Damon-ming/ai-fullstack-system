@@ -34,6 +34,7 @@
     "summaryTitle": "My files summary",
     "summaryFileCount": "Generated from {{count}} files",
     "summaryLoading": "Preparing your files and generating a summary...",
+    "summaryElapsed": "Total time: {{duration}} sec",
     "summaryError": "Could not generate a summary. Please try again.",
     "summaryRetry": "Retry",
     "summaryCopy": "Copy summary",

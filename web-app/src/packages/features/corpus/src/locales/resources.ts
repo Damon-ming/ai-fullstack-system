@@ -34,6 +34,7 @@ export interface CorpusResources {
     summaryTitle: string;
     summaryFileCount: string;
     summaryLoading: string;
+    summaryElapsed: string;
     summaryError: string;
     summaryRetry: string;
     summaryCopy: string;

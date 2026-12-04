@@ -8,6 +8,7 @@ import type { UserFilesSummary } from "../api";
 
 function SummaryDialog({
   loading,
+  elapsedMs,
   error,
   result,
   copied,
@@ -17,6 +18,7 @@ function SummaryDialog({
   onCopy,
 }: Readonly<{
   loading: boolean;
+  elapsedMs: number;
   error: boolean;
   result: UserFilesSummary | null;
   copied: boolean;
@@ -53,9 +55,16 @@ function SummaryDialog({
         className="ui-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-5 sm:px-7"
       >
         {loading && (
-          <div className="flex min-h-36 items-center justify-center gap-3 text-sm text-slate-500">
-            <span className="h-5 w-5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />
-            {t("corpus.summaryLoading")}
+          <div className="flex min-h-36 flex-col items-center justify-center gap-3 text-sm text-slate-500">
+            <div className="flex items-center gap-3">
+              <span className="h-5 w-5 animate-spin rounded-full border-2 border-blue-200 border-t-blue-600" />
+              {t("corpus.summaryLoading")}
+            </div>
+            <p className="text-xs tabular-nums text-slate-400" aria-live="off">
+              {t("corpus.summaryElapsed", {
+                duration: (elapsedMs / 1000).toFixed(1),
+              })}
+            </p>
           </div>
         )}
         {error && (
@@ -75,9 +84,16 @@ function SummaryDialog({
           </div>
         )}
         {!loading && !error && result && (
-          <p className="whitespace-pre-wrap text-[15px] leading-7 text-slate-700">
-            {result.summary}
-          </p>
+          <div className="space-y-4">
+            <p className="whitespace-pre-wrap text-[15px] leading-7 text-slate-700">
+              {result.summary}
+            </p>
+            <p className="text-right text-xs tabular-nums text-slate-400">
+              {t("corpus.summaryElapsed", {
+                duration: (elapsedMs / 1000).toFixed(1),
+              })}
+            </p>
+          </div>
         )}
       </div>
       <div className="flex justify-end gap-3 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:px-7">
@@ -355,6 +371,7 @@ export function CorpusModal() {
     requestDeleteAll,
     summaryDialogOpen,
     summaryLoading,
+    summaryElapsedMs,
     summaryError,
     summaryResult,
     summaryCopied,
@@ -370,6 +387,7 @@ export function CorpusModal() {
     return (
       <SummaryDialog
         loading={summaryLoading}
+        elapsedMs={summaryElapsedMs}
         error={summaryError}
         result={summaryResult}
         copied={summaryCopied}
