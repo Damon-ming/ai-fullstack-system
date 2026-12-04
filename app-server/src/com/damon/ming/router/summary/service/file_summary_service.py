@@ -30,7 +30,12 @@ class FileSummaryService:
         """解析用户文件并合并成一段总览，返回（摘要、不同内容文件数）。"""
         file_paths = _get_accessible_files(records, corpus_dir)
         if not file_paths:
+            logger.info("文件摘要任务无可处理文件 | record_count=%d", len(records))
             return None, 0
+        logger.info(
+            "文件摘要任务开始 | accessible_file_count=%d",
+            len(file_paths),
+        )
         source_texts: list[str] = []
         for file_path in file_paths:
             try:
@@ -46,13 +51,29 @@ class FileSummaryService:
             )
             if document_text:
                 source_texts.append(f"### {file_path.name}\n{document_text}")
+                logger.info(
+                    "文件摘要资料解析完成 | file_name=%s | document_count=%d | chars=%d",
+                    file_path.name,
+                    len(documents),
+                    len(document_text),
+                )
 
         if not source_texts:
+            logger.warning(
+                "文件摘要任务没有解析出可用文本 | accessible_file_count=%d",
+                len(file_paths),
+            )
             return "", 0
 
+        summary_text = "\n\n".join(source_texts)
+        logger.info(
+            "文件摘要即将开始 | file_count=%d | total_chars=%d",
+            len(source_texts),
+            len(summary_text),
+        )
         async with summary_runtime.sem:
             summary = await summary_runtime.service.run_summary(
-                "\n\n".join(source_texts),
+                summary_text,
                 summary_runtime.config.max_summary_token,
                 final_prompt_template=(
                     summary_runtime.config.file_summary_prompt_template

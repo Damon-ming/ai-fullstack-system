@@ -33,6 +33,7 @@ async def summarize_user_files(request: Request):
     rag = app_state.ai.rag.choreographer
     user_id = request.state.client.user_id
 
+    logger.info("用户文件摘要请求开始 | user_id=%s", user_id)
     try:
         try:
             records = await UploadService.get_user_files(user_id)
@@ -43,6 +44,11 @@ async def summarize_user_files(request: Request):
                 error_msg=get_safe_error_message(exc),
             )
 
+        logger.info(
+            "摘要上传记录查询完成 | user_id=%s | record_count=%d",
+            user_id,
+            len(records),
+        )
         if not records:
             return EmptyFailedResponse.from_error(
                 code=ErrorCode.UPLOAD.UPLOAD_FAILED,

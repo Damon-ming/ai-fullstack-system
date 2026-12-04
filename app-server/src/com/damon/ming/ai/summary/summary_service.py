@@ -79,6 +79,17 @@ class SummaryService:
             final_prompt_template=final_prompt_template,
         )
         text_tokens = self.tokenizer.count_tokens(text)
+        pipeline = "segmented" if text_tokens > input_limit else "single"
+        logger.info(
+            "摘要任务开始 | pipeline=%s | input_chars=%d | input_tokens=%d | "
+            "model_context_tokens=%d | final_input_limit=%d | final_output_budget=%d",
+            pipeline,
+            len(text),
+            text_tokens,
+            num_ctx,
+            input_limit,
+            max_tokens,
+        )
 
         if input_limit <= 0:
             logger.warning(
@@ -91,24 +102,12 @@ class SummaryService:
             return self.truncate_by_token(text, max_tokens)
 
         if text_tokens > input_limit:
-            logger.info(
-                "摘要选择分段流程 | 输入tokens=%d | 输入上限=%d | 摘要目标=%d",
-                text_tokens,
-                input_limit,
-                max_tokens,
-            )
             return await self._run_segmented_summary(
                 text,
                 max_tokens,
                 final_prompt_template=final_prompt_template,
             )
 
-        logger.info(
-            "摘要选择单段流程 | 输入tokens=%d | 输入上限=%d | 摘要目标=%d",
-            text_tokens,
-            input_limit,
-            max_tokens,
-        )
         return await self._run_single_summary(
             text,
             max_tokens,
@@ -374,11 +373,17 @@ class SummaryService:
             segment_size = min(segment_size - 1, next_size)
 
         logger.info(
-            "分层摘要分段预算 | 输入tokens=%d | 段数=%d | 分段输入上限=%d | "
+            "分层摘要分段预算 | 输入chars=%d | 输入tokens=%d | 段数=%d | "
+            "分段输入上限=%d | 分段chars范围=%d-%d | 分段tokens范围=%d-%d | "
             "本层输出预算=%d | 各段输出上限=%s",
+            len(text),
             self.tokenizer.count_tokens(text),
             len(segments),
             segment_size,
+            min(len(segment.content) for segment in segments),
+            max(len(segment.content) for segment in segments),
+            min(self.tokenizer.count_tokens(segment.content) for segment in segments),
+            max(self.tokenizer.count_tokens(segment.content) for segment in segments),
             aggregate_output_budget,
             output_budgets,
         )
