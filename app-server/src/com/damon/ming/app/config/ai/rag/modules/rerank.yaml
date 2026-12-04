@@ -10,7 +10,8 @@ roles:
     top_k: 5  # 重排后最终保留的 section 数
     batch_size: 16
     max_seq_len: 1024
-    device: cuda
+    # 长上下文 summary 测试期间把 GPU 留给 vLLM；reranker 暂时在 CPU 初始化。
+    device: cpu
     window_overlap: 128
     max_windows_per_node: 5
     score_threshold: 0.5
