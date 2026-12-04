@@ -11,7 +11,7 @@ models:
   Qwen2.5-3B-Instruct:
     max_model_len: 4096
   Qwen2.5-32B-Instruct-AWQ:
-    max_model_len: 8192
+    max_model_len: 131072
   Qwen2.5-72B-Instruct-AWQ:
     max_model_len: 16384
   Qwen3Guard-Gen-0.6B:

@@ -15,8 +15,9 @@
 include:
   # - path: config/docker/basic/vllm-inference.yaml
   #   env_file: ./model-gateway-models.env
-  - path: config/docker/basic/vllm-embedding.yaml
-    env_file: ./model-gateway-models.env
+  # 暂时关闭 embedding，把 GPU 资源留给 32B 摘要模型进行长上下文测试。
+  # - path: config/docker/basic/vllm-embedding.yaml
+  #   env_file: ./model-gateway-models.env
   - path: config/docker/maximum/vllm-summary.yaml
     env_file: ./model-gateway-models.env
   # - path: config/docker/vllm-guardrail.yaml
@@ -45,8 +46,8 @@ services:
       #   condition: service_healthy
       vllm-inferences-005:
         condition: service_healthy
-      vllm-embeddings-001:
-        condition: service_healthy
+      # vllm-embeddings-001:
+      #   condition: service_healthy
       # vllm-guardrail:
       #   condition: service_healthy
     healthcheck:

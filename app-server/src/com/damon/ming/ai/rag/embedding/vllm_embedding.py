@@ -47,13 +47,13 @@ class VllmEmbedding(BaseEmbeddingService):
             timeout=self._timeout,
         )
         # 网关健康不代表选中的 embedding 上游已加载模型；启动时校验实际可用模型。
-        models = self._client.with_options(timeout=10, max_retries=0).models.list()
-        available_models = {model.id for model in models.data}
-        if params.model_name not in available_models:
-            raise RuntimeError(
-                f"Embedding 上游未提供配置的模型 {params.model_name}；"
-                f"可用模型: {sorted(available_models)}"
-            )
+        # models = self._client.with_options(timeout=10, max_retries=0).models.list()
+        # available_models = {model.id for model in models.data}
+        # if params.model_name not in available_models:
+        #     raise RuntimeError(
+        #         f"Embedding 上游未提供配置的模型 {params.model_name}；"
+        #         f"可用模型: {sorted(available_models)}"
+        #     )
         logger.info(
             "[VllmEmbedding] 初始化成功 | model=%s | url=%s | "
             "max_model_len=%s | max_document_tokens=%s",

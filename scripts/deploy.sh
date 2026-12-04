@@ -8,7 +8,7 @@ cd "$PROJECT_ROOT"
 # any container (including model-gateway) can start.
 python3 model-gateway/export_model_env.py
 
-# 默认启动未标记 profile 的基础推理、摘要、BGE-M3 embedding 和 RAG 服务。
+# 长上下文摘要测试期间只启动 32B 摘要 vLLM；embedding 服务暂时禁用。
 python3 scripts/download-models.py --if-missing
 
 compose_env=(
