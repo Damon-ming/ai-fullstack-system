@@ -143,8 +143,11 @@ export function useCorpusModalHook() {
     setSelectionMode(false);
     setSelectedFileIds(new Set());
     openCorpus();
-    refetch();
-  }, [openCorpus, refetch]);
+  }, [openCorpus]);
+
+  useEffect(() => {
+    if (open) void refetch();
+  }, [open, refetch]);
 
   useEffect(() => {
     setSelectionMode(false);
