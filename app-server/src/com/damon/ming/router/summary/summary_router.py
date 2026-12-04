@@ -33,6 +33,14 @@ async def summarize_user_files(request: Request):
     rag = app_state.ai.rag.choreographer
     user_id = request.state.client.user_id
 
+    logger.warning(
+        "临时诊断：摘要路由已进入 | user_id=%s | logger_level=%d "
+        "| effective_level=%d | disabled=%s",
+        user_id,
+        logger.level,
+        logger.getEffectiveLevel(),
+        logger.disabled,
+    )
     logger.info("用户文件摘要请求开始 | user_id=%s", user_id)
     try:
         try:
@@ -87,6 +95,11 @@ async def summarize_user_files(request: Request):
             ),
         )
     except TimeoutError:
+        logger.warning(
+            "文件摘要路由总超时 | user_id=%s | timeout_seconds=%.1f",
+            user_id,
+            summary_runtime.config.execution_timeout_seconds,
+        )
         return EmptyFailedResponse.from_error(
             code=ErrorCode.CHAT.TIMEOUT,
             error_msg="文件摘要处理超时，请稍后重试",
