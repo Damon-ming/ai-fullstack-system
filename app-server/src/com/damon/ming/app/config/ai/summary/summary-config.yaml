@@ -1,7 +1,7 @@
 # app-server/src/com/damon/ming/app/config/ai/summary/summary-config.yaml
 # 当前用户上传文件综合摘要的最大输出 token 数。
 max_summary_token: 512
-execution_timeout_seconds: 600  # 整次摘要任务最多 10 分钟
+execution_timeout_seconds: 12000  # 整次摘要任务最多 200 分钟
 max_concurrency: 2  # 文件摘要请求独立于 RAG 的并发预算
 file_summary_prompt_template: |
   你是资料综合摘要助手。请综合输入中来自不同文件或分段的资料，归纳整体主题和最重要的信息，写成一段连贯、自然、简洁的中文文字。

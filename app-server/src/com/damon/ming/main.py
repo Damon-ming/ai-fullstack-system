@@ -58,7 +58,7 @@ logger = pin("app.main")
 # 日志初始化（环境感知：debug → stdout，release → 文件）
 # ---------------------------------------------------------------------------
 
-init_logging(is_debug=is_debug())
+init_logging(is_debug=is_debug(), include_third_party=False)
 
 # ---------------------------------------------------------------------------
 # 启动前校验 —— 缺少关键配置时立即终止，避免运行时才发现

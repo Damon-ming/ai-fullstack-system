@@ -28,10 +28,21 @@ _LOG_LEVELS = {
 
 _root_configured = False
 _configured_level: int | None = None
+_app_logger_names: set[str] = set()
 
 
-def init_logging(is_debug: bool) -> None:
-    """初始化日志系统，由调用方传入环境标志，不依赖 debug 包。"""
+class _ApplicationOnlyFilter(logging.Filter):
+    """只允许 app-server 通过 pin() 注册的 logger 输出。"""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.name in _app_logger_names
+
+
+_application_only_filter = _ApplicationOnlyFilter()
+
+
+def init_logging(is_debug: bool, include_third_party: bool = False) -> None:
+    """初始化日志系统；默认只输出 app-server 日志，可选包含第三方日志。"""
     global _root_configured, _configured_level
     root_logger = logging.getLogger()
 
@@ -86,11 +97,28 @@ def init_logging(is_debug: bool) -> None:
             ", ".join(_LOG_LEVELS),
         )
 
-    # 全局日志级别由 LOG_LEVEL 控制。同步现有 logger，避免点分 tag
-    # （如 summary.router）继承到同名父 logger 的其他级别。
+    # app-server logger 使用 LOG_LEVEL；第三方 logger 是否输出由开关控制。
+    for name in _app_logger_names:
+        logging.getLogger(name).setLevel(level)
+
+    for handler in root_logger.handlers:
+        if include_third_party:
+            handler.removeFilter(_application_only_filter)
+        elif _application_only_filter not in handler.filters:
+            handler.addFilter(_application_only_filter)
+
+    # Uvicorn 等组件可能给自己的 logger 单独安装 handler，也应用同一过滤开关。
     for named_logger in logging.Logger.manager.loggerDict.values():
         if isinstance(named_logger, logging.Logger):
-            named_logger.setLevel(level)
+            if include_third_party:
+                for handler in named_logger.handlers:
+                    handler.removeFilter(_application_only_filter)
+            else:
+                for handler in named_logger.handlers:
+                    if _application_only_filter not in handler.filters:
+                        handler.addFilter(_application_only_filter)
+            if include_third_party:
+                named_logger.setLevel(level)
 
     _configured_level = level
     _root_configured = True
@@ -98,6 +126,7 @@ def init_logging(is_debug: bool) -> None:
 
 def get_logger(name: str) -> logging.Logger:
     """按模块名获取日志对象。"""
+    _app_logger_names.add(name)
     logger = logging.getLogger(name)
     if _configured_level is not None:
         logger.setLevel(_configured_level)
