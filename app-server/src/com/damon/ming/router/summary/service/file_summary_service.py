@@ -26,6 +26,8 @@ class FileSummaryService:
         corpus_dir: Path,
         load_files: Callable[[list[str]], Awaitable[list[Document]]],
         summary_runtime: SummaryRuntime,
+        *,
+        prompt: str | None = None,
     ) -> tuple[str | None, int]:
         """解析用户文件并合并成一段总览，返回（摘要、不同内容文件数）。"""
         file_paths = _get_accessible_files(records, corpus_dir)
@@ -72,12 +74,16 @@ class FileSummaryService:
             len(summary_text),
         )
         async with summary_runtime.sem:
+            custom_prompt = prompt.strip() if prompt else ""
+            final_prompt_template = (
+                custom_prompt + "\n摘要控制在{max_tokens}token以内，直接输出摘要。"
+                if custom_prompt
+                else summary_runtime.config.file_summary_prompt_template
+            )
             summary = await summary_runtime.service.run_summary(
                 summary_text,
                 summary_runtime.config.max_summary_token,
-                final_prompt_template=(
-                    summary_runtime.config.file_summary_prompt_template
-                ),
+                final_prompt_template=final_prompt_template,
             )
         return summary, len(source_texts)
 

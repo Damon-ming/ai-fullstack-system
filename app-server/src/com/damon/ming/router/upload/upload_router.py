@@ -47,7 +47,7 @@ async def save_files(
                 error_msg="用户不存在",
             )
         choreographer = request.app.state.ai.rag.choreographer
-        # 逐文件原子提交：写盘 + 向量库入库，任一步失败则回滚该文件
+        # 根据 RAG indexing_enabled 决定是否继续执行切片、embedding 和向量入库。
         result = await UploadService.batch_save_files(
             file_list=files,
             upload_config=request.app.state.config.upload_config,
@@ -55,6 +55,7 @@ async def save_files(
             user_id=user_id,
             user_name=user_name,
             device_id=request.state.client.device_id,
+            indexing_enabled=choreographer.indexing_enabled,
         )
         logger.info(
             "文件上传请求完成 | success=%s | failed=%s",

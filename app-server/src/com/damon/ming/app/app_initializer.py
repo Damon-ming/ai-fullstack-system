@@ -480,10 +480,12 @@ class AppInitializer:
             summary_service=self.summary_service,
             vector_db_url=self.db_config.get_sqlalchemy_url(),
             config=ai_config.rag_module_configs,
+            indexing_enabled=ai_config.rag_runtime_config.indexing_enabled,
         )
 
         UploadRecoveryService.recover_startup(
-            self.rag_choreographer.knowledge_index_service
+            self.rag_choreographer.knowledge_index_service,
+            indexing_enabled=ai_config.rag_runtime_config.indexing_enabled,
         )
 
         logger.info("RAG 容器、推理 Gateway 与 Embedding Gateway 初始化完成")

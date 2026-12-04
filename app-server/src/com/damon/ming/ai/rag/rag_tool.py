@@ -30,7 +30,10 @@ from llama_index.core import Document
 from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
 from src.com.damon.ming.ai.rag.config import RagModuleConfig
 from src.com.damon.ming.ai.rag.constructor.constructor import SectionReconstructor
-from src.com.damon.ming.ai.rag.corpus.bootstrap import bootstrap_knowledge_index
+from src.com.damon.ming.ai.rag.corpus.bootstrap import (
+    KnowledgeBootstrapResult,
+    bootstrap_knowledge_index,
+)
 from src.com.damon.ming.ai.rag.corpus.index_service import KnowledgeIndexService
 from src.com.damon.ming.ai.rag.embedding import (
     EmbeddingGateway,
@@ -64,6 +67,7 @@ def get_rag_choreographer(
     summary_service: SummaryService,
     vector_db_url: str,
     config: dict[str, Any],
+    indexing_enabled: bool,
 ):
     """进程级单例，上传和聊天共用同一个向量库/BM25实例。
 
@@ -88,6 +92,7 @@ def get_rag_choreographer(
                     summary_service=summary_service,
                     vector_db_url=vector_db_url,
                     config=config,
+                    indexing_enabled=indexing_enabled,
                 )
     return _rag_choreographer_instance
 
@@ -103,6 +108,7 @@ class RagChoreographer:
         embedding_gateway: EmbeddingGateway | None = None,
         summary_service: SummaryService | None = None,
         config: dict[str, Any] | None = None,
+        indexing_enabled: bool = True,
     ):
         logger.info("RAG 容器初始化开始")
 
@@ -121,6 +127,7 @@ class RagChoreographer:
             raise ValueError("RagChoreographer 初始化失败：摘要服务不能为空")
 
         self.config = RagModuleConfig(config)
+        self.indexing_enabled = indexing_enabled
 
         self.thread_pools = RagThreadPools()
         self.thread_pools.initialize(pools, self.config.get_thread_pool_config())
@@ -188,13 +195,21 @@ class RagChoreographer:
             self.source_manager.get_extension_engine_map()
         )
 
-        bootstrap_result = bootstrap_knowledge_index(
-            source_manager=self.source_manager,
-            splitter=self.splitter,
-            bm25_index=self.bm25_index,
-            embedder=self.embedder,
-            vector_store=self._vector_store,
-        )
+        if self.indexing_enabled:
+            bootstrap_result = bootstrap_knowledge_index(
+                source_manager=self.source_manager,
+                splitter=self.splitter,
+                bm25_index=self.bm25_index,
+                embedder=self.embedder,
+                vector_store=self._vector_store,
+            )
+        else:
+            logger.warning(
+                "RAG 索引写入已关闭 | 跳过启动扫描、切片、embedding 和 vector_db 补录"
+            )
+            bootstrap_result = KnowledgeBootstrapResult(
+                nodes=[], discovered_file_paths=set(), index_failures=[]
+            )
 
         self.knowledge_index_service = KnowledgeIndexService(
             corpus_dir=corpus_path,

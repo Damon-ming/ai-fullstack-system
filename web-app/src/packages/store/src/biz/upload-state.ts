@@ -63,7 +63,7 @@ export const useChatUploadStore = createAppStore<ChatUploadState>(
         },
       }),
     finishUpload: (
-      status: "success" | "error",
+      status: "success" | "duplicate" | "error",
       successFiles = [],
       duplicateFiles = [],
       failedFiles = [],
