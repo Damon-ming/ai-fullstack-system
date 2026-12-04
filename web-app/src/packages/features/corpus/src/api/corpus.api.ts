@@ -39,7 +39,7 @@ export async function summarizeUserFiles(): Promise<
   DataApiResponse<UserFilesSummary>
 > {
   return dataApi.post<UserFilesSummary>("/api/llm/summary/v1", undefined, {
-    timeout: 605_000,
+    timeout: 70_000,
   });
 }
 

@@ -26,7 +26,7 @@ roles:
       top_p: 0.9
   summary:
     api_key: ak_inference_005
-    timeout_seconds: 480
+    timeout_seconds: 30
     model_name: Qwen2.5-32B-Instruct-AWQ
     max_model_len: "${model.max_model_len}"
     options:
