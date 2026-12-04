@@ -15,7 +15,7 @@ SIGNATURE_VERSION = "x-signature-version"
 # 系统版本头
 APP_VERSION = "x-App-version"
 
-# 环境头（0 = debug，1 = release）
+# 环境头（0 = release，1 = debug）
 CLIENT_ENV = "x-client-env"
 
 # 客户端类型头（0 = 浏览器，1 = 移动端）

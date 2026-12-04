@@ -124,6 +124,10 @@ export function useCorpusModalHook() {
   const [summaryDialogOpen, setSummaryDialogOpen] = useState(false);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryElapsedMs, setSummaryElapsedMs] = useState(0);
+  const summaryElapsedTenths = Math.floor(summaryElapsedMs / 100);
+  const summaryElapsedMinutes = Math.floor(summaryElapsedTenths / 600);
+  const summaryElapsedRemainder = ((summaryElapsedTenths % 600) / 10).toFixed(1);
+  const summaryElapsedDuration = (summaryElapsedTenths / 10).toFixed(1);
   const summaryStartedAtRef = useRef<number | null>(null);
   const [summaryError, setSummaryError] = useState(false);
   const [summaryResult, setSummaryResult] = useState<UserFilesSummary | null>(null);
@@ -406,6 +410,9 @@ export function useCorpusModalHook() {
     summaryDialogOpen,
     summaryLoading,
     summaryElapsedMs,
+    summaryElapsedMinutes,
+    summaryElapsedRemainder,
+    summaryElapsedDuration,
     summaryError,
     summaryResult,
     summaryCopied,

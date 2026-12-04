@@ -57,7 +57,8 @@ export function isDebug(): boolean {
 }
 
 export function envCode(): number {
-  return isDebug() ? 0 : 1;
+  // X-Client-Env 编码：release = 0，debug = 1
+  return isDebug() ? 1 : 0;
 }
 
 export function envName(): string {

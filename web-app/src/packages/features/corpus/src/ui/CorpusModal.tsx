@@ -8,7 +8,9 @@ import type { UserFilesSummary } from "../api";
 
 function SummaryDialog({
   loading,
-  elapsedMs,
+  elapsedMinutes,
+  elapsedRemainder,
+  elapsedDuration,
   error,
   result,
   copied,
@@ -18,7 +20,9 @@ function SummaryDialog({
   onCopy,
 }: Readonly<{
   loading: boolean;
-  elapsedMs: number;
+  elapsedMinutes: number;
+  elapsedRemainder: string;
+  elapsedDuration: string;
   error: boolean;
   result: UserFilesSummary | null;
   copied: boolean;
@@ -61,9 +65,14 @@ function SummaryDialog({
               {t("corpus.summaryLoading")}
             </div>
             <p className="text-xs tabular-nums text-slate-400" aria-live="off">
-              {t("corpus.summaryElapsed", {
-                duration: (elapsedMs / 1000).toFixed(1),
-              })}
+              {elapsedMinutes > 0
+                ? t("corpus.summaryElapsedMinutes", {
+                    minutes: elapsedMinutes,
+                    seconds: elapsedRemainder,
+                  })
+                : t("corpus.summaryElapsed", {
+                    duration: elapsedDuration,
+                  })}
             </p>
           </div>
         )}
@@ -89,9 +98,14 @@ function SummaryDialog({
               {result.summary}
             </p>
             <p className="text-right text-xs tabular-nums text-slate-400">
-              {t("corpus.summaryElapsed", {
-                duration: (elapsedMs / 1000).toFixed(1),
-              })}
+              {elapsedMinutes > 0
+                ? t("corpus.summaryElapsedMinutes", {
+                    minutes: elapsedMinutes,
+                    seconds: elapsedRemainder,
+                  })
+                : t("corpus.summaryElapsed", {
+                    duration: elapsedDuration,
+                  })}
             </p>
           </div>
         )}
@@ -371,7 +385,9 @@ export function CorpusModal() {
     requestDeleteAll,
     summaryDialogOpen,
     summaryLoading,
-    summaryElapsedMs,
+    summaryElapsedMinutes,
+    summaryElapsedRemainder,
+    summaryElapsedDuration,
     summaryError,
     summaryResult,
     summaryCopied,
@@ -387,7 +403,9 @@ export function CorpusModal() {
     return (
       <SummaryDialog
         loading={summaryLoading}
-        elapsedMs={summaryElapsedMs}
+        elapsedMinutes={summaryElapsedMinutes}
+        elapsedRemainder={summaryElapsedRemainder}
+        elapsedDuration={summaryElapsedDuration}
         error={summaryError}
         result={summaryResult}
         copied={summaryCopied}

@@ -83,7 +83,7 @@ class RequestContext:
 
     # ---- 客户端声明 ----
     app_version: str = ""
-    env: int = 1  # 客户端环境：0 = debug，1 = release（默认 release）
+    env: int = 0  # 客户端环境：0 = release，1 = debug（默认 release）
     type: int = 0  # 客户端类型：0 = 浏览器，1 = 移动端
     language: str = ""  # X-Language 原始值（如 "zh-CN,en;q=0.9"），协商由 i18n 模块负责
 
@@ -108,12 +108,12 @@ def build_request_context(request: Request) -> RequestContext:
     """解析请求环境与通用头部（UA / 版本 / 环境 / 类型 / 语言 / Content-Type）。"""
     headers = request.headers
 
-    # 客户端环境：X-Client-Env 0 = debug, 1 = release（默认 release）
-    client_env_raw = headers.get(CLIENT_ENV, "1")
+    # 客户端环境：X-Client-Env 0 = release, 1 = debug（默认 release）
+    client_env_raw = headers.get(CLIENT_ENV, "0")
     try:
         client_env = int(client_env_raw)
     except ValueError:
-        client_env = 1
+        client_env = 0
     # 客户端类型：X-Client-Type 0 = 浏览器, 1 = 移动端（默认浏览器）
     client_type_raw = headers.get(CLIENT_TYPE, "0")
     try:

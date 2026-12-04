@@ -35,6 +35,7 @@
     "summaryFileCount": "基于 {{count}} 个文件生成",
     "summaryLoading": "正在整理并生成摘要...",
     "summaryElapsed": "总耗时 {{duration}} 秒",
+    "summaryElapsedMinutes": "总耗时 {{minutes}} 分 {{seconds}} 秒",
     "summaryError": "摘要生成失败，请稍后重试。",
     "summaryRetry": "重试",
     "summaryCopy": "复制摘要",
