@@ -27,11 +27,12 @@ _LOG_LEVELS = {
 }
 
 _root_configured = False
+_configured_level: int | None = None
 
 
 def init_logging(is_debug: bool) -> None:
     """初始化日志系统，由调用方传入环境标志，不依赖 debug 包。"""
-    global _root_configured
+    global _root_configured, _configured_level
     root_logger = logging.getLogger()
 
     # 延迟导入：log 是基础模块，而 app.config.env 会触发 app 包初始化，
@@ -85,12 +86,22 @@ def init_logging(is_debug: bool) -> None:
             ", ".join(_LOG_LEVELS),
         )
 
+    # 全局日志级别由 LOG_LEVEL 控制。同步现有 logger，避免点分 tag
+    # （如 summary.router）继承到同名父 logger 的其他级别。
+    for named_logger in logging.Logger.manager.loggerDict.values():
+        if isinstance(named_logger, logging.Logger):
+            named_logger.setLevel(level)
+
+    _configured_level = level
     _root_configured = True
 
 
 def get_logger(name: str) -> logging.Logger:
     """按模块名获取日志对象。"""
-    return logging.getLogger(name)
+    logger = logging.getLogger(name)
+    if _configured_level is not None:
+        logger.setLevel(_configured_level)
+    return logger
 
 
 def pin(tag: str) -> logging.Logger:
