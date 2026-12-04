@@ -13,14 +13,14 @@
 # ai-network 在根 docker-compose.yaml 统一声明，此处不再重复定义。
 
 include:
-  - path: config/docker/basic/vllm-inference.yaml
-    env_file: ./model-gateway-models.env
+  # - path: config/docker/basic/vllm-inference.yaml
+  #   env_file: ./model-gateway-models.env
   - path: config/docker/basic/vllm-embedding.yaml
     env_file: ./model-gateway-models.env
   - path: config/docker/maximum/vllm-summary.yaml
     env_file: ./model-gateway-models.env
-  - path: config/docker/vllm-guardrail.yaml
-    env_file: ./model-gateway-models.env
+  # - path: config/docker/vllm-guardrail.yaml
+  #   env_file: ./model-gateway-models.env
 
 services:
   # ── API Gateway ──────────────────────────────────────────────────
@@ -41,14 +41,14 @@ services:
     networks:
       - ai-network
     depends_on:
-      vllm-inferences-001:
-        condition: service_healthy
+      # vllm-inferences-001:
+      #   condition: service_healthy
       vllm-inferences-005:
         condition: service_healthy
       vllm-embeddings-001:
         condition: service_healthy
-      vllm-guardrail:
-        condition: service_healthy
+      # vllm-guardrail:
+      #   condition: service_healthy
     healthcheck:
       test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/docs')"]
       interval: 10s
