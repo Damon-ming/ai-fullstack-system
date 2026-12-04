@@ -35,10 +35,10 @@ export interface UserFilesSummary {
   fileCount: number;
 }
 
-export async function summarizeUserFiles(): Promise<
+export async function summarizeUserFiles(prompt?: string): Promise<
   DataApiResponse<UserFilesSummary>
 > {
-  return dataApi.post<UserFilesSummary>("/api/llm/summary/v1", undefined, {
+  return dataApi.post<UserFilesSummary>("/api/llm/summary/v1", { prompt: prompt || null }, {
     timeout: 12_010_000,
   });
 }

@@ -28,10 +28,38 @@ class UploadRecoveryService:
     """协调上传审计记录、磁盘文件与启动索引结果。"""
 
     @staticmethod
-    def recover_startup(knowledge_index: KnowledgeIndexService) -> None:
+    def recover_startup(
+        knowledge_index: KnowledgeIndexService, *, indexing_enabled: bool = True
+    ) -> None:
         pending_records = get_processing_upload_records()
         if pending_records is None:
             raise RuntimeError("无法读取未完成上传审计记录，启动恢复中止")
+
+        if not indexing_enabled:
+            for record in pending_records:
+                file_path = Path(record.file_path) if record.file_path else None
+                if file_path is not None and file_path.is_file() and record.file_sha256:
+                    update_upload_record(
+                        record.file_id,
+                        status="stored",
+                        file_sha256=record.file_sha256,
+                        file_path=str(file_path.resolve()),
+                        finished=True,
+                    )
+                    logger.info(
+                        "仅保存模式恢复已落盘文件 | id=%s | path=%s",
+                        record.file_id[:16],
+                        file_path,
+                    )
+                else:
+                    update_upload_record(
+                        record.file_id,
+                        status="failed",
+                        error_stage="startup_recovery",
+                        error_msg="上传中断，未找到完整落盘文件",
+                        finished=True,
+                    )
+            return
 
         if not pending_records and not knowledge_index.startup_index_failures:
             return

@@ -138,7 +138,7 @@ def get_indexed_file_ownership_map() -> dict[str, FileOwnership]:
 
 
 def get_user_summary_upload_records(user_id: int) -> list[UserSummaryUploadRecord]:
-    """读取当前用户可用于摘要的已入库文件记录。"""
+    """读取当前用户可用于摘要的文件记录，包括仅保存到磁盘的文件。"""
     with get_default_db().engine.connect() as conn:
         rows = (
             conn.execute(
@@ -148,7 +148,9 @@ def get_user_summary_upload_records(user_id: int) -> list[UserSummaryUploadRecor
                 )
                 .where(
                     upload_records.c.user_id == user_id,
-                    upload_records.c.status.in_(["indexed", "duplicate"]),
+                    upload_records.c.status.in_(
+                        ["indexed", "duplicate", "stored"]
+                    ),
                     upload_records.c.file_path.is_not(None),
                 )
                 .order_by(upload_records.c.created_at.asc())
