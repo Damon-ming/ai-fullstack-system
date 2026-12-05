@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/encryption/field_encryptor.py
+# app-server/src/com/damon/ming/encryption/v1/field_encryptor.py
 """
 数据库字段加解密
 
@@ -21,7 +21,7 @@
     user.phone_idx = fe.blind_index(phone)
 
     # 读取
-    phone = fe.decrypt(user.phone_enc)
+    phone = fe.decrypt(user.phone_enc, CipherSuite.DATABASE_AES_GCM)
 
     # 查询
     db.query(User).filter(User.phone_idx == fe.blind_index("13800000000"))
@@ -29,7 +29,6 @@
 密钥提供者由使用方构造并注入，本模块不依赖业务层的密钥管理实现。
 """
 
-import base64
 import struct
 from abc import ABC, abstractmethod
 
@@ -42,6 +41,7 @@ from src.com.damon.ming.encryption.v1.crypto_engine import (
     CryptoEngine,
     EncryptedPayload,
 )
+from src.com.damon.ming.utils.base64 import decode_base64, encode_base64
 
 
 class KeyProvider(ABC):
@@ -67,12 +67,12 @@ def _pack_ciphertext(nonce: bytes, ciphertext: bytes) -> str:
         # - `B`：unsigned char，1 字节无符号整数，范围 0~255
         struct.pack("!B", CIPHERTEXT_FORMAT_VERSION) + nonce + ciphertext
     )
-    return base64.b64encode(packed).decode("ascii")
+    return encode_base64(packed)
 
 
 def _unpack_ciphertext(packed_b64: str) -> tuple[bytes, bytes]:
     """从 base64 字符串解包出 (nonce, ciphertext)。"""
-    raw = base64.b64decode(packed_b64)
+    raw = decode_base64(packed_b64)
     # 二进制是一整块连续流，没有分隔符。
     # 靠 offset 记录当前读取位置：版本 → nonce → 密文。
     offset = 0
@@ -112,7 +112,7 @@ class FieldEncryptor:
     def encrypt(
         self,
         plaintext: str,
-        suite: CipherSuite = CipherSuite.DATABASE_AES_GCM,
+        suite: CipherSuite,
     ) -> str:
         """
         加密数据库字段，返回可直接存入 VARCHAR 列的 base64 字符串。
@@ -135,14 +135,14 @@ class FieldEncryptor:
             )
 
         return _pack_ciphertext(
-            nonce=base64.b64decode(payload.nonce),
-            ciphertext=base64.b64decode(payload.encrypted),
+            nonce=decode_base64(payload.nonce),
+            ciphertext=decode_base64(payload.encrypted),
         )
 
     def decrypt(
         self,
         packed_b64: str,
-        suite: CipherSuite = CipherSuite.DATABASE_AES_GCM,
+        suite: CipherSuite,
     ) -> str:
         """
         解密数据库字段。
@@ -158,8 +158,8 @@ class FieldEncryptor:
         key = self._key_material.get_data_key()
 
         payload = EncryptedPayload(
-            encrypted=base64.b64encode(ciphertext).decode("ascii"),
-            nonce=base64.b64encode(nonce).decode("ascii"),
+            encrypted=encode_base64(ciphertext),
+            nonce=encode_base64(nonce),
             key_id="",
         )
 

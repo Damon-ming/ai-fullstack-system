@@ -30,6 +30,7 @@ from src.com.damon.ming.app.tables.account_tables import (
 )
 from src.com.damon.ming.db import get_default_db
 from src.com.damon.ming.db.errors import DatabaseError
+from src.com.damon.ming.encryption.v1.cipher_suite import CipherSuite
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security import (
     generate_session_token,
@@ -83,7 +84,11 @@ def get_phone_by_user_id(user_id: int) -> str | None:
     with _db().engine.connect() as conn:
         result = conn.execute(users.select().where(users.c.user_id == user_id))
         row = result.fetchone()
-    return get_field_encryptor().decrypt(row.phone) if row else None
+    return (
+        get_field_encryptor().decrypt(row.phone, CipherSuite.DATABASE_AES_GCM)
+        if row
+        else None
+    )
 
 
 def get_name_by_user_id(user_id: int) -> str | None:
