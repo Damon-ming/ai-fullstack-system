@@ -12,6 +12,7 @@
   - 周期后台任务调度器
 """
 
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from src.com.damon.ming.app.config.env import get_master_key
@@ -509,7 +510,7 @@ def create_lifespan(initializer: AppInitializer):
     """
 
     @asynccontextmanager
-    async def lifespan(app):
+    async def lifespan(app) -> AsyncGenerator[None, None]:
         initializer.startup()
         # startup 之后才挂载：app.state 必须拿到已初始化的子系统，
         # 在 import 期挂载会全部拿到 __init__ 里的默认值（None / 空）

@@ -8,7 +8,6 @@
 
 import json
 import os
-import threading
 
 
 class LocalResolver:
@@ -23,14 +22,12 @@ class LocalResolver:
         self._locales_dir = locales_dir
         self._default_locale = default_locale
         self._supported_locales = supported_locales
-        self._cache: dict[str, dict[str, str]] = {}  # locale → {key: template}
-        self._lock = threading.Lock()
-        self._loaded = False
+        self._cache: dict[str, dict[str, str]] = {
+            locale: self._load_locale_file(locale) for locale in supported_locales
+        }  # locale → {key: template}
 
     def resolve(self, key: str, locale: str, **params) -> str:
         """解析 key → 本地化文案。"""
-        self._ensure_loaded()
-
         # 回退链查找
         template = self._find_template(key, locale)
 
@@ -78,14 +75,3 @@ class LocalResolver:
                 return data if isinstance(data, dict) else {}
         except (json.JSONDecodeError, OSError):
             return {}
-
-    def _ensure_loaded(self) -> None:
-        """启动时预加载所有支持的 locale。"""
-        if self._loaded:
-            return
-        with self._lock:
-            if self._loaded:
-                return
-            for locale in self._supported_locales:
-                self._cache[locale] = self._load_locale_file(locale)
-            self._loaded = True
