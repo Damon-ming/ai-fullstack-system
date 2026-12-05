@@ -21,14 +21,6 @@ logger = pin("app.error")
 # ---------------------------------------------------------------------------
 
 
-class DatabaseError(Exception):
-    """数据库子系统异常基类。"""
-
-    def __init__(self, message: str, biz_code: int | None = None):
-        super().__init__(message)
-        self.biz_code = biz_code
-
-
 class EncryptionError(Exception):
     """加密子系统异常基类。"""
 

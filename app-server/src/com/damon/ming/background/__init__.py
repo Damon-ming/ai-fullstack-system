@@ -1,8 +1,8 @@
+# app-server/src/com/damon/ming/background/__init__.py
 """通用进程内周期后台任务接口与任务声明注册表。"""
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from threading import Lock
 from typing import Any, TypeVar
 
 from src.com.damon.ming.background.scheduler import BackgroundTaskScheduler
@@ -20,7 +20,6 @@ class BackgroundTaskContext:
 
 
 _task_factories: dict[str, Callable[[BackgroundTaskContext], Callable[[], None]]] = {}
-_task_factories_lock = Lock()
 
 
 def background_task(name: str) -> Callable[[TaskFactory], TaskFactory]:
@@ -29,15 +28,14 @@ def background_task(name: str) -> Callable[[TaskFactory], TaskFactory]:
         raise ValueError("后台任务名称不能为空")
 
     def decorate(factory: TaskFactory) -> TaskFactory:
-        with _task_factories_lock:
-            if name in _task_factories:
-                previous = _task_factories[name]
-                if (
-                    previous.__module__ != factory.__module__
-                    or previous.__qualname__ != factory.__qualname__
-                ):
-                    raise ValueError(f"后台任务名称重复: {name}")
-            _task_factories[name] = factory
+        if name in _task_factories:
+            previous = _task_factories[name]
+            if (
+                previous.__module__ != factory.__module__
+                or previous.__qualname__ != factory.__qualname__
+            ):
+                raise ValueError(f"后台任务名称重复: {name}")
+        _task_factories[name] = factory
         return factory
 
     return decorate
@@ -46,9 +44,8 @@ def background_task(name: str) -> Callable[[TaskFactory], TaskFactory]:
 def register_declared_tasks(
     scheduler: BackgroundTaskScheduler, context: BackgroundTaskContext
 ) -> None:
-    """实例化已声明任务并注册到通用调度器。"""
-    with _task_factories_lock:
-        factories = tuple(_task_factories.items())
+    """启动时实例化任务；业务模块需在此之前完成导入和声明。"""
+    factories = tuple(_task_factories.items())
     for name, factory in factories:
         scheduler.register_periodic(name, factory(context))
 

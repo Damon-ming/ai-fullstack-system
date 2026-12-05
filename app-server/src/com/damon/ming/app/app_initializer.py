@@ -248,8 +248,8 @@ class AppInitializer:
     def _register_exception_types(self) -> None:
         """注册子系统异常类型到全局异常分类器。"""
         try:
+            from src.com.damon.ming.db.errors import DatabaseError
             from src.com.damon.ming.exception import (
-                DatabaseError,
                 EncryptionError,
                 ServerSubSystem,
                 register_exception,

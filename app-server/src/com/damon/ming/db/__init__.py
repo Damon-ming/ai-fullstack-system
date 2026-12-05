@@ -13,6 +13,7 @@
 提供：
   - DbConfig:       数据库连接配置（纯数据类，所有字段必填）
   - DbConnection:   连接管理（SQLAlchemy 引擎 + 连接池 + 自动重连）
+  - DatabaseError:  数据库技术层异常
   - query / execute: 底层 SQL 执行工具
   - get_default_db / set_default_db: 默认连接注册表（启动时注入，业务层取用）
 
@@ -43,8 +44,10 @@ from src.com.damon.ming.db.db_connection import (
     query,
     set_default_db,
 )
+from src.com.damon.ming.db.errors import DatabaseError
 
 __all__ = [
+    "DatabaseError",
     "DbConfig",
     "DbConnection",
     "execute",

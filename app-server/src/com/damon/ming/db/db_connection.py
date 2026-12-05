@@ -16,7 +16,7 @@ import time
 from sqlalchemy import text
 from sqlalchemy.sql import Executable
 from src.com.damon.ming.db.db_config import DbConfig
-from src.com.damon.ming.exception import DatabaseError
+from src.com.damon.ming.db.errors import DatabaseError
 from src.com.damon.ming.log import pin
 
 logger = pin("db.connection")
@@ -62,12 +62,7 @@ class DbConnection:
                 self._config.max_overflow,
             )
         except ImportError:
-            from src.com.damon.ming.exception.error_codes import ErrorCode
-
-            raise DatabaseError(
-                "SQLAlchemy 未安装：pip install sqlalchemy",
-                biz_code=ErrorCode.SYSTEM.DATABASE_FAILURE,
-            )
+            raise DatabaseError("SQLAlchemy 未安装：pip install sqlalchemy")
         except Exception as e:
             logger.error("数据库引擎初始化失败: %s", e)
             raise
@@ -105,12 +100,7 @@ class DbConnection:
           fetch=True 时返回 tuple 行列表，否则返回驱动提供的影响行数
         """
         if self._engine is None:
-            from src.com.damon.ming.exception.error_codes import ErrorCode
-
-            raise DatabaseError(
-                "DbConnection 未初始化。请先调用 initialize()。",
-                biz_code=ErrorCode.SYSTEM.DATABASE_FAILURE,
-            )
+            raise DatabaseError("DbConnection 未初始化。请先调用 initialize()。")
 
         retry = retry if retry is not None else self._config.retry_count
         backoff = self._config.backoff_seconds
@@ -151,12 +141,7 @@ class DbConnection:
     ) -> None:
         """批量执行同一条 SQL（不同参数）。"""
         if self._engine is None:
-            from src.com.damon.ming.exception.error_codes import ErrorCode
-
-            raise DatabaseError(
-                "DbConnection 未初始化。请先调用 initialize()。",
-                biz_code=ErrorCode.SYSTEM.DATABASE_FAILURE,
-            )
+            raise DatabaseError("DbConnection 未初始化。请先调用 initialize()。")
 
         retry = retry if retry is not None else self._config.retry_count
         backoff = self._config.backoff_seconds
@@ -261,12 +246,7 @@ def get_default_db() -> DbConnection:
     多 worker 场景下各进程独立初始化，无跨进程竞争。
     """
     if _default_db is None:
-        from src.com.damon.ming.exception.error_codes import ErrorCode
-
-        raise DatabaseError(
-            "默认数据库未初始化。请先调用 set_default_db()。",
-            biz_code=ErrorCode.SYSTEM.DATABASE_FAILURE,
-        )
+        raise DatabaseError("默认数据库未初始化。请先调用 set_default_db()。")
     return _default_db
 
 

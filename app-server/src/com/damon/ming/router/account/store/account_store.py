@@ -29,7 +29,7 @@ from src.com.damon.ming.app.tables.account_tables import (
     users,
 )
 from src.com.damon.ming.db import get_default_db
-from src.com.damon.ming.exception import DatabaseError
+from src.com.damon.ming.db.errors import DatabaseError
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security import (
     generate_session_token,
