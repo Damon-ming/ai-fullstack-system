@@ -13,7 +13,7 @@ RSA 密钥对 —— 纯技术，可移植。
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 from src.com.damon.ming.encryption.constants import RSA_PUBLIC_EXPONENT
-from src.com.damon.ming.exception import EncryptionError
+from src.com.damon.ming.encryption.errors import EncryptionPrimitiveError
 
 
 class RSAKeyPair:
@@ -51,7 +51,7 @@ class RSAKeyPair:
     def get_public_key_pem(self) -> bytes:
         """返回 RSA 公钥 PEM 格式（可安全分发给客户端）。"""
         if self._public_key_pem is None:
-            raise EncryptionError(
+            raise EncryptionPrimitiveError(
                 "RSAKeyPair not initialized. Call initialize() first."
             )
         return self._public_key_pem
@@ -59,7 +59,7 @@ class RSAKeyPair:
     def decrypt(self, ciphertext: bytes) -> bytes:
         """RSA-OAEP 解密。客户端用公钥加密后传来，服务端用私钥解密。"""
         if self._private_key is None:
-            raise EncryptionError(
+            raise EncryptionPrimitiveError(
                 "RSAKeyPair not initialized. Call initialize() first."
             )
         return self._private_key.decrypt(

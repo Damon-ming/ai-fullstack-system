@@ -9,7 +9,7 @@ KEK (Key Encryption Key) 提供者 —— 从注入的主密钥派生加密密�
 
 安全要点：
   - MASTER_KEY 至少 32 字符，生产环境应使用强随机密钥
-  - salt 固定（写在代码里），确保同一 MASTER_KEY 始终派生同一 KEK
+  - salt 由调用方固定配置，确保同一 MASTER_KEY 始终派生同一 KEK
   - KEK 只在内存中持有，不落盘
 
 为什么不直接用 RSA 私钥加密？
@@ -40,6 +40,7 @@ from src.com.damon.ming.encryption.constants import (
     AES_NONCE_SIZE,
     MASTER_KEY_MIN_LENGTH,
 )
+from src.com.damon.ming.encryption.errors import EncryptionPrimitiveError
 
 
 def derive_kek(
@@ -62,13 +63,9 @@ def derive_kek(
       encryption 模块是纯技术模块，不感知配置来源、不读取环境变量。
     """
     if not master_key:
-        from src.com.damon.ming.exception import EncryptionError
-        from src.com.damon.ming.exception.error_codes import ErrorCode
-
-        raise EncryptionError(
+        raise EncryptionPrimitiveError(
             "未提供 master_key，无法派生 KEK。"
-            "请由调用方从 MASTER_KEY 环境变量读取后注入。",
-            biz_code=ErrorCode.SYSTEM.ENCRYPTION_FAILURE,
+            "请由调用方从 MASTER_KEY 环境变量读取后注入。"
         )
 
     if len(master_key) < MASTER_KEY_MIN_LENGTH:

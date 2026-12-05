@@ -8,6 +8,7 @@
 基础设施错误使用 200007xxx 段 (FAILURE + 00 + SYSTEM)。
 """
 
+from src.com.damon.ming.encryption.errors import EncryptionPrimitiveError
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
@@ -21,7 +22,7 @@ logger = pin("app.error")
 # ---------------------------------------------------------------------------
 
 
-class EncryptionError(Exception):
+class EncryptionError(EncryptionPrimitiveError):
     """加密子系统异常基类。"""
 
     def __init__(self, message: str, biz_code: int | None = None):

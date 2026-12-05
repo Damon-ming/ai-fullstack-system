@@ -16,7 +16,7 @@ import base64
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Request
-from src.com.damon.ming.exception import EncryptionError
+from src.com.damon.ming.encryption.errors import EncryptionPrimitiveError
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
@@ -99,7 +99,7 @@ async def register_session(
             code=ErrorCode.ENCRYPT.INVALID_KEY_FORMAT,
             error_msg=t(I18nKey.ENCRYPT_INVALID_KEY_FORMAT),
         )
-    except EncryptionError:
+    except EncryptionPrimitiveError:
         logger.warning("会话注册失败（密钥格式错误）")
         return EmptyFailedResponse.from_error(
             code=ErrorCode.ENCRYPT.INVALID_KEY_FORMAT,

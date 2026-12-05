@@ -221,7 +221,7 @@ class _TransactionContext:
             raise
         return self.conn
 
-    def __exit__(self, exc_type, exc_val, exc_tb):
+    def __exit__(self, exc_type, _, __):
         try:
             if exc_type is None:
                 self._txn.commit()
