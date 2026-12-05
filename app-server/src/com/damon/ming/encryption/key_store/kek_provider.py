@@ -30,7 +30,6 @@ HKDF 分为两步：
 3. 单个 AES 会话密钥泄露：仅影响该会话的数据，风险隔离。
 """
 
-import base64
 import os
 
 from cryptography.hazmat.primitives import hashes
@@ -41,6 +40,7 @@ from src.com.damon.ming.encryption.constants import (
     MASTER_KEY_MIN_LENGTH,
 )
 from src.com.damon.ming.encryption.errors import EncryptionPrimitiveError
+from src.com.damon.ming.utils.base64 import decode_base64, encode_base64
 
 
 def derive_kek(
@@ -88,8 +88,7 @@ def derive_kek(
 def wrap_key(aes_key: bytes, kek: bytes) -> str:
     """用 KEK 加密 AES 会话密钥，返回 base64 编码的密文。
 
-    格式与 crypto_engine.EncryptedPayload 一致：
-      { "encrypted": base64, "nonce": base64 }
+    存储格式：Base64(nonce + ciphertext)。
 
     使用 AES-256-GCM，每次加密随机生成 nonce。
     """
@@ -100,7 +99,7 @@ def wrap_key(aes_key: bytes, kek: bytes) -> str:
 
     # `nonce + ciphertext` 是**原始二进制 bytes**，数据库、JSON 不适合直接存二进制；
     # `base64` 把二进制转成**纯 ASCII 字符串**，方便存入数据库 / JSON 返回。
-    return base64.b64encode(nonce + ciphertext).decode("ascii")
+    return encode_base64(nonce + ciphertext)
 
 
 def unwrap_key(wrapped_b64: str, kek: bytes) -> bytes:
@@ -110,7 +109,7 @@ def unwrap_key(wrapped_b64: str, kek: bytes) -> bytes:
     """
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
-    raw = base64.b64decode(wrapped_b64)
+    raw = decode_base64(wrapped_b64)
     nonce = raw[:AES_NONCE_SIZE]
     ciphertext = raw[AES_NONCE_SIZE:]
 
