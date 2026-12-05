@@ -129,7 +129,7 @@ class JsonDecryptStrategy(DecryptStrategy):
                     "JSON 请求空 nonce 拒绝 | key_id=%s", _key_id_preview(session)
                 )
                 return empty_nonce_response()
-            if not await self._nonce_cache.check_and_store(session.key_id, nonce):
+            if not self._nonce_cache.check_and_store(session.key_id, nonce):
                 logger.warning(
                     "JSON 请求重放拦截 | key_id=%s | nonce=%s",
                     _key_id_preview(session),
@@ -212,7 +212,7 @@ class FormDataDecryptStrategy(DecryptStrategy):
                     "FormData 请求空 nonce 拒绝 | key_id=%s", _key_id_preview(session)
                 )
                 return empty_nonce_response()
-            if not await self._nonce_cache.check_and_store(session.key_id, nonce):
+            if not self._nonce_cache.check_and_store(session.key_id, nonce):
                 logger.warning(
                     "FormData 请求重放拦截 | key_id=%s | nonce=%s",
                     _key_id_preview(session),
