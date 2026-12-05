@@ -8,6 +8,11 @@ corpus_dir: "${DATA_DIR}/corpus"
 # 后台任务删除记录，写入 DATA_DIR + LOG_DIR。
 background_task_review_path: "${DATA_DIR}${LOG_DIR}/background_task_review.txt"
 
+# 免认证路径 —— 精确匹配；新增端点默认需要认证。
+public_paths:
+  - /api/account/login/v1
+  - /api/encryption/key/v1
+
 # 加密豁免白名单 —— 命中前缀的请求明文放行（不加密请求体、不加密响应体）。
 #
 # 为什么放在系统配置而不是 encryption-config.yaml：

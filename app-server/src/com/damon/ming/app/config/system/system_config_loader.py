@@ -16,18 +16,19 @@ from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 @dataclass(frozen=True)
 class SystemConfig:
-    """系统级配置（纯数据类）。whitelist 可省略，其余参数由 YAML 显式声明。"""
+    """系统级配置（纯数据类）。两类路径策略可省略，未配置时为空。"""
 
     corpus_dir: str  # 知识库语料目录绝对路径
     background_task_review_path: Path  # 后台清理 review 日志路径
-    whitelist: Collection[str]  # 加密豁免路径前缀，未配置时为空字典
+    whitelist: Collection[str]  # 加密豁免路径前缀，未配置时为空集合
+    public_paths: Collection[str]  # 免认证路径，精确匹配
 
 
 class SystemConfigLoader:
     """从 YAML 加载系统级配置，并校验配置路径为绝对路径。
 
     Returns:
-        SystemConfig: corpus_dir 已解析为绝对路径，whitelist 已校验。
+        SystemConfig: 路径已解析，whitelist 和 public_paths 已校验。
     """
 
     def __init__(self):
@@ -63,11 +64,13 @@ class SystemConfigLoader:
         review_path = review_path.resolve()
 
         whitelist = self._parse_whitelist(raw.get("whitelist"))
+        public_paths = self._parse_public_paths(raw.get("public_paths"))
 
         return SystemConfig(
             corpus_dir=corpus_dir,
             background_task_review_path=review_path,
             whitelist=whitelist,
+            public_paths=public_paths,
         )
 
     @staticmethod
@@ -103,6 +106,22 @@ class SystemConfigLoader:
             )
 
         return whitelist
+
+    def _parse_public_paths(self, raw: object) -> Collection[str]:
+        """解析可选免认证路径，未配置返回空集合，路径采用精确匹配。"""
+        if raw is None:
+            return frozenset()
+        if not isinstance(raw, (list, tuple)):
+            raise TypeError("系统配置中 public_paths 必须是列表")
+
+        public_paths = tuple(str(item) for item in raw)
+        invalid = [item for item in public_paths if not item.startswith("/")]
+        if invalid:
+            raise ValueError(
+                f"系统配置中 public_paths 条目必须以 / 开头：{', '.join(invalid)}"
+            )
+
+        return public_paths
 
     def _read_yaml(self) -> dict:
         return load_yaml(self._config_dir)

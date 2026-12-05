@@ -3,7 +3,7 @@
 认证中间件 —— 单个设备 token 校验与闲置续期。
 
 职责：
-  - 公开路径白名单放行（PUBLIC_PATHS，精确匹配）
+  - 公开路径放行（system-config.yaml public_paths，精确匹配）
   - 从 request.state.client 获取 token
   - 从 X-Client-UA 计算设备指纹，匹配设备会话后填入 user_id 和 session_id
 
@@ -11,6 +11,8 @@
   - 解析头部（由 ContextMiddleware 统一处理）
   - token/session 管理（由 router/account/service/account_service.py 负责）
 """
+
+from collections.abc import Collection
 
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.i18n import t
@@ -25,15 +27,6 @@ from starlette.responses import JSONResponse
 
 logger = pin("middleware.auth")
 
-# 无需认证的路径（精确匹配 —— 新增端点默认需要认证）
-# /ping 与 /health 不在此列：middleware/health.py 在最外层直接短路，不进入中间件栈。
-PUBLIC_PATHS = frozenset(
-    {
-        "/api/account/login/v1",
-        "/api/encryption/key/v1",
-    }
-)
-
 
 class AuthMiddleware(BaseHTTPMiddleware):
     """设备 token 校验中间件。"""
@@ -42,7 +35,8 @@ class AuthMiddleware(BaseHTTPMiddleware):
         client = request.state.client
 
         # 1. 公开路径放行
-        if _is_public_path(request.url.path):
+        public_paths = request.app.state.config.system_config.public_paths
+        if _is_public_path(request.url.path, public_paths):
             return await call_next(request)
 
         # 2. token 校验并延长该设备的 7 天闲置期限
@@ -92,5 +86,5 @@ class AuthMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
-def _is_public_path(path: str) -> bool:
-    return path in PUBLIC_PATHS
+def _is_public_path(path: str, public_paths: Collection[str]) -> bool:
+    return path in public_paths
