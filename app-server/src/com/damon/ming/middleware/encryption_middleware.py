@@ -40,7 +40,10 @@ class EncryptionMiddleware(BaseHTTPMiddleware):
 
     def __init__(self, app: ASGIApp):
         super().__init__(app)
-        self._chain: EncryptionChain = build_encryption_chain()
+        self._chain: EncryptionChain | None = None
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
+        if self._chain is None:
+            config = request.app.state.encryption.config
+            self._chain = build_encryption_chain(config)
         return await self._chain.run(request, call_next)

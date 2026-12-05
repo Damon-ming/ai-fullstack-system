@@ -18,7 +18,8 @@ public_paths:
 # 为什么放在系统配置而不是 encryption-config.yaml：
 #   白名单内容与运行环境无关（debug / release 共用同一份），本质是
 #   HTTP 路由层面的豁免策略，不是加密算法参数。encryption-config.yaml
-#   只保留随剖面变化的加密参数（rsa_key_size / ttl / kek_* 等）。
+#   加密参数及运行限制（RSA、会话 TTL、nonce 缓存等）
+#   放在 encryption-config.yaml；本处只保留路由豁免策略。
 #
 # 约束（加载时校验，不满足直接抛异常）：
 #   - 可省略，未配置时使用空白名单；配置时必须是列表，每项以 / 开头

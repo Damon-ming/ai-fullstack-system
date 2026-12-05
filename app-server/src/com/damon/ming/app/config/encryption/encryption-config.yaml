@@ -7,6 +7,9 @@ encryption:
   debug:
     rsa_key_size: 2048
     session_ttl_hours: 24
+    nonce_ttl_seconds: 600
+    nonce_max_size: 10000
+    nonce_evict_ratio: 0.2
     sign_context: "ai-fullstack-signature-v1"
     kek_salt: "encryption-key-store-v1"
     kek_info: "encryption-session-key-wrap"
@@ -15,6 +18,9 @@ encryption:
   release:
     rsa_key_size: 4096
     session_ttl_hours: 12
+    nonce_ttl_seconds: 600
+    nonce_max_size: 10000
+    nonce_evict_ratio: 0.2
     sign_context: "ai-fullstack-signature-v1"
     kek_salt: "encryption-key-store-v1"
     kek_info: "encryption-session-key-wrap"

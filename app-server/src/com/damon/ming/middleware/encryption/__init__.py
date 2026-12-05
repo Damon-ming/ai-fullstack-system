@@ -45,7 +45,7 @@ from src.com.damon.ming.middleware.encryption.gates import (
     SignatureVersionGate,
     WhitelistGate,
 )
-from src.com.damon.ming.middleware.encryption.nonce import NonceCache, get_nonce_cache
+from src.com.damon.ming.middleware.encryption.nonce import NonceCache
 
 __all__ = [
     "DecryptGate",
@@ -68,9 +68,13 @@ __all__ = [
 ]
 
 
-def build_encryption_chain() -> EncryptionChain:
+def build_encryption_chain(config) -> EncryptionChain:
     """组装默认加密处理链（列表顺序即执行顺序，靠前的先执行）。"""
-    nonce_cache = get_nonce_cache()
+    nonce_cache = NonceCache(
+        ttl_seconds=config.nonce_ttl_seconds,
+        max_size=config.nonce_max_size,
+        evict_ratio=config.nonce_evict_ratio,
+    )
     return EncryptionChain(
         gates=[
             # ── inbound ──────────────────────────────────────────────

@@ -36,6 +36,9 @@ if TYPE_CHECKING:
     from src.com.damon.ming.app.config.ai.summary.summary_config_loader import (
         SummaryRuntimeConfig,
     )
+    from src.com.damon.ming.app.config.encryption.encryption_config_loader import (
+        EncryptionConfig,
+    )
     from src.com.damon.ming.app.config.system.system_config_loader import SystemConfig
     from src.com.damon.ming.app.config.upload.upload_config_loader import UploadConfig
     from src.com.damon.ming.app.encryption.session_service import SessionService
@@ -111,6 +114,7 @@ class Storage:
 class EncryptionState:
     """加密。"""
 
+    config: EncryptionConfig
     session_service: SessionService
     field_encryptor: FieldEncryptor
     sign_context: bytes

@@ -13,20 +13,13 @@
     输出合并为单行 `data:`
   - 行终止符（`\n` / `\r\n`）按原样保留，不改变客户端看到的换行
   - 没有 data 字段的事件（心跳注释、只有 event/id 的事件）原样转发
-  - 单个事件超出缓冲上限 → 抛 EncryptionError（fail-closed，不返回明文）
 """
 
 from collections.abc import AsyncIterable, AsyncIterator
 
 from src.com.damon.ming.app.encryption.session_key import DecryptedSessionKey
 from src.com.damon.ming.encryption.v1.crypto_engine import AesGcmEngine
-from src.com.damon.ming.exception import EncryptionError
-from src.com.damon.ming.exception.error_codes import ErrorCode
 from starlette.responses import Response, StreamingResponse
-
-# 单个 SSE 事件的缓冲上限（1 MiB）：正常事件只有几十字节，
-# 上限仅用于防止畸形流把内存吃光。
-MAX_EVENT_BYTES = 1 << 20
 
 _DATA_PREFIX = b"data:"
 _CARRIAGE_RETURN = b"\r"
@@ -38,7 +31,10 @@ class _EventBuffer:
     def __init__(self) -> None:
         self._lines: list[tuple[bytes, bytes]] = []  # (行内容, 行终止符)
         self._data: list[bytes] = []
-        self.size = 0
+
+    @property
+    def has_lines(self) -> bool:
+        return bool(self._lines)
 
     @property
     def has_data(self) -> bool:
@@ -46,7 +42,6 @@ class _EventBuffer:
 
     def add_line(self, line: bytes, terminator: bytes) -> None:
         """追加一行（line 不含行终止符，terminator 为 b"\\n" 或 b"\\r\\n"）。"""
-        self.size += len(line) + len(terminator)
         if line.startswith(_DATA_PREFIX):
             # 与客户端 SseParser 对齐：data 值取 ":" 之后并去掉前导空白
             self._data.append(line[len(_DATA_PREFIX) :].lstrip())
@@ -55,7 +50,6 @@ class _EventBuffer:
     def reset(self) -> None:
         self._lines.clear()
         self._data.clear()
-        self.size = 0
 
     def render(self, session: DecryptedSessionKey) -> bytes:
         """渲染事件：data 行合并为一行密文，其余行原样保留。"""
@@ -85,7 +79,6 @@ class _EventBuffer:
 async def encrypt_sse_stream(
     source: AsyncIterable[bytes],
     session: DecryptedSessionKey,
-    max_event_bytes: int = MAX_EVENT_BYTES,
 ) -> AsyncIterator[bytes]:
     """逐事件加密 SSE 字节流（见模块 docstring 的线格式约定）。"""
     buffer = b""
@@ -107,16 +100,11 @@ async def encrypt_sse_stream(
                 continue
 
             event.add_line(line, terminator)
-            if event.size > max_event_bytes:
-                raise EncryptionError(
-                    f"SSE 事件超出缓冲上限（{max_event_bytes} 字节）",
-                    biz_code=ErrorCode.ENCRYPT.ENCRYPTION_RESPONSE_FAILED,
-                )
 
     # 末尾没有换行的残余行（畸形流兜底）
     if buffer:
         event.add_line(buffer, b"")
-    if event.size:
+    if event.has_lines:
         yield event.render(session)
 
 

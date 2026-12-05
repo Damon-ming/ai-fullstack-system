@@ -121,6 +121,7 @@ class AppInitializer:
 
         app.state.storage = Storage(db_conn=self.db_conn)
         app.state.encryption = EncryptionState(
+            config=self._enc_config,
             session_service=self.session_service,
             field_encryptor=self.field_encryptor,
             sign_context=self.sign_context,
