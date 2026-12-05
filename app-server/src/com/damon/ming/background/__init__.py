@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from threading import Lock
 from typing import Any, TypeVar
 
-from src.com.damon.ming.app.background.scheduler import BackgroundTaskScheduler
+from src.com.damon.ming.background.scheduler import BackgroundTaskScheduler
 
 TaskFactory = TypeVar(
     "TaskFactory", bound=Callable[["BackgroundTaskContext"], Callable[[], None]]

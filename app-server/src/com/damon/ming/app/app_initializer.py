@@ -159,13 +159,13 @@ class AppInitializer:
 
     def _init_background_tasks(self) -> None:
         """收集业务模块声明的任务，并启动通用周期调度器。"""
-        from src.com.damon.ming.app.background import (
+        from src.com.damon.ming.app.config.background import BackgroundTaskConfigLoader
+        from src.com.damon.ming.app.thread_pools import get_background_pool
+        from src.com.damon.ming.background import (
             BackgroundTaskContext,
             BackgroundTaskScheduler,
             register_declared_tasks,
         )
-        from src.com.damon.ming.app.config.background import BackgroundTaskConfigLoader
-        from src.com.damon.ming.app.thread_pools import get_background_pool
 
         config = BackgroundTaskConfigLoader().load()
         self.background_tasks = BackgroundTaskScheduler(

@@ -1,5 +1,5 @@
 """进程内 FIFO 后台任务队列，由定时器分批提交到专用线程池。"""
-
+# app-server/src/com/damon/ming/background/scheduler.py
 from __future__ import annotations
 
 import inspect
@@ -11,8 +11,8 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 
-from src.com.damon.ming.app.thread_pools import submit_to_pool
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.thread import ThreadPoolManager
 
 logger = pin("app.background")
 
@@ -133,7 +133,9 @@ class BackgroundTaskScheduler:
                     with self._condition:
                         if self._stopped:
                             return
-                        future = submit_to_pool(self._executor, self._execute, task)
+                        future = ThreadPoolManager().submit(
+                            self._executor, self._execute, task
+                        )
                 except Exception:
                     logger.exception("后台任务提交失败 | name=%s", task.name)
                     self._requeue(task)

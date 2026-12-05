@@ -95,6 +95,6 @@ class SseEncryptStrategy(EncryptStrategy):
         return is_event_stream_response(response)
 
     async def apply(
-        self, ctx: EncryptionContext, response: Response, session: DecryptedSessionKey
+        self, _: EncryptionContext, response: Response, session: DecryptedSessionKey
     ) -> Response:
         return encrypt_sse_response(response, session)

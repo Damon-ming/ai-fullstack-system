@@ -31,7 +31,6 @@ if TYPE_CHECKING:
     from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
     from src.com.damon.ming.ai.rag.rag_tool import RagChoreographer
     from src.com.damon.ming.ai.summary import SummaryService
-    from src.com.damon.ming.app.background import BackgroundTaskScheduler
     from src.com.damon.ming.app.config.ai.rag.config import RagConfig
     from src.com.damon.ming.app.config.ai.summary.summary_config_loader import (
         SummaryRuntimeConfig,
@@ -42,6 +41,7 @@ if TYPE_CHECKING:
     from src.com.damon.ming.app.config.system.system_config_loader import SystemConfig
     from src.com.damon.ming.app.config.upload.upload_config_loader import UploadConfig
     from src.com.damon.ming.app.encryption.session_service import SessionService
+    from src.com.damon.ming.background import BackgroundTaskScheduler
     from src.com.damon.ming.db.db_connection import DbConnection
     from src.com.damon.ming.encryption.v1.field_encryptor import FieldEncryptor
     from src.com.damon.ming.thread.pool_manager import ThreadPoolManager
