@@ -278,18 +278,22 @@ def get_processing_upload_records() -> list[ProcessingUploadRecord] | None:
     """读取未到终态的上传记录；查询失败返回 None，禁止据此清理磁盘文件。"""
     try:
         with get_default_db().engine.connect() as conn:
-            rows = conn.execute(
-                select(
-                    upload_records.c.file_id,
-                    upload_records.c.file_sha256,
-                    upload_records.c.file_path,
-                ).where(upload_records.c.status == "processing")
-            ).fetchall()
+            rows = (
+                conn.execute(
+                    select(
+                        upload_records.c.file_id,
+                        upload_records.c.file_sha256,
+                        upload_records.c.file_path,
+                    ).where(upload_records.c.status == "processing")
+                )
+                .mappings()
+                .all()
+            )
         return [
             ProcessingUploadRecord(
-                file_id=row[0],
-                file_sha256=row[1],
-                file_path=row[2],
+                file_id=row["file_id"],
+                file_sha256=row["file_sha256"],
+                file_path=row["file_path"],
             )
             for row in rows
         ]
