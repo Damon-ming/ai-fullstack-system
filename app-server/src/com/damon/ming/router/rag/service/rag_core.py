@@ -45,8 +45,8 @@ async def _build_prompt_messages(
         rag_context = await app_state.ai.rag.choreographer.build_rag_context(
             query,
             context_max_tokens=app_state.ai.rag.config.context_max_tokens,
-            context_summary_prompt_template=(
-                app_state.ai.rag.config.context_summary_prompt_template
+            context_summary_prompt=(
+                app_state.ai.rag.config.prompt.context_summary_prompt
             ),
         )
 

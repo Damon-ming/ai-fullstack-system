@@ -23,7 +23,6 @@ class HybridRetriever:
       - 使用调用方注入的 retrieval 池。
       - 稠密和稀疏检索通过内部持有的池并发提交。
       - BM25 每次查询只计算并排序一次，扩大轮次复用候选排名。
-      - 共用 retrieval_timeout_seconds 作为本轮并发检索的总等待上限。
       - 稠密检索完成后检查 cancel_event，已取消则跳过稀疏检索提前返回。
 
     纯业务逻辑：本类只做检索 + RRF 融合，不管理线程生命周期。
@@ -136,19 +135,11 @@ class HybridRetriever:
             if sparse_async_future is not None:
                 pending.add(sparse_async_future)
             completed = set()
-            loop = asyncio.get_running_loop()
-            deadline = loop.time() + self.params.retrieval_timeout_seconds
-
             try:
                 while pending:
-                    remaining = max(deadline - loop.time(), 0)
                     finished, pending = await asyncio.wait(
-                        pending,
-                        timeout=remaining,
-                        return_when=asyncio.FIRST_COMPLETED,
+                        pending, return_when=asyncio.FIRST_COMPLETED
                     )
-                    if not finished:
-                        break
                     completed.update(finished)
                     if (
                         dense_async_future in finished
@@ -180,29 +171,13 @@ class HybridRetriever:
                     )
                 except Exception as e:
                     self.logger.error(f"[HybridRetriever] 稠密检索失败: {e}")
-            else:
-                dense_future.cancel()
-                dense_async_future.cancel()
-                self.logger.error(
-                    "[HybridRetriever] 稠密检索超时 "
-                    f"(总等待上限 {self.params.retrieval_timeout_seconds} 秒)"
-                )
 
-            if sparse_async_future is not None:
-                if sparse_async_future in completed:
-                    try:
-                        sparse_ranked_candidates = sparse_async_future.result()
-                        sparse_candidates_loaded = True
-                    except Exception as e:
-                        self.logger.error(f"[HybridRetriever] 稀疏检索失败: {e}")
-                else:
-                    sparse_future.cancel()
-                    sparse_async_future.cancel()
-                    # 保持原有失败重试行为；cancel() 无法停止已运行的线程任务。
-                    self.logger.error(
-                        "[HybridRetriever] 稀疏检索超时 "
-                        f"(总等待上限 {self.params.retrieval_timeout_seconds} 秒)"
-                    )
+            if sparse_async_future is not None and sparse_async_future in completed:
+                try:
+                    sparse_ranked_candidates = sparse_async_future.result()
+                    sparse_candidates_loaded = True
+                except Exception as e:
+                    self.logger.error(f"[HybridRetriever] 稀疏检索失败: {e}")
 
             if sparse_candidates_loaded and sparse_ranked_candidates:
                 sparse_results = self.sparse_retriever.prepare_candidates(

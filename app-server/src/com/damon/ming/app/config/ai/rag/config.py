@@ -14,21 +14,27 @@ from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 @dataclass(frozen=True, kw_only=True)
 class RagPromptConfig:
-    """rag.prompt 段：参考资料标签、问题标签和系统提示词。"""
+    """rag.prompt 段：标签、系统提示词和参考上下文摘要提示词。"""
 
     ref_label: str
     query_label: str
+    context_summary_prompt: str
     system_prompt: str
 
     def __post_init__(self) -> None:
         for name in (
             "ref_label",
             "query_label",
+            "context_summary_prompt",
             "system_prompt",
         ):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"rag.prompt.{name} 必须是非空字符串")
+        if "{max_tokens}" not in self.context_summary_prompt:
+            raise ValueError(
+                "rag.prompt.context_summary_prompt 必须包含 {max_tokens}"
+            )
 
     @classmethod
     def from_mapping(cls, raw: Any) -> RagPromptConfig:
@@ -38,6 +44,7 @@ class RagPromptConfig:
             return cls(
                 ref_label=raw["ref_label"],
                 query_label=raw["query_label"],
+                context_summary_prompt=raw["context_summary_prompt"],
                 system_prompt=raw["system_prompt"],
             )
         except KeyError as exc:
@@ -50,21 +57,9 @@ class RagConfig:
 
     execution_timeout_seconds: float  # 检索、上下文构造和主推理预算（秒），不含护栏
     context_max_tokens: int  # 返回给主推理模型的参考上下文 token 上限
-    context_summary_prompt_template: str  # RAG 参考上下文超限时使用的最终摘要提示词
     max_concurrency: int
     retry_ms: int
     prompt: RagPromptConfig
-
-    def __post_init__(self) -> None:
-        if (
-            not isinstance(self.context_summary_prompt_template, str)
-            or not self.context_summary_prompt_template.strip()
-        ):
-            raise ValueError("rag.context_summary_prompt_template 必须是非空字符串")
-        if "{max_tokens}" not in self.context_summary_prompt_template:
-            raise ValueError(
-                "rag.context_summary_prompt_template 必须包含 {max_tokens}"
-            )
 
     @classmethod
     def from_mapping(cls, rag: Any) -> RagConfig:
@@ -76,7 +71,6 @@ class RagConfig:
                 context_max_tokens=cls._integer(
                     rag["context_max_tokens"], "rag.context_max_tokens"
                 ),
-                context_summary_prompt_template=rag["context_summary_prompt_template"],
                 execution_timeout_seconds=cls._positive_number(
                     rag["execution_timeout_seconds"],
                     "rag.execution_timeout_seconds",

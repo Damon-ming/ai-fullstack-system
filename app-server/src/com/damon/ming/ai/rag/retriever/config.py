@@ -43,7 +43,6 @@ class RetrieverConfig:
                     dense_weight=section["dense_weight"],
                     sparse_weight=section["sparse_weight"],
                     fuse_k=section["fuse_k"],
-                    retrieval_timeout_seconds=section["retrieval_timeout_seconds"],
                     max_section_oversample_multiplier=params[
                         "max_section_oversample_multiplier"
                     ],
