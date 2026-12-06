@@ -5,7 +5,7 @@
 提供：
   - history_conversations / history_turns: Table 对象
   - HistoryConversationRow / HistoryTurnRow / HistoryDetailRow: 查询结果 dataclass
-  - create_history_tables(db_conn): 建表 + 对话历史索引
+  - create_history_indexes(conn): 在统一建表事务内创建对话历史索引
 
 设计：
   会话与轮次分离。会话只承载标题与生命周期；轮次承载一轮问答的提问、
@@ -29,6 +29,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.engine import Connection
 from src.com.damon.ming.app.tables.base import _NOW, metadata
 
 # ---------------------------------------------------------------------------
@@ -150,8 +151,7 @@ _HISTORY_DDL = [
 ]
 
 
-def create_history_tables(db_conn) -> None:
-    """创建对话历史表 + 索引（幂等）。"""
-    metadata.create_all(db_conn.engine)
+def create_history_indexes(conn: Connection) -> None:
+    """在统一建表事务内创建对话历史索引（幂等）。"""
     for ddl in _HISTORY_DDL:
-        db_conn.execute(ddl, commit=True)
+        conn.exec_driver_sql(ddl)

@@ -5,13 +5,14 @@
 提供：
   - encryption_sessions_table: Table 对象
   - EncryptionSessionRow: 查询结果 dataclass
-  - create_encryption_tables(db_conn): 建表 + 加密体系索引
+  - create_encryption_indexes(conn): 在统一建表事务内创建加密体系索引
 """
 
 from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import Column, DateTime, Integer, LargeBinary, String, Table, Text
+from sqlalchemy.engine import Connection
 from src.com.damon.ming.app.tables.base import metadata
 
 # ---------------------------------------------------------------------------
@@ -57,8 +58,7 @@ _ENCRYPTION_INDEX_DDL = [
 ]
 
 
-def create_encryption_tables(db_conn) -> None:
-    """创建加密体系表 + 索引（幂等）。"""
-    metadata.create_all(db_conn.engine)
+def create_encryption_indexes(conn: Connection) -> None:
+    """在统一建表事务内创建加密体系索引（幂等）。"""
     for ddl in _ENCRYPTION_INDEX_DDL:
-        db_conn.execute(ddl, commit=True)
+        conn.exec_driver_sql(ddl)

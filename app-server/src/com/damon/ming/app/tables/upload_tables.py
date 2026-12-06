@@ -8,6 +8,7 @@
 """
 
 from sqlalchemy import Column, DateTime, ForeignKey, Integer, String, Table, Text
+from sqlalchemy.engine import Connection
 from src.com.damon.ming.app.tables.base import _NOW, metadata
 
 # ---------------------------------------------------------------------------
@@ -42,29 +43,7 @@ _UPLOAD_INDEX_DDL = [
     "CREATE INDEX IF NOT EXISTS idx_upload_status ON upload_records (status)",
 ]
 
-_UPLOAD_COLUMN_MIGRATION_DDL = """
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = current_schema()
-          AND table_name = 'upload_records'
-          AND column_name = 'file_uid'
-    ) AND NOT EXISTS (
-        SELECT 1 FROM information_schema.columns
-        WHERE table_schema = current_schema()
-          AND table_name = 'upload_records'
-          AND column_name = 'file_id'
-    ) THEN
-        ALTER TABLE upload_records RENAME COLUMN file_uid TO file_id;
-    END IF;
-END $$;
-"""
-
-
-def create_upload_tables(db_conn) -> None:
-    """创建上传审计表 + 索引（幂等）。"""
-    db_conn.execute(_UPLOAD_COLUMN_MIGRATION_DDL, commit=True)
-    metadata.create_all(db_conn.engine)
+def create_upload_indexes(conn: Connection) -> None:
+    """在统一建表事务内创建上传审计索引（幂等）。"""
     for ddl in _UPLOAD_INDEX_DDL:
-        db_conn.execute(ddl, commit=True)
+        conn.exec_driver_sql(ddl)
