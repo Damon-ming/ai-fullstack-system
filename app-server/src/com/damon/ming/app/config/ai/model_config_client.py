@@ -1,13 +1,11 @@
 # app-server/src/com/damon/ming/app/config/ai/model_config_client.py
 """从 model-gateway 读取模型规格。"""
 
-from __future__ import annotations
-
 import json
 from typing import Any
-from urllib.error import HTTPError, URLError
+from urllib.error import URLError
 from urllib.parse import urlsplit, urlunsplit
-from urllib.request import Request, urlopen
+from urllib.request import urlopen
 
 
 def load_model_config(
@@ -22,11 +20,10 @@ def load_model_config(
     endpoint = urlunsplit(
         (parsed.scheme, parsed.netloc, "/internal/model-config", "", "")
     )
-    request = Request(endpoint)
     try:
-        with urlopen(request, timeout=timeout_seconds) as response:
+        with urlopen(endpoint, timeout=timeout_seconds) as response:
             payload = json.loads(response.read())
-    except (HTTPError, URLError, TimeoutError, json.JSONDecodeError) as exc:
+    except (URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise RuntimeError(
             f"无法从 model-gateway 读取模型配置: {type(exc).__name__}"
         ) from exc
