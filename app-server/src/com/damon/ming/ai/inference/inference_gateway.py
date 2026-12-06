@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import Any
@@ -17,9 +16,6 @@ from src.com.damon.ming.ai.inference.base_inference import (
 )
 from src.com.damon.ming.ai.inference.config import InferenceConfig
 from src.com.damon.ming.ai.inference.params import InferenceRoleParams
-from src.com.damon.ming.log import pin
-
-logger = pin("InferenceGateway")
 
 
 class InferenceGateway:
@@ -53,16 +49,15 @@ class InferenceGateway:
         config = InferenceConfig.from_mapping(raw)
         impl = resolve_engine(engine_type)
         engines: dict[str, BaseInferenceService] = {}
-        for role in config.roles.values():
-            if role.api_key not in engines:
-                engines[role.api_key] = impl(
-                    InferenceParams(
-                        base_url=base_url,
-                        timeout=float(config.timeout_seconds),
-                        api_key=role.api_key,
-                        extra=dict(config.engine_options),
-                    )
+        for role_name, role in config.roles.items():
+            engines[role_name] = impl(
+                InferenceParams(
+                    base_url=base_url,
+                    timeout=float(role.timeout_seconds),
+                    api_key=role.api_key,
+                    extra=dict(config.engine_options),
                 )
+            )
         return cls(config.roles, engines, asyncio.Semaphore(config.max_concurrency))
 
     def get(self, role: str) -> RoleInference:
@@ -88,7 +83,7 @@ class InferenceGateway:
             entry = self._roles[role]
         except KeyError as exc:
             raise ValueError(f"未配置推理 role: {role}") from exc
-        return self._engines[entry.api_key], entry.model_name, dict(entry.options)
+        return self._engines[role], entry.model_name, dict(entry.options)
 
     async def generate(
         self,
@@ -102,7 +97,7 @@ class InferenceGateway:
         engine, model_name, role_options = self._resolve(role)
         role_options.update(options or {})
 
-        async def call() -> str:
+        async with self._inference_semaphore:
             return await engine.text_generation(
                 model_name=model_name,
                 messages=messages,
@@ -110,23 +105,6 @@ class InferenceGateway:
                 response_schema=response_schema,
                 options=role_options,
             )
-
-        timeout_seconds = self._roles[role].timeout_seconds
-        started_at = time.monotonic()
-        semaphore_acquired = False
-        try:
-            async with asyncio.timeout(timeout_seconds), self._inference_semaphore:
-                semaphore_acquired = True
-                return await call()
-        except TimeoutError:
-            logger.warning(
-                "推理请求超时 | role=%s | timeout_seconds=%.1f | elapsed_seconds=%.1f | phase=%s",
-                role,
-                timeout_seconds,
-                time.monotonic() - started_at,
-                "upstream_request" if semaphore_acquired else "semaphore_wait",
-            )
-            raise
 
     async def stream(
         self,
@@ -140,7 +118,6 @@ class InferenceGateway:
         role_options.update(options or {})
 
         async with (
-            asyncio.timeout(self._roles[role].timeout_seconds),
             self._inference_semaphore,
             aclosing(
                 engine.stream_generate(

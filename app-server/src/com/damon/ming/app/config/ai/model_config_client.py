@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/app/config/ai/model_config_client.py
 """从 model-gateway 读取模型规格。"""
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from urllib.request import Request, urlopen
 def load_model_config(
     inference_base_url: str,
     *,
-    timeout_seconds: float = 5.0,
+    timeout_seconds: float,
 ) -> dict[str, Any]:
     """启动时请求 gateway 的内部模型配置接口。"""
     parsed = urlsplit(inference_base_url)

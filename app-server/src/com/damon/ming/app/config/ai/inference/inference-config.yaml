@@ -1,21 +1,12 @@
 # app-server/src/com/damon/ming/app/config/ai/inference/inference-config.yaml
-# 推理网关连接超时、共享并发上限和各用途模型配置。
+# 共享并发上限和各用途模型配置；各 role 的 timeout_seconds 传给 AsyncOpenAI。
 # 引擎类型（默认 vllm）和网关地址由应用从环境变量读取后注入；各角色 API key 在此配置。
 # 各角色的 max_model_len 启动时从 model-gateway 模型配置接口加载。
 # options 是请求生成参数；调用方可通过 max_tokens 显式指定输出上限。
-transport:
-  timeout_seconds: 12000
+model_config_timeout_seconds: 5  # 启动时读取 model-gateway 模型配置的 HTTP 超时
 max_concurrency: 16  # 所有 role 共享的推理并发上限
 engine_options: {}
 roles:
-  # inference:
-  #   api_key: ak_inference_001
-  #   timeout_seconds: 180  # 包含等待并发槽及完整输出
-  #   model_name: Qwen2.5-1.5B-Instruct
-  #   max_model_len: "${model.max_model_len}"
-  #   options:
-  #     temperature: 0.1
-  #     top_p: 0.9
   inference:
     api_key: ak_inference_001
     timeout_seconds: 180
@@ -34,7 +25,7 @@ roles:
       top_p: 0.9
   guardrail:
     api_key: ak_guardrail
-    timeout_seconds: 5    # 包含等待并发槽
+    timeout_seconds: 5
     model_name: Qwen3Guard-Gen-0.6B
     max_model_len: "${model.max_model_len}"
     options:

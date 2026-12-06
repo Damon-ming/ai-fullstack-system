@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/app/config/ai/inference/inference_config_loader.py
 """读取并缓存应用侧 inference YAML，返回原始配置字典。"""
 
 from pathlib import Path

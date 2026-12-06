@@ -10,7 +10,7 @@ class InferenceRoleParams:
     model_name: str
     api_key: str
     options: dict[str, Any]
-    timeout_seconds: float | None
+    timeout_seconds: float
     max_model_len: int
 
     def __post_init__(self) -> None:
@@ -20,7 +20,7 @@ class InferenceRoleParams:
             raise ValueError("model_name 必须是非空字符串")
         if type(self.max_model_len) is not int or self.max_model_len < 2:
             raise ValueError("max_model_len 必须是大于等于 2 的整数")
-        if self.timeout_seconds is not None and (
+        if (
             isinstance(self.timeout_seconds, bool)
             or not isinstance(self.timeout_seconds, (int, float))
             or not math.isfinite(self.timeout_seconds)

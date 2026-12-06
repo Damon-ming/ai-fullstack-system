@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -93,11 +94,23 @@ class AiConfigLoader:
         return self._inference_gateway_url
 
     def load(self) -> AiConfig:
+        inference_config = InferenceConfigLoader().load()
+        model_config_timeout = inference_config["model_config_timeout_seconds"]
+        if (
+            isinstance(model_config_timeout, bool)
+            or not isinstance(model_config_timeout, (int, float))
+            or not math.isfinite(model_config_timeout)
+            or model_config_timeout <= 0
+        ):
+            raise ValueError("model_config_timeout_seconds 必须是有限正数")
         rag_loader = RagConfigLoader(
             variables={"MODEL_DIR": self._model_root_dir},
             deferred_variables={"model.max_model_len", "model.dimension"},
         )
-        model_catalog = load_model_config(self.get_inference_gateway_url())
+        model_catalog = load_model_config(
+            self.get_inference_gateway_url(),
+            timeout_seconds=float(model_config_timeout),
+        )
         rag_module_configs = rag_loader.get_modules_config()
         embedding = rag_module_configs.get("embedding")
         if not isinstance(embedding, dict):
@@ -107,10 +120,7 @@ class AiConfigLoader:
         resolved_modules["embedding"] = deepcopy(merged_embedding)
 
         return AiConfig(
-            inference=_merge_model_metadata(
-                InferenceConfigLoader().load(),
-                model_catalog,
-            ),
+            inference=_merge_model_metadata(inference_config, model_catalog),
             summary=SummaryConfigLoader(model_root_dir=self._model_root_dir).load(),
             embedding=merged_embedding,
             rag_runtime_config=RagConfig.from_mapping(rag_loader.get_rag_config()),
