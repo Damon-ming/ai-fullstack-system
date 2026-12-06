@@ -2,7 +2,8 @@
 
 import re
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import Field, field_validator
+from src.com.damon.ming.schemas.request import BaseBizRequest
 
 _PASSWORD_PATTERN = re.compile(r"^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[._]).{8,64}$")
 
@@ -16,7 +17,7 @@ def _validate_password(value: str) -> str:
     return value
 
 
-class LoginRequest(BaseModel):
+class LoginRequest(BaseBizRequest):
     """登录请求体。"""
 
     phone: str = Field(
@@ -52,10 +53,8 @@ class LoginRequest(BaseModel):
         return value
 
 
-class UpdateProfileRequest(BaseModel):
+class UpdateProfileRequest(BaseBizRequest):
     """昵称更新请求；用户编号不接受客户端修改。"""
-
-    model_config = ConfigDict(extra="forbid")
 
     nickname: str = Field(..., min_length=1, max_length=64, description="新昵称")
 

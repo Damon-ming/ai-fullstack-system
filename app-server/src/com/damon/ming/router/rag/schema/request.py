@@ -1,7 +1,8 @@
-from pydantic import BaseModel, Field
+from pydantic import Field
+from src.com.damon.ming.schemas.request import BaseBizRequest
 
 
-class ChatRequest(BaseModel):
+class ChatRequest(BaseBizRequest):
     query: str
     reason: bool
     conversationId: str | None = Field(
