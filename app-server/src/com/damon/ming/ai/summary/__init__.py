@@ -12,6 +12,7 @@ from src.com.damon.ming.ai.summary.tokenizer import create_summary_tokenizer
 class _SummaryAssemblyConfig(Protocol):
     tokenizer: dict[str, Any]
     pipeline: dict[str, Any]
+    prompt: dict[str, Any]
 
 
 def create_summary_service(
@@ -24,7 +25,7 @@ def create_summary_service(
             config.tokenizer, model_name=summary_inference.model_name()
         ),
         summary_inference=summary_inference,
-        config=SummaryConfig.from_mapping(config.pipeline),
+        config=SummaryConfig.from_mapping(config.pipeline, config.prompt),
     )
 
 

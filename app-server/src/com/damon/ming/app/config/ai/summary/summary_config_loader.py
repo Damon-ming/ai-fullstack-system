@@ -14,14 +14,14 @@ class SummaryRuntimeConfig:
     max_summary_token: int
     execution_timeout_seconds: float
     max_concurrency: int
-    file_summary_prompt_template: str
     tokenizer: dict[str, Any]
     pipeline: dict[str, Any]
+    prompt: dict[str, Any]
 
 
 class SummaryConfigLoader:
     def __init__(self, *, model_root_dir: str) -> None:
-        self._config_path = Path(__file__).resolve().parent / "summary-config.yaml"
+        self._config_dir = Path(__file__).resolve().parent
         self._config: dict[str, Any] | None = None
         if not isinstance(model_root_dir, str) or not model_root_dir.strip():
             raise ValueError("summary MODEL_DIR 必须是非空路径")
@@ -29,7 +29,7 @@ class SummaryConfigLoader:
 
     def load(self) -> SummaryRuntimeConfig:
         if self._config is None:
-            self._config = load_yaml(self._config_path)
+            self._config = load_yaml(self._config_dir)
         max_summary_token = self._config.get("max_summary_token")
         if type(max_summary_token) is not int or not 0 < max_summary_token <= 4096:
             raise ValueError("summary.max_summary_token 必须是 1 到 4096 之间的整数")
@@ -44,13 +44,14 @@ class SummaryConfigLoader:
         concurrency = self._config.get("max_concurrency")
         if type(concurrency) is not int or concurrency <= 0:
             raise ValueError("summary.max_concurrency 必须是正整数")
-        file_summary_prompt = self._config.get("file_summary_prompt_template")
+        prompt = self._config.get("prompt")
+        if not isinstance(prompt, dict):
+            raise TypeError("summary.prompt 必须是配置映射")
+        file_summary_prompt = prompt.get("file_summary_prompt")
         if not isinstance(file_summary_prompt, str) or not file_summary_prompt.strip():
-            raise ValueError("summary.file_summary_prompt_template 必须是非空字符串")
+            raise ValueError("summary.prompt.file_summary_prompt 必须是非空字符串")
         if "{max_tokens}" not in file_summary_prompt:
-            raise ValueError(
-                "summary.file_summary_prompt_template 必须包含 {max_tokens}"
-            )
+            raise ValueError("summary.prompt.file_summary_prompt 必须包含 {max_tokens}")
         tokenizer = self._config.get("tokenizer")
         if not isinstance(tokenizer, dict):
             raise TypeError("summary.tokenizer 必须是配置映射")
@@ -68,7 +69,7 @@ class SummaryConfigLoader:
             max_summary_token=max_summary_token,
             execution_timeout_seconds=float(timeout),
             max_concurrency=concurrency,
-            file_summary_prompt_template=file_summary_prompt,
             tokenizer=resolved_tokenizer,
             pipeline=pipeline,
+            prompt=prompt,
         )

@@ -76,7 +76,7 @@ class FileSummaryService:
                 summary_text,
                 summary_runtime.config.max_summary_token,
                 final_prompt_template=(
-                    summary_runtime.config.file_summary_prompt_template
+                    summary_runtime.config.prompt["file_summary_prompt"]
                 ),
             )
         return summary, len(source_texts)

@@ -59,7 +59,10 @@ class SummaryService:
         """单文本摘要压缩。超长自动分段，失败降级硬截断。"""
         if max_tokens <= 0:
             raise ValueError("摘要输出目标 max_tokens 必须大于 0")
-        if not isinstance(final_prompt_template, str) or not final_prompt_template.strip():
+        if (
+            not isinstance(final_prompt_template, str)
+            or not final_prompt_template.strip()
+        ):
             raise ValueError("最终摘要提示词必须是非空字符串")
         if "{max_tokens}" not in final_prompt_template:
             raise ValueError("最终摘要提示词必须包含 {max_tokens}")
@@ -145,14 +148,12 @@ class SummaryService:
         final_prompt_template: str | None = None,
     ) -> str:
         if not final_summary:
-            template = self.config.segment_summary_prompt_template
+            template = self.config.segment_summary_prompt
         else:
             template = final_prompt_template
             if not isinstance(template, str) or not template.strip():
                 raise ValueError("最终摘要提示词必须是非空字符串")
-        return template.replace(
-            "{max_tokens}", str(max_tokens), 1
-        )
+        return template.replace("{max_tokens}", str(max_tokens), 1)
 
     def _input_limit(
         self,
