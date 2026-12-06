@@ -47,6 +47,7 @@ class VllmEmbedding(BaseEmbeddingService):
             timeout=self._timeout,
         )
         # 网关健康不代表选中的 embedding 上游已加载模型；启动时校验实际可用模型。
+        # todo: 跑rag记得打开
         # models = self._client.with_options(timeout=10, max_retries=0).models.list()
         # available_models = {model.id for model in models.data}
         # if params.model_name not in available_models:
