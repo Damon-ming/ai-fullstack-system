@@ -37,7 +37,7 @@ VECTOR_SCORE_KEY = "_score"
 # ── 参数数据类 ──────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class SharedVectorStoreParams:
     """所有向量存储共用的参数。table_name 对 Chroma 表示 collection 名。"""
 
@@ -45,7 +45,7 @@ class SharedVectorStoreParams:
     embedding_dimension: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class PGVectorParams:
     """PGVector 专属配置。"""
 
@@ -57,7 +57,7 @@ class PGVectorParams:
     hnsw_ef_construction: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ChromaParams:
     """Chroma 专属配置。"""
 
@@ -66,7 +66,7 @@ class ChromaParams:
     port: int = 0
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class VectorStoreParams:
     """公共参数与所选向量引擎的专属参数。"""
 

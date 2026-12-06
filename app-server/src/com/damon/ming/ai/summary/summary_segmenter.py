@@ -8,7 +8,7 @@ from math import floor
 from src.com.damon.ming.ai.summary.tokenizer import SummaryTokenizer
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class SummarySegment:
     """摘要主体文本及仅供理解的前文上下文。"""
 

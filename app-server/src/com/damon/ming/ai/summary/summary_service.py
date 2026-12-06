@@ -76,10 +76,10 @@ class SummaryService:
                 "摘要输出目标超过模型上下文可用上限，已自动调整 | requested=%d | effective=%d | model_context_tokens=%d",
                 requested_max_tokens,
                 max_tokens,
-                self.summary_inference.context_window(),
+                self.summary_inference.context_window,
             )
 
-        num_ctx = self.summary_inference.context_window()
+        num_ctx = self.summary_inference.context_window
         prompt_tokens = self.tokenizer.count_tokens(
             self._build_system_prompt(
                 max_tokens,
@@ -134,7 +134,7 @@ class SummaryService:
         self, requested_tokens: int, *, final_prompt_template: str
     ) -> int:
         """将输出目标限制在模型窗口内，并为提示词和至少一个输入 token 留空间。"""
-        upper = min(requested_tokens, self.summary_inference.context_window())
+        upper = min(requested_tokens, self.summary_inference.context_window)
         lower = 1
         best = 0
 
@@ -202,7 +202,7 @@ class SummaryService:
         final_prompt_template: str | None = None,
     ) -> int:
         """扣除输出、系统提示词及安全余量后的 user 消息预算。"""
-        window = self.summary_inference.context_window()
+        window = self.summary_inference.context_window
         margin = self.config.context_margin_ratio or 0.0
         return floor((window - output_tokens) / (1 + margin)) - (
             self.tokenizer.count_tokens(

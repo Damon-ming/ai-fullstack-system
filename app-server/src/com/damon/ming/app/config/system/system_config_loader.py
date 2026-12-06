@@ -14,7 +14,7 @@ from src.com.damon.ming.app.config.env import get_data_dir, get_log_dir
 from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class SystemConfig:
     """系统级配置（纯数据类）。两类路径策略可省略，未配置时为空。"""
 

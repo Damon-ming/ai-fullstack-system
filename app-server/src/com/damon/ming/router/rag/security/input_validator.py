@@ -24,7 +24,7 @@ logger = pin("security.validator")
 # ── 校验结果 ──────────────────────────────────────────────────────────
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ValidationResult:
     """单条校验结果。"""
 

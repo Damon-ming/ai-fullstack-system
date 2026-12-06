@@ -23,7 +23,7 @@ from datetime import datetime
 # ---------------------------------------------------------------------------
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class EncryptionSessionRecord:
     """一条已持久化的 AES 会话密钥记录。
 

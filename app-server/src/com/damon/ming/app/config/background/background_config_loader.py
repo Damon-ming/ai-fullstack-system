@@ -9,7 +9,7 @@ from pathlib import Path
 from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BackgroundTaskConfig:
     startup_delay_seconds: float
     interval_seconds: float
@@ -32,7 +32,11 @@ class BackgroundTaskConfigLoader:
         batch_size = config.get("batch_size")
         if type(batch_size) is not int or batch_size <= 0:
             raise ValueError("batch_size 必须是正整数")
-        return BackgroundTaskConfig(startup_delay, interval, batch_size)
+        return BackgroundTaskConfig(
+            startup_delay_seconds=startup_delay,
+            interval_seconds=interval,
+            batch_size=batch_size,
+        )
 
     @staticmethod
     def _seconds(value: object, path: str, *, allow_zero: bool = False) -> float:

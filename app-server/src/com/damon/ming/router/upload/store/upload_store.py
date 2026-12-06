@@ -14,7 +14,7 @@ from src.com.damon.ming.log import pin
 logger = pin("upload.store")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ProcessingUploadRecord:
     """上传恢复流程使用的上传记录。"""
 
@@ -23,7 +23,7 @@ class ProcessingUploadRecord:
     file_path: str | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class UserSummaryUploadRecord:
     """文件总体摘要使用的来源文件信息。"""
 
@@ -31,7 +31,7 @@ class UserSummaryUploadRecord:
     file_sha256: str | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class IndexedUploadRecord:
     """已入库文件的所有权和磁盘位置。"""
 
@@ -40,14 +40,14 @@ class IndexedUploadRecord:
     file_path: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class IndexedUploadDownloadRecord(IndexedUploadRecord):
     """已入库文件下载所需信息。"""
 
     user_name: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class UploaderInfo:
     """文件来源上传者信息。"""
 
@@ -55,7 +55,7 @@ class UploaderInfo:
     user_name: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class FileOwnership:
     """文件所有权映射值，用于知识库目录展示。"""
 
@@ -285,7 +285,14 @@ def get_processing_upload_records() -> list[ProcessingUploadRecord] | None:
                     upload_records.c.file_path,
                 ).where(upload_records.c.status == "processing")
             ).fetchall()
-        return [ProcessingUploadRecord(*row) for row in rows]
+        return [
+            ProcessingUploadRecord(
+                file_id=row[0],
+                file_sha256=row[1],
+                file_path=row[2],
+            )
+            for row in rows
+        ]
     except Exception as exc:
         logger.error("查询未完成上传审计记录失败 | error=%s", exc)
         return None

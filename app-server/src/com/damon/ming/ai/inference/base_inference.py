@@ -15,7 +15,7 @@ class ContextWindowExceededError(ValueError):
     """推理后端明确拒绝了超出模型上下文窗口的请求。"""
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class StreamToken:
     """流式输出的带标签 token —— 区分 reasoning 与 content。"""
 
@@ -23,7 +23,7 @@ class StreamToken:
     type: str = STREAM_TYPE_CONTENT  # STREAM_TYPE_REASONING | STREAM_TYPE_CONTENT
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class InferenceParams:
     """推理引擎参数（纯数据类）。所有参数必须由 YAML 显式声明，无内置默认值。
 
@@ -41,7 +41,7 @@ class InferenceParams:
     extra: dict[str, Any] = field(default_factory=dict)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ModelOptions:
     """模型级推理参数。从 YAML models 层读取，调用时传入。"""
 

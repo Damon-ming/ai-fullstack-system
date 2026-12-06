@@ -28,7 +28,7 @@ from src.com.damon.ming.middleware.ua_fingerprint import UAProfile, parse_ua_hea
 from starlette.requests import Request
 
 
-@dataclass
+@dataclass(kw_only=True)
 class ClientContext:
     """
     客户端身份 —— 一次解析、请求内共享。
@@ -49,7 +49,7 @@ class ClientContext:
     device_id: str = ""  # AuthMiddleware 从 X-Client-UA 计算后填入
 
 
-@dataclass
+@dataclass(kw_only=True)
 class EncryptionContext:
     """
     加密上下文 —— 客户端声明的加密协议开关与版本。
@@ -64,7 +64,7 @@ class EncryptionContext:
     signature_version: str = ""  # X-Signature-Version
 
 
-@dataclass
+@dataclass(kw_only=True)
 class RequestContext:
     """
     请求环境上下文 —— 客户端声明的工作环境 + 通用标准头。

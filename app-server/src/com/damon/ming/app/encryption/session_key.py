@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass, field
 
 
-@dataclass
+@dataclass(kw_only=True)
 class DecryptedSessionKey:
     """已解密的 AES 会话密钥及其有效期、使用时间。"""
 

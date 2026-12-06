@@ -12,7 +12,7 @@ TaskFactory = TypeVar(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class BackgroundTaskContext:
     """启动时注入应用级配置，具体使用哪些字段由业务任务决定。"""
 

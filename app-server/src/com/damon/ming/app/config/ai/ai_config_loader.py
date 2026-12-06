@@ -69,7 +69,7 @@ def _merge_model_metadata(
     return merged
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class AiConfig:
     """启动时装配完成的应用侧 AI 配置。"""
 

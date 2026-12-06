@@ -53,7 +53,7 @@ history_conversations = Table(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class HistoryConversationRow:
     id: str
     user_id: int
@@ -105,7 +105,7 @@ history_turns = Table(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class HistoryTurnRow:
     turn_id: str
     conversation_id: str
@@ -124,7 +124,7 @@ class HistoryTurnRow:
     answered_at: datetime | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class HistoryDetailRow:
     """会话 + 轮次列表（详情查询结果）。"""
 

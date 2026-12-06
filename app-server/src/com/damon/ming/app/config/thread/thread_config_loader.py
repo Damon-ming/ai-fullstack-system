@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ThreadPoolBudget:
     max_total_workers: int
     group_limits: dict[str, int]
@@ -58,7 +58,11 @@ class ThreadPoolConfigLoader:
         if sum(group_limits.values()) > total_limit:
             raise ValueError(f"线程资源组预算总和超过 max_total_workers={total_limit}")
 
-        return ThreadPoolBudget(total_limit, group_limits, pool_configs)
+        return ThreadPoolBudget(
+            max_total_workers=total_limit,
+            group_limits=group_limits,
+            pool_configs=pool_configs,
+        )
 
     @staticmethod
     def _positive_int(value: object, path: str) -> int:

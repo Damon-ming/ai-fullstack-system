@@ -20,7 +20,7 @@ from sqlalchemy.engine import URL
 DbDialect = Literal["postgresql", "mysql", "sqlite"]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class DbConfig:
     """数据库连接配置（纯数据类，所有字段必填）。
 

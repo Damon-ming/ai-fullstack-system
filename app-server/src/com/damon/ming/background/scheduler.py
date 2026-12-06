@@ -17,7 +17,7 @@ from src.com.damon.ming.thread import ThreadPoolManager
 logger = pin("app.background")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class _QueuedTask:
     name: str
     callback: Callable[[], None]
@@ -70,7 +70,9 @@ class BackgroundTaskScheduler:
         with self._condition:
             if self._stopped:
                 raise RuntimeError("后台任务调度器已关闭")
-            self._queue.append(_QueuedTask(name, callback, repeat=False))
+            self._queue.append(
+                _QueuedTask(name=name, callback=callback, repeat=False)
+            )
             self._condition.notify_all()
 
     def register_periodic(self, name: str, callback: Callable[[], None]) -> None:
@@ -82,7 +84,9 @@ class BackgroundTaskScheduler:
             if name in self._periodic_names:
                 raise ValueError(f"周期任务已注册: {name}")
             self._periodic_names.add(name)
-            self._queue.append(_QueuedTask(name, callback, repeat=True))
+            self._queue.append(
+                _QueuedTask(name=name, callback=callback, repeat=True)
+            )
             self._condition.notify_all()
         logger.info("周期任务已注册 | name=%s", name)
 

@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 logger = pin("ai.knowledge.bootstrap")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class IndexSyncFailure:
     """同一内容（SHA）的磁盘副本在分块或向量补录时失败。"""
 
@@ -36,7 +36,7 @@ class IndexSyncFailure:
     error: str
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class KnowledgeBootstrapResult:
     """AI 启动所需节点及向量同步结果，不包含上传审计策略。"""
 

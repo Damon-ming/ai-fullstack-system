@@ -47,7 +47,7 @@ if TYPE_CHECKING:
     from src.com.damon.ming.thread.pool_manager import ThreadPoolManager
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class AppConfig:
     """配置快照 —— 启动时从 YAML 装载，运行期只读。"""
 
@@ -55,21 +55,21 @@ class AppConfig:
     upload_config: UploadConfig
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class ThreadRuntime:
     """进程级线程池管理器，供各业务模块共享。"""
 
     pool_mgr: ThreadPoolManager
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class BackgroundRuntime:
     """进程内周期任务调度器。"""
 
     scheduler: BackgroundTaskScheduler
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class RagRuntime:
     """RAG 容器及流程配置。"""
 
@@ -78,14 +78,14 @@ class RagRuntime:
     choreographer: RagChoreographer
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class InferenceRuntime:
     """统一推理入口。"""
 
     gateway: InferenceGateway
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class SummaryRuntime:
     """文件摘要使用独立的请求预算和应用共享的摘要引擎。"""
 
@@ -94,7 +94,7 @@ class SummaryRuntime:
     sem: asyncio.Semaphore
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class AIRuntime:
     """进程级 AI 子系统。"""
 
@@ -103,14 +103,14 @@ class AIRuntime:
     summary: SummaryRuntime
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class Storage:
     """持久化。"""
 
     db_conn: DbConnection
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class EncryptionState:
     """加密。"""
 

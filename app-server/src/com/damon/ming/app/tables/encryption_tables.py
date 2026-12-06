@@ -39,7 +39,7 @@ field_encryption_keys_table = Table(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class EncryptionSessionRow:
     key_id: str
     aes_key_enc: str

@@ -60,7 +60,7 @@ users = Table(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class UserRow:
     user_id: int
     phone: str
@@ -70,7 +70,7 @@ class UserRow:
     created_at: datetime | None = None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class UserProfileRow:
     """用户资料查询结果，不包含认证或手机号存储字段。"""
 
@@ -98,7 +98,7 @@ devices = Table(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class DeviceRow:
     device_id: str
     ua_hash: str

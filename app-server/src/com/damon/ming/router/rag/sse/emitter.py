@@ -23,7 +23,7 @@ from dataclasses import dataclass
 # ─── SSE 事件数据对象 ───────────────────────────────────────────────
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class SseEvent:
     """一条 SSE 事件的数据对象 —— 先建模，EventSourceResponse 负责序列化"""
 

@@ -11,7 +11,7 @@ from src.com.damon.ming.ai.vector_db.base_vector_db import (
 from src.com.damon.ming.utils.yaml_loader import load_yaml, resolve_yaml_path
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class LoadedVectorStoreConfig:
     """从 YAML 解析出的静态向量存储配置。"""
 

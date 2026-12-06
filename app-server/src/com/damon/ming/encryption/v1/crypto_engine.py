@@ -35,7 +35,7 @@ from src.com.damon.ming.encryption.v1.cipher_suite import CipherSuite
 from src.com.damon.ming.utils.base64 import decode_base64, encode_base64
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class EncryptedPayload:
     """加密后的载荷结构"""
 

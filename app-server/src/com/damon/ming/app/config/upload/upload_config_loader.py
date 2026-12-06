@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class UploadConfig:
     """上传配置（纯数据类）。所有参数必须由 YAML 显式声明，无内置默认值。"""
 
