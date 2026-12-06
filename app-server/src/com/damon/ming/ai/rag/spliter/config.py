@@ -10,8 +10,8 @@ from typing import Any
 class SplitterConfig:
     chunk_token_size: int
     chunk_overlap: int
-    max_grouped_chunks_per_section: int
-    max_headed_chunks_per_section: int
+    max_chunks_per_grouped_section: int
+    max_chunks_per_heading_section: int
 
     def __post_init__(self) -> None:
         if type(self.chunk_token_size) is not int or self.chunk_token_size <= 0:
@@ -19,15 +19,15 @@ class SplitterConfig:
         if type(self.chunk_overlap) is not int or self.chunk_overlap < 0:
             raise ValueError("chunk_overlap 必须是非负整数")
         if (
-            type(self.max_grouped_chunks_per_section) is not int
-            or self.max_grouped_chunks_per_section <= 0
+            type(self.max_chunks_per_grouped_section) is not int
+            or self.max_chunks_per_grouped_section <= 0
         ):
-            raise ValueError("max_grouped_chunks_per_section 必须是正整数")
+            raise ValueError("max_chunks_per_grouped_section 必须是正整数")
         if (
-            type(self.max_headed_chunks_per_section) is not int
-            or self.max_headed_chunks_per_section <= 0
+            type(self.max_chunks_per_heading_section) is not int
+            or self.max_chunks_per_heading_section <= 0
         ):
-            raise ValueError("max_headed_chunks_per_section 必须是正整数")
+            raise ValueError("max_chunks_per_heading_section 必须是正整数")
 
     @classmethod
     def from_mapping(cls, raw: Any) -> SplitterConfig:
@@ -39,8 +39,8 @@ class SplitterConfig:
                 chunk_overlap=(
                     0 if raw.get("chunk_overlap") is None else raw["chunk_overlap"]
                 ),
-                max_grouped_chunks_per_section=raw["max_grouped_chunks_per_section"],
-                max_headed_chunks_per_section=raw["max_headed_chunks_per_section"],
+                max_chunks_per_grouped_section=raw["max_chunks_per_grouped_section"],
+                max_chunks_per_heading_section=raw["max_chunks_per_heading_section"],
             )
         except KeyError as exc:
             raise ValueError(f"分割器配置缺少必填字段: {exc}") from exc

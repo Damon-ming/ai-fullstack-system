@@ -7,7 +7,7 @@ common:
   top_k: 5  # 重排后最终保留的 section 数
   window_overlap: 128
   max_windows_per_node: 5
-  score_threshold: null  # 默认不按分数阈值过滤；role 可覆盖
+  score_threshold: 0.5  # 所有 role 共用的最低相关分数
   include_heading: true
   heading_prefix_template: "[{heading_path}]"
 roles:
@@ -18,7 +18,6 @@ roles:
     max_seq_len: 1024
     # 长上下文 summary 测试期间把 GPU 留给 vLLM；reranker 暂时在 CPU 初始化。
     device: cpu
-    score_threshold: 0.5
 
   # 保留 Qwen3 角色供后续切换调试。
   qwen3_reranker_4b:

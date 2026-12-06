@@ -30,6 +30,8 @@ class RerankConfig:
         common = raw.get("common", {})
         if not isinstance(common, dict):
             raise TypeError("RAG rerank.common 必须是键值对象")
+        if "score_threshold" not in common:
+            raise ValueError("RAG rerank.common 缺少必填字段: score_threshold")
         raw_roles = raw.get("roles")
         if not isinstance(raw_roles, dict) or not raw_roles:
             raise ValueError("RAG rerank 配置缺少 roles")

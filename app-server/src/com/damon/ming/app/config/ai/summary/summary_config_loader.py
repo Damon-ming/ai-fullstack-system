@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/app/config/ai/summary/summary_config_loader.py
 """读取并缓存应用侧摘要 YAML 配置。"""
 
 import math

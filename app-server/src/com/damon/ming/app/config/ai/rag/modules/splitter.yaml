@@ -4,7 +4,8 @@
 chunk_token_size: 768
 # 相邻 chunk 重叠的 token 数。
 chunk_overlap: 60
-# 显式分组内容中，每个重建 section 最多包含的 chunk 数。
-max_grouped_chunks_per_section: 2
-# 自然标题章节中，每个重建 section 最多包含的 chunk 数。
-max_headed_chunks_per_section: 5
+# 显式分组内容超限时拆成多个派生 section_id；每组最多包含的 chunk 数。
+# 重建时不同派生 section_id 分别成段，不会再合并回原始 section。
+max_chunks_per_grouped_section: 2
+# 自然标题章节超限时也拆成多个派生 section_id；每组最多包含的 chunk 数。
+max_chunks_per_heading_section: 5

@@ -27,8 +27,8 @@ class SplitterManager:
             tokenizer=tokenizer,
             chunk_token_size=chunk_size,
             chunk_overlap=overlap,
-            max_grouped_chunks_per_section=config.max_grouped_chunks_per_section,
-            max_headed_chunks_per_section=config.max_headed_chunks_per_section,
+            max_chunks_per_grouped_section=config.max_chunks_per_grouped_section,
+            max_chunks_per_heading_section=config.max_chunks_per_heading_section,
         )
 
     def get_structured(self) -> StructuredDocumentSplitter:

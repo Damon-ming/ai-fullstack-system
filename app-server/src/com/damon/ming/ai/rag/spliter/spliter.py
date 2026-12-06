@@ -66,33 +66,30 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
         self,
         tokenizer: BaseTokenizer,
         chunk_token_size: int,
-        max_grouped_chunks_per_section: int,
-        max_headed_chunks_per_section: int,
+        max_chunks_per_grouped_section: int,
+        max_chunks_per_heading_section: int,
         chunk_overlap: int | None = None,
     ):
         if type(chunk_token_size) is not int or chunk_token_size <= 0:
             raise ValueError("chunk_token_size 必须是正整数")
         if chunk_overlap is None:
             chunk_overlap = 0
-        if (
-            type(chunk_overlap) is not int
-            or not 0 <= chunk_overlap < chunk_token_size
-        ):
+        if type(chunk_overlap) is not int or not 0 <= chunk_overlap < chunk_token_size:
             raise ValueError("chunk_overlap 必须是小于 chunk_token_size 的非负整数")
         if (
-            type(max_grouped_chunks_per_section) is not int
-            or max_grouped_chunks_per_section <= 0
+            type(max_chunks_per_grouped_section) is not int
+            or max_chunks_per_grouped_section <= 0
         ):
-            raise ValueError("max_grouped_chunks_per_section 必须是正整数")
+            raise ValueError("max_chunks_per_grouped_section 必须是正整数")
         if (
-            type(max_headed_chunks_per_section) is not int
-            or max_headed_chunks_per_section <= 0
+            type(max_chunks_per_heading_section) is not int
+            or max_chunks_per_heading_section <= 0
         ):
-            raise ValueError("max_headed_chunks_per_section 必须是正整数")
+            raise ValueError("max_chunks_per_heading_section 必须是正整数")
         self.chunk_token_size = chunk_token_size
         self.chunk_overlap = chunk_overlap
-        self.max_grouped_chunks_per_section = max_grouped_chunks_per_section
-        self.max_headed_chunks_per_section = max_headed_chunks_per_section
+        self.max_chunks_per_grouped_section = max_chunks_per_grouped_section
+        self.max_chunks_per_heading_section = max_chunks_per_heading_section
         self.tokenizer = tokenizer
         self.logger = pin("StructuredDocumentSplitter")
         self.md_parser = MarkdownNodeParser()
@@ -181,9 +178,7 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
                     leading_text = first_text[
                         : len(first_text) - len(first_text.lstrip())
                     ]
-                    metadata[LINE_START] = (
-                        source_line_start + leading_text.count("\n")
-                    )
+                    metadata[LINE_START] = source_line_start + leading_text.count("\n")
                 merged_docs.append(
                     Document(text="".join(text_parts).strip(), metadata=metadata)
                 )
@@ -266,9 +261,9 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
                     )
 
                 section_chunk_limit = (
-                    self.max_grouped_chunks_per_section
+                    self.max_chunks_per_grouped_section
                     if section_group is not None
-                    else self.max_headed_chunks_per_section
+                    else self.max_chunks_per_heading_section
                 )
                 bounded = len(sub_nodes) > section_chunk_limit
                 if bounded:
