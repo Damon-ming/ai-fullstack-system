@@ -67,6 +67,18 @@ class SummaryService:
         if "{max_tokens}" not in final_prompt_template:
             raise ValueError("最终摘要提示词必须包含 {max_tokens}")
 
+        requested_max_tokens = max_tokens
+        max_tokens = self._fit_output_budget(
+            max_tokens, final_prompt_template=final_prompt_template
+        )
+        if max_tokens < requested_max_tokens:
+            logger.warning(
+                "摘要输出目标超过模型上下文可用上限，已自动调整 | requested=%d | effective=%d | model_context_tokens=%d",
+                requested_max_tokens,
+                max_tokens,
+                self.summary_inference.context_window(),
+            )
+
         num_ctx = self.summary_inference.context_window()
         prompt_tokens = self.tokenizer.count_tokens(
             self._build_system_prompt(
@@ -117,6 +129,33 @@ class SummaryService:
             final_summary=True,
             final_prompt_template=final_prompt_template,
         )
+
+    def _fit_output_budget(
+        self, requested_tokens: int, *, final_prompt_template: str
+    ) -> int:
+        """将输出目标限制在模型窗口内，并为提示词和至少一个输入 token 留空间。"""
+        upper = min(requested_tokens, self.summary_inference.context_window())
+        lower = 1
+        best = 0
+
+        while lower <= upper:
+            candidate = (lower + upper) // 2
+            if (
+                self._input_limit(
+                    candidate,
+                    final_summary=True,
+                    final_prompt_template=final_prompt_template,
+                )
+                > 0
+            ):
+                best = candidate
+                lower = candidate + 1
+            else:
+                upper = candidate - 1
+
+        # 即使提示词本身已占满模型窗口，也保持正数输出预算，让既有的窗口不足
+        # 降级路径处理该请求，而不是把无效的 0 传给推理接口。
+        return max(best, 1)
 
     def truncate_by_token(self, text: str, max_tokens: int) -> str:
         """二分法按 token 截断文本: 按 token 上限截取原文前缀，避免 token decode 切断 UTF-8 字符。"""

@@ -31,8 +31,8 @@ class SummaryConfigLoader:
         if self._config is None:
             self._config = load_yaml(self._config_dir)
         max_summary_token = self._config.get("max_summary_token")
-        if type(max_summary_token) is not int or not 0 < max_summary_token <= 4096:
-            raise ValueError("summary.max_summary_token 必须是 1 到 4096 之间的整数")
+        if type(max_summary_token) is not int or max_summary_token <= 0:
+            raise ValueError("summary.max_summary_token 必须是正整数")
         timeout = self._config.get("execution_timeout_seconds")
         if (
             isinstance(timeout, bool)
