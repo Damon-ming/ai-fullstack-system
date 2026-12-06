@@ -107,7 +107,9 @@ class RagConfig:
 
     @staticmethod
     def _integer(value: object, path: str, *, minimum: int = 1) -> int:
-        if type(value) is not int or value < minimum:
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise TypeError(f"{path} 必须是大于等于 {minimum} 的整数")
+        if value < minimum:
             raise ValueError(f"{path} 必须是大于等于 {minimum} 的整数")
         return value
 
@@ -129,7 +131,7 @@ class RagConfigLoader:
     def load(self) -> dict[str, Any]:
         """展开入口和 include 的变量，解析资源路径；字段语义由各使用方校验。"""
         if self._config is None:
-            raw = load_yaml(self._config_dir / "rag-runtime.yaml")
+            raw = load_yaml(self._config_dir)
             raw = self._expand_variables(raw, "root")
             raw["modules"] = self._load_modules(raw.get("modules"))
             self._config = raw
