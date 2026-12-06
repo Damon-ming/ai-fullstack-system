@@ -7,8 +7,6 @@ import { Button, Dialog, Icon } from "@ming/ui-common";
 import type { UserFilesSummary } from "../api";
 
 function SummaryDialog({
-  prompt,
-  onPromptChange,
   loading,
   elapsedMinutes,
   elapsedRemainder,
@@ -19,11 +17,8 @@ function SummaryDialog({
   copyError,
   onClose,
   onRetry,
-  onGenerate,
   onCopy,
 }: Readonly<{
-  prompt: string;
-  onPromptChange: (value: string) => void;
   loading: boolean;
   elapsedMinutes: number;
   elapsedRemainder: string;
@@ -34,7 +29,6 @@ function SummaryDialog({
   copyError: boolean;
   onClose: () => void;
   onRetry: () => void;
-  onGenerate: () => void;
   onCopy: () => void;
 }>) {
   const { t } = useTranslation("corpus");
@@ -64,19 +58,6 @@ function SummaryDialog({
         id="corpus-summary-content"
         className="ui-scrollbar min-h-0 flex-1 overflow-y-auto px-6 py-5 sm:px-7"
       >
-        <label htmlFor="corpus-summary-prompt" className="mb-2 block text-sm font-medium text-slate-700">
-          {t("corpus.summaryPromptLabel")}
-        </label>
-        <textarea
-          id="corpus-summary-prompt"
-          value={prompt}
-          onChange={(event) => onPromptChange(event.target.value)}
-          disabled={loading}
-          maxLength={2000}
-          rows={3}
-          placeholder={t("corpus.summaryPromptPlaceholder")}
-          className="ui-scrollbar mb-5 w-full resize-y rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-700 outline-none transition-colors placeholder:text-slate-400 focus:border-blue-400 focus:bg-white focus:ring-2 focus:ring-blue-100 disabled:cursor-default disabled:opacity-60"
-        />
         {loading && (
           <div className="flex min-h-36 flex-col items-center justify-center gap-3 text-sm text-slate-500">
             <div className="flex items-center gap-3">
@@ -130,9 +111,6 @@ function SummaryDialog({
         )}
       </div>
       <div className="flex justify-end gap-3 border-t border-slate-100 bg-slate-50/60 px-6 py-4 sm:px-7">
-        <Button variant="primary" size="sm" disabled={loading} onClick={onGenerate}>
-          {t("corpus.summaryGenerate")}
-        </Button>
         {result && (
           <Button variant="secondary" size="sm" onClick={onCopy}>
             {copied ? t("corpus.summaryCopied") : t("corpus.summaryCopy")}
@@ -406,8 +384,6 @@ export function CorpusModal() {
     requestDeleteSelected,
     requestDeleteAll,
     summaryDialogOpen,
-    summaryPrompt,
-    setSummaryPrompt,
     summaryLoading,
     summaryElapsedMinutes,
     summaryElapsedRemainder,
@@ -417,7 +393,6 @@ export function CorpusModal() {
     summaryCopied,
     summaryCopyError,
     summarizeFiles,
-    openSummary,
     closeSummary,
     copySummary,
   } = useCorpusModalHook();
@@ -427,8 +402,6 @@ export function CorpusModal() {
   if (summaryDialogOpen) {
     return (
       <SummaryDialog
-        prompt={summaryPrompt}
-        onPromptChange={setSummaryPrompt}
         loading={summaryLoading}
         elapsedMinutes={summaryElapsedMinutes}
         elapsedRemainder={summaryElapsedRemainder}
@@ -439,7 +412,6 @@ export function CorpusModal() {
         copyError={summaryCopyError}
         onClose={closeSummary}
         onRetry={() => void summarizeFiles()}
-        onGenerate={() => void summarizeFiles()}
         onCopy={() => void copySummary()}
       />
     );
@@ -464,8 +436,8 @@ export function CorpusModal() {
           variant="secondary"
           size="sm"
           cooldownMs={400}
-          disabled={summaryLoading}
-          onClick={openSummary}
+          disabled={ownedFileCount === 0 || summaryLoading}
+          onClick={() => void summarizeFiles()}
         >
           {t("corpus.summarize")}
         </Button>

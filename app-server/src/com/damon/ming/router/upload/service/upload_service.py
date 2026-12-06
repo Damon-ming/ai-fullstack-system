@@ -106,7 +106,6 @@ class UploadService:
         user_id: int,
         user_name: str,
         device_id: str = "",
-        indexing_enabled: bool = True,
     ) -> dict:
         success_files: list[dict] = []
         duplicate_files: list[dict] = []
@@ -263,23 +262,6 @@ class UploadService:
                 )
 
                 await UploadFileStorage.store_content(file_path, content)
-
-                if not indexing_enabled:
-                    # 仅上传调试模式：保留磁盘文件与审计记录，summary 可直接读取；
-                    # 跳过解析、切片、embedding 与 vector_db 入库。
-                    await _finish_audit(
-                        file_id,
-                        "stored",
-                        file_sha256=file_sha256,
-                        file_path=resolved_path,
-                    )
-                    success_files.append({"filename": file_name, "file_id": file_id})
-                    logger.info(
-                        "文件已保存到磁盘，跳过 RAG 索引 | filename=%s | sha=%s",
-                        file_name,
-                        file_sha256[:16],
-                    )
-                    continue
 
                 ingest_started = True
                 index_result = await knowledge_index.ingest_files(

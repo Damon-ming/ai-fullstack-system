@@ -2,8 +2,6 @@
 # RAG 流程、各能力模块和内部线程池的运行配置。
 
 rag:
-  # 临时关闭启动补录和上传后的切片/embedding/vector_db 写入；上传文件仍保存在磁盘，可用于资料摘要。
-  indexing_enabled: false
   # 返回给主推理模型的参考上下文 token 上限；超限时摘要或截断。
   context_max_tokens: 2048
   context_summary_prompt_template: |

@@ -48,7 +48,6 @@ class RagPromptConfig:
 class RagConfig:
     """rag 段。"""
 
-    indexing_enabled: bool  # 是否执行文档切片、embedding 和 vector_db 入库
     execution_timeout_seconds: float  # 检索、上下文构造和主推理预算（秒），不含护栏
     context_max_tokens: int  # 返回给主推理模型的参考上下文 token 上限
     context_summary_prompt_template: str  # RAG 参考上下文超限时使用的最终摘要提示词
@@ -73,11 +72,7 @@ class RagConfig:
             raise TypeError("运行时配置缺少 rag 段")
 
         try:
-            indexing_enabled = rag["indexing_enabled"]
-            if type(indexing_enabled) is not bool:
-                raise TypeError("rag.indexing_enabled 必须是布尔值")
             return cls(
-                indexing_enabled=indexing_enabled,
                 context_max_tokens=cls._integer(
                     rag["context_max_tokens"], "rag.context_max_tokens"
                 ),

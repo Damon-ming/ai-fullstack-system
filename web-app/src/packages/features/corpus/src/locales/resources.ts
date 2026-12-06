@@ -32,9 +32,6 @@ export interface CorpusResources {
     deletePartial: string;
     summarize: string;
     summaryTitle: string;
-    summaryPromptLabel: string;
-    summaryPromptPlaceholder: string;
-    summaryGenerate: string;
     summaryFileCount: string;
     summaryLoading: string;
     summaryElapsed: string;

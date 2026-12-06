@@ -8,7 +8,6 @@ from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.router.summary.schema.request import SummaryRequest
 from src.com.damon.ming.router.summary.schema.response import SummaryResult
 from src.com.damon.ming.router.summary.service.file_summary_service import (
     FileSummaryService,
@@ -27,7 +26,7 @@ router = APIRouter(prefix="/api/llm", tags=["文件摘要"])
 
 @router.post("/summary/v1", response_model=None)
 @limiter.limit("2/minute")
-async def summarize_user_files(request: Request, payload: SummaryRequest | None = None):
+async def summarize_user_files(request: Request):
     """解析并摘要当前登录用户上传的全部可用文件。"""
     app_state = request.app.state
     summary_runtime = app_state.ai.summary
@@ -62,7 +61,6 @@ async def summarize_user_files(request: Request, payload: SummaryRequest | None 
                 Path(app_state.config.system_config.corpus_dir),
                 rag.load_source_files,
                 summary_runtime,
-                prompt=payload.prompt if payload else None,
             )
         if summary is None:
             return EmptyFailedResponse.from_error(

@@ -122,7 +122,6 @@ export function useCorpusModalHook() {
     null,
   );
   const [summaryDialogOpen, setSummaryDialogOpen] = useState(false);
-  const [summaryPrompt, setSummaryPrompt] = useState("");
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [summaryElapsedMs, setSummaryElapsedMs] = useState(0);
   const summaryElapsedTenths = Math.floor(summaryElapsedMs / 100);
@@ -161,12 +160,6 @@ export function useCorpusModalHook() {
     setSummaryDialogOpen(false);
   }, []);
 
-  const openSummary = useCallback(() => {
-    setSummaryError(false);
-    setSummaryResult(null);
-    setSummaryDialogOpen(true);
-  }, []);
-
   useEffect(() => {
     if (!summaryLoading || summaryStartedAtRef.current === null) return;
     const startedAt = summaryStartedAtRef.current;
@@ -180,6 +173,7 @@ export function useCorpusModalHook() {
     if (summaryLoading) return;
     const startedAt = performance.now();
     summaryStartedAtRef.current = startedAt;
+    setSummaryDialogOpen(true);
     setSummaryLoading(true);
     setSummaryElapsedMs(0);
     setSummaryError(false);
@@ -187,7 +181,7 @@ export function useCorpusModalHook() {
     setSummaryCopied(false);
     setSummaryCopyError(false);
     try {
-      const response = await summarizeUserFiles(summaryPrompt.trim() || undefined);
+      const response = await summarizeUserFiles();
       const result = response.data?.result;
       if (!result?.summary) throw new Error("Summary response is empty");
       setSummaryElapsedMs(performance.now() - startedAt);
@@ -199,7 +193,7 @@ export function useCorpusModalHook() {
       summaryStartedAtRef.current = null;
       setSummaryLoading(false);
     }
-  }, [summaryLoading, summaryPrompt]);
+  }, [summaryLoading]);
 
   const copySummary = useCallback(async () => {
     if (!summaryResult) return;
@@ -417,8 +411,6 @@ export function useCorpusModalHook() {
     downloadingFileId,
     downloadErrorFileId,
     summaryDialogOpen,
-    summaryPrompt,
-    setSummaryPrompt,
     summaryLoading,
     summaryElapsedMs,
     summaryElapsedMinutes,
@@ -429,7 +421,6 @@ export function useCorpusModalHook() {
     summaryCopied,
     summaryCopyError,
     summarizeFiles,
-    openSummary,
     closeSummary,
     copySummary,
   };
