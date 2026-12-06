@@ -3,31 +3,27 @@
 # 相对模型名从 MODEL_DIR 下加载。
 model_dir: "${MODEL_DIR}/rerank"
 active_role: bge_reranker_v2_m3
+common:
+  top_k: 5  # 重排后最终保留的 section 数
+  window_overlap: 128
+  max_windows_per_node: 5
+  score_threshold: null  # 默认不按分数阈值过滤；role 可覆盖
+  include_heading: true
+  heading_prefix_template: "[{heading_path}]"
 roles:
   bge_reranker_v2_m3:
     engine: cross_encoder
     model_name: bge-reranker-v2-m3
-    top_k: 5  # 重排后最终保留的 section 数
     batch_size: 16
     max_seq_len: 1024
     # 长上下文 summary 测试期间把 GPU 留给 vLLM；reranker 暂时在 CPU 初始化。
     device: cpu
-    window_overlap: 128
-    max_windows_per_node: 5
     score_threshold: 0.5
-    include_heading: true
-    heading_prefix_template: "[{heading_path}]"
 
   # 保留 Qwen3 角色供后续切换调试。
   qwen3_reranker_4b:
     engine: qwen3
     model_name: Qwen3-Reranker-4B
-    top_k: 5
     batch_size: 4
     max_seq_len: 2048
     device: cpu
-    window_overlap: 128
-    max_windows_per_node: 5
-    score_threshold: null
-    include_heading: true
-    heading_prefix_template: "[{heading_path}]"

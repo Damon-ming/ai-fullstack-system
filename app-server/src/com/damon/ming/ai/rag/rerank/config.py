@@ -27,6 +27,9 @@ class RerankConfig:
     def from_mapping(cls, raw: Any) -> RerankConfig:
         if not isinstance(raw, dict):
             raise TypeError("RAG rerank 配置必须是键值对象")
+        common = raw.get("common", {})
+        if not isinstance(common, dict):
+            raise TypeError("RAG rerank.common 必须是键值对象")
         raw_roles = raw.get("roles")
         if not isinstance(raw_roles, dict) or not raw_roles:
             raise ValueError("RAG rerank 配置缺少 roles")
@@ -36,11 +39,16 @@ class RerankConfig:
         for name, values in raw_roles.items():
             if not isinstance(values, dict):
                 raise TypeError(f"重排器配置 '{name}' 必须是键值对象")
+            merged_values = {**common, **values}
             base_kwargs = {
-                key: value for key, value in values.items() if key in known_fields
+                key: value
+                for key, value in merged_values.items()
+                if key in known_fields
             }
             extra_kwargs = {
-                key: value for key, value in values.items() if key not in known_fields
+                key: value
+                for key, value in merged_values.items()
+                if key not in known_fields
             }
             try:
                 roles[name] = RerankerParams(**base_kwargs, extra=extra_kwargs)
