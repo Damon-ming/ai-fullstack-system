@@ -33,7 +33,7 @@ from src.com.damon.ming.db.errors import DatabaseError
 from src.com.damon.ming.encryption.v1.cipher_suite import CipherSuite
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security import (
-    generate_session_token,
+    generate_urlsafe_token,
     hash_password,
     verify_password,
 )
@@ -230,7 +230,7 @@ def create_session(user_id: int, device_id: str) -> str:
     """
     current = now()
     session_id = generate_uuid()
-    token = generate_session_token()
+    token = generate_urlsafe_token(32)
     expires_at = current + SESSION_IDLE_TTL
 
     with _db().transaction() as conn:

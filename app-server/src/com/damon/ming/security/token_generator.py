@@ -1,8 +1,10 @@
-"""生成需要保密的随机登录凭据。"""
+"""生成 URL 安全随机 token。"""
 
 import secrets
 
 
-def generate_session_token() -> str:
-    """生成含 32 字节随机熵的 URL 安全会话 token。"""
-    return secrets.token_urlsafe(32)
+def generate_urlsafe_token(nbytes: int) -> str:
+    """按指定随机字节数生成 URL 安全 token。"""
+    if type(nbytes) is not int or nbytes <= 0:
+        raise ValueError("token 随机字节数必须是正整数")
+    return secrets.token_urlsafe(nbytes)

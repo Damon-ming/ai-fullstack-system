@@ -21,9 +21,8 @@
 
 from __future__ import annotations
 
-import secrets
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from src.com.damon.ming.app.encryption.base_key_store import EncryptionSessionRecord
 from src.com.damon.ming.app.encryption.key_store import PgKeyStore
@@ -33,6 +32,8 @@ from src.com.damon.ming.encryption.constants import AES_KEY_SIZES
 from src.com.damon.ming.encryption.key_store import unwrap_key, wrap_key
 from src.com.damon.ming.encryption.v1.rsa_key_pair import RSAKeyPair
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.security import generate_urlsafe_token
+from src.com.damon.ming.utils.time import now
 
 logger = pin("app.encryption.session_service")
 
@@ -132,20 +133,22 @@ class SessionService:
             )
 
         # 2. 生成 keyId
-        key_id = secrets.token_urlsafe(24)
+        key_id = generate_urlsafe_token(24)
+        created_at = now()
         session = DecryptedSessionKey(
             key_id=key_id,
             aes_key=aes_key,
             ttl_seconds=self._ttl_seconds,
+            created_at=created_at.timestamp(),
         )
 
         # 3. 持久化（原子替换）
-        expires_at = datetime.now(tz=UTC) + timedelta(seconds=session.ttl_seconds)
+        expires_at = created_at + timedelta(seconds=session.ttl_seconds)
         stored = EncryptionSessionRecord(
             key_id=key_id,
             aes_key_enc=wrap_key(aes_key, self._kek),
             session_id=session_id,
-            created_at=datetime.now(tz=UTC),
+            created_at=created_at,
             expires_at=expires_at,
         )
         self._key_store.replace_session(session_id, stored)
