@@ -182,7 +182,7 @@ async def get_corpus_tree(request: Request):
 async def _delete_owned_corpus_file(
     file_id: str,
     user_id: int,
-    request: Request,
+    http_request: Request,
 ) -> tuple[bool, str, int]:
     """删除一个当前用户上传且已入库的文件。"""
     record = await UploadService.get_indexed_upload_record(file_id)
@@ -194,7 +194,7 @@ async def _delete_owned_corpus_file(
         )
 
     file_path = Path(record.file_path).resolve()
-    corpus_dir = Path(request.app.state.config.system_config.corpus_dir).resolve()
+    corpus_dir = Path(http_request.app.state.config.system_config.corpus_dir).resolve()
     if not file_path.is_relative_to(corpus_dir):
         return (
             False,
@@ -202,7 +202,7 @@ async def _delete_owned_corpus_file(
             ErrorCode.UPLOAD.UPLOAD_FAILED,
         )
 
-    choreographer = request.app.state.ai.rag.choreographer
+    choreographer = http_request.app.state.ai.rag.choreographer
     index = choreographer.knowledge_index_service
     deleted_vectors = await run_in_pool(
         get_database_pool(), index.delete_by_id, file_id

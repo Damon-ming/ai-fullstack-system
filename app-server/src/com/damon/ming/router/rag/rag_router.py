@@ -56,19 +56,19 @@ logger = pin("chat.router")
 router = APIRouter(prefix="/api/llm", tags=["聊天模块"])
 
 
-def _request_user_id(request: Request) -> int:
+def _request_user_id(http_request: Request) -> int:
     """从请求上下文获取当前用户 ID。"""
-    return request.state.client.user_id
+    return http_request.state.client.user_id
 
 
-def _create_recorder(request: Request, body) -> RagTurnRecorder:
+def _create_recorder(http_request: Request, body) -> RagTurnRecorder:
     """创建本轮对话的落库记录器（turn_id 自动生成，调用方无需传参）。
 
     conversation_id 由前端指定或新建：拦截轮次也要落库，需要会话归属。
     提问时刻在请求到达即采集，作为全部时延指标的起点。
     """
     return RagTurnRecorder(
-        user_id=_request_user_id(request),
+        user_id=_request_user_id(http_request),
         turn_id=f"turn_{generate_uuid_hex()[:12]}",
         conversation_id=body.conversationId or f"conv_{generate_uuid_hex()[:8]}",
         query=body.query,
@@ -83,10 +83,10 @@ def _blocked_message(blocked, fallback: str) -> str:
     return blocked.data.error_msg if blocked.data else fallback
 
 
-async def _persist_rate_limited_chat(request: Request, body: ChatRequest):
+async def _persist_rate_limited_chat(http_request: Request, body: ChatRequest):
     """保存被限流的 query，并返回带 conversationId 的 429 响应。"""
     message = t(I18nKey.RATE_LIMITED)
-    recorder = _create_recorder(request, body)
+    recorder = _create_recorder(http_request, body)
     recorder.set_error(message)
 
     persisted = await recorder.persist()
@@ -237,7 +237,7 @@ async def stream(request: Request, body: ChatRequest):
 
 
 async def stream_chat_generator(
-    request: Request,
+    http_request: Request,
     body: ChatRequest,
     recorder: RagTurnRecorder,
 ):
@@ -245,7 +245,7 @@ async def stream_chat_generator(
 
     recorder 由外部工厂创建（turn_id 自动生成），本函数只负责编排与交付。
     """
-    emitter = SseEmitter(retry_ms=request.app.state.ai.rag.config.retry_ms)
+    emitter = SseEmitter(retry_ms=http_request.app.state.ai.rag.config.retry_ms)
     turn_id = recorder.turn_id
     conversation_id = recorder.conversation_id
 
@@ -310,7 +310,7 @@ async def stream_chat_generator(
             return
 
         # ── Phase 1: 护栏检测（独立超时，超时返回错误） ──
-        blocked_resp = await check_guardrail(request.app.state, body.query)
+        blocked_resp = await check_guardrail(http_request.app.state, body.query)
         if blocked_resp is not None:
             if blocked_resp.code == ErrorCode.CHAT.TIMEOUT:
                 timeout_msg = _blocked_message(blocked_resp, t(I18nKey.CHAT_TIMEOUT))
@@ -358,7 +358,7 @@ async def stream_chat_generator(
         # ── Phase 2: RAG + 推理（超时预算覆盖整段，见 generate_answer） ──
         references: list[ChatReferenceData] = []
         async for token in generate_answer(
-            request.app.state,
+            http_request.app.state,
             body.query,
             body.reason,
             references_out=references,

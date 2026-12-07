@@ -43,9 +43,9 @@ logger = pin("history.router")
 router = APIRouter(prefix="/api/history", tags=["对话历史"])
 
 
-def _user_id(request: Request) -> int:
+def _user_id(http_request: Request) -> int:
     """从请求上下文获取当前用户 user_id。"""
-    return request.state.client.user_id
+    return http_request.state.client.user_id
 
 
 # ---------------------------------------------------------------------------
