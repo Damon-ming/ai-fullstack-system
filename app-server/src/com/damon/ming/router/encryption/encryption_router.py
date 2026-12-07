@@ -12,7 +12,6 @@
   - 注册前撤销该 session_id 的旧加密会话（防止僵尸密钥）
 """
 
-import base64
 from typing import Annotated
 
 from fastapi import APIRouter, Body, Request
@@ -31,6 +30,7 @@ from src.com.damon.ming.schemas.response import (
     BaseSuccessResponse,
     EmptyFailedResponse,
 )
+from src.com.damon.ming.utils import decode_base64
 
 logger = pin("encryption.router")
 
@@ -89,7 +89,7 @@ async def register_session(
 
     # 注册加密会话（原子替换：清旧录 + 插新录在同一事务）
     try:
-        encrypted_aes_key_bytes = base64.b64decode(encrypted_aes_key)
+        encrypted_aes_key_bytes = decode_base64(encrypted_aes_key)
         enc_session = sm.register_and_replace(
             encrypted_aes_key_bytes, client.session_id
         )

@@ -13,7 +13,6 @@
   - 所有方法均为同步接口，适配 ThreadPoolExecutor 环境
 """
 
-import base64
 import re
 import threading
 from pathlib import Path
@@ -23,6 +22,7 @@ import paddle
 import pymupdf
 from paddleocr import PaddleOCR
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.utils import encode_base64
 
 logger = pin("ImageTextExtractor")
 
@@ -157,7 +157,7 @@ def _vlm_describe(image_path: str, model_name: str) -> str:
         with open(image_path, "rb") as f:
             image_bytes = f.read()
 
-        b64_image = base64.b64encode(image_bytes).decode("utf-8")
+        b64_image = encode_base64(image_bytes)
 
         response = ollama.chat(
             model=model_name,

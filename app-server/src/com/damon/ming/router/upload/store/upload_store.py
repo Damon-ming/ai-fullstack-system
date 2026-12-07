@@ -2,7 +2,6 @@
 """上传操作审计记录持久化。"""
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -10,6 +9,7 @@ from src.com.damon.ming.app.tables.account_tables import users
 from src.com.damon.ming.app.tables.upload_tables import upload_records
 from src.com.damon.ming.db import get_default_db
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.utils.time import now
 
 logger = pin("upload.store")
 
@@ -251,7 +251,7 @@ def update_upload_record(
     if error_msg is not None:
         values["error_msg"] = error_msg[:4000]
     if finished:
-        values["completed_at"] = datetime.now(tz=UTC)
+        values["completed_at"] = now()
     if not values:
         return
 

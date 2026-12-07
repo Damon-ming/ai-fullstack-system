@@ -8,11 +8,11 @@ import os
 import re
 import shutil
 import time
-from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
 
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.utils.time import now
 
 logger = pin("app.background.corpus_cleanup")
 
@@ -43,7 +43,7 @@ class CorpusOrphanCleaner:
         if self._last_run and now_monotonic - self._last_run < _DAY:
             return
 
-        cutoff = time.time() - _DAY
+        cutoff = now().timestamp() - _DAY
         temporary_count = self._clean_temporary_files(cutoff)
         modern, legacy = self._collect_sources()
         image_count = self._clean_image_directories(cutoff, modern, legacy)
@@ -189,7 +189,7 @@ class CorpusOrphanCleaner:
         """将成功删除的文件或目录追加为一条 JSONL review 记录。"""
         try:
             record = {
-                "timestamp": datetime.now(UTC).isoformat(),
+                "timestamp": now().isoformat(),
                 "action": "deleted",
                 "reason": reason,
                 "path": path.relative_to(self._root).as_posix(),

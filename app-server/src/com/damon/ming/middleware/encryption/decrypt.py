@@ -18,6 +18,7 @@ from src.com.damon.ming.encryption.v1.crypto_engine import (
     EncryptedPayload,
 )
 from src.com.damon.ming.encryption.v1.signature import (
+    SignatureVerificationResult,
     derive_signing_key,
     verify_signature,
 )
@@ -42,6 +43,10 @@ logger = pin("middleware.encryption")
 
 # 业务层约定：这三个字段不参与签名
 _EXCLUDED_FROM_SIGNATURE = {"signature", "timestamp", "nonce"}
+_SIGNATURE_FAILURE_MESSAGES = {
+    SignatureVerificationResult.TIMESTAMP_EXPIRED: "签名时间戳过期",
+    SignatureVerificationResult.SIGNATURE_MISMATCH: "签名值不匹配",
+}
 
 
 def _key_id_preview(session: DecryptedSessionKey) -> str:
@@ -109,7 +114,7 @@ class JsonDecryptStrategy(DecryptStrategy):
 
             # 签名密钥从会话 AES 密钥派生（每个会话独立）
             signing_key = derive_signing_key(session.aes_key, ctx.sign_context)
-            sig_ok, sig_reason = verify_signature(
+            signature_result = verify_signature(
                 params=decrypted_json,
                 secret=signing_key.hex(),
                 signature=decrypted_json.get("signature", ""),
@@ -118,8 +123,11 @@ class JsonDecryptStrategy(DecryptStrategy):
                 exclude_keys=_EXCLUDED_FROM_SIGNATURE,
                 timestamp_tolerance_ms=SIGNATURE_TIMESTAMP_TOLERANCE_MS,
             )
-            if not sig_ok:
-                logger.warning("JSON 签名验证失败: %s", sig_reason)
+            if signature_result is not SignatureVerificationResult.VALID:
+                logger.warning(
+                    "JSON 签名验证失败: %s",
+                    _SIGNATURE_FAILURE_MESSAGES[signature_result],
+                )
                 return session_invalid_response()
 
             # nonce 重放防护（签名通过后检查，确保同一请求不被重复执行）
@@ -193,7 +201,7 @@ class FormDataDecryptStrategy(DecryptStrategy):
 
             # 签名密钥从会话 AES 密钥派生（每个会话独立）
             signing_key = derive_signing_key(session.aes_key, ctx.sign_context)
-            sig_ok, sig_reason = verify_signature(
+            signature_result = verify_signature(
                 params=meta,
                 secret=signing_key.hex(),
                 signature=signature,
@@ -202,8 +210,11 @@ class FormDataDecryptStrategy(DecryptStrategy):
                 exclude_keys=_EXCLUDED_FROM_SIGNATURE,
                 timestamp_tolerance_ms=SIGNATURE_TIMESTAMP_TOLERANCE_MS,
             )
-            if not sig_ok:
-                logger.warning("FormData 签名验证失败: %s", sig_reason)
+            if signature_result is not SignatureVerificationResult.VALID:
+                logger.warning(
+                    "FormData 签名验证失败: %s",
+                    _SIGNATURE_FAILURE_MESSAGES[signature_result],
+                )
                 return session_invalid_response()
 
             # nonce 重放防护（签名通过后检查，确保同一请求不被重复执行）

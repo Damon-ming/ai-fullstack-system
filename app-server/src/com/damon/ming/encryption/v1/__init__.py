@@ -21,7 +21,10 @@ from src.com.damon.ming.encryption.v1.crypto_engine import (
 )
 from src.com.damon.ming.encryption.v1.field_encryptor import FieldEncryptor, KeyProvider
 from src.com.damon.ming.encryption.v1.rsa_key_pair import RSAKeyPair
-from src.com.damon.ming.encryption.v1.signature import verify_signature
+from src.com.damon.ming.encryption.v1.signature import (
+    SignatureVerificationResult,
+    verify_signature,
+)
 
 __all__ = [
     "ENCRYPTION_VERSION",
@@ -32,5 +35,6 @@ __all__ = [
     "FieldEncryptor",
     "KeyProvider",
     "RSAKeyPair",
+    "SignatureVerificationResult",
     "verify_signature",
 ]

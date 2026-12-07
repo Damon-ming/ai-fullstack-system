@@ -17,12 +17,21 @@
 
 import hashlib
 import hmac
-import time
+from enum import Enum, auto
 from typing import Any
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from src.com.damon.ming.encryption.constants import SIGNING_KEY_SIZE
+from src.com.damon.ming.utils.time import now
+
+
+class SignatureVerificationResult(Enum):
+    """请求签名验证结果。"""
+
+    VALID = auto()
+    TIMESTAMP_EXPIRED = auto()
+    SIGNATURE_MISMATCH = auto()
 
 
 def derive_signing_key(aes_key: bytes, sign_context: bytes) -> bytes:
@@ -55,7 +64,7 @@ def verify_signature(
     *,
     exclude_keys: set[str] | None = None,
     timestamp_tolerance_ms: int,
-) -> tuple[bool, str]:
+) -> SignatureVerificationResult:
     """
     验证请求签名。
 
@@ -69,12 +78,12 @@ def verify_signature(
       timestamp_tolerance_ms: 时间戳容差（毫秒），必传，取值见
                              constants.SIGNATURE_TIMESTAMP_TOLERANCE_MS
 
-    返回: (是否通过, 失败原因)
+    返回签名验证结果，由调用方决定后续处理。
     """
     # 1. 时间戳检查（防重放）
-    now = int(time.time() * 1000)
-    if abs(now - timestamp) > timestamp_tolerance_ms:
-        return False, f"Timestamp expired: {timestamp} vs {now}"
+    current_timestamp_ms = int(now().timestamp() * 1000)
+    if abs(current_timestamp_ms - timestamp) > timestamp_tolerance_ms:
+        return SignatureVerificationResult.TIMESTAMP_EXPIRED
 
     # 2. 排序并拼接业务参数
     keys_to_exclude = exclude_keys or set()
@@ -99,9 +108,9 @@ def verify_signature(
 
     # 5. 比对（constant-time 比较防时序攻击）
     if not hmac.compare_digest(expected, signature):
-        return False, "Signature mismatch"
+        return SignatureVerificationResult.SIGNATURE_MISMATCH
 
-    return True, ""
+    return SignatureVerificationResult.VALID
 
 
 def _stringify_value(val: Any) -> str:
