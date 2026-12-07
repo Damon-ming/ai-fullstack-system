@@ -12,8 +12,10 @@
 """
 
 import time
+from typing import Any, Literal
 
 from sqlalchemy import text
+from sqlalchemy.engine import RowMapping
 from sqlalchemy.sql import Executable
 from src.com.damon.ming.db.db_config import DbConfig
 from src.com.damon.ming.db.errors import DatabaseError
@@ -32,7 +34,7 @@ class DbConnection:
       db = DbConnection(db_config)  # db_config 由上层配置加载器构造
       db.initialize()
 
-      rows = db.execute("SELECT * FROM users WHERE id = %s", (user_id,), fetch=True)
+      rows = db.fetch_all("SELECT * FROM users WHERE id = %s", (user_id,))
       db.execute("INSERT INTO users (name) VALUES (%s)", (name,))
     """
 
@@ -129,6 +131,72 @@ class DbConnection:
                 time.sleep(backoff * (attempt + 1))
 
         logger.error("SQL 执行最终失败 (已重试 %d 次): %s", retry, last_error)
+        raise last_error
+
+    def fetch_all(
+        self,
+        sql: str | Executable,
+        params: tuple | dict | None = None,
+        *,
+        retry: int | None = None,
+    ) -> list[RowMapping]:
+        """执行查询并返回字段名可访问的全部结果行。"""
+        return self._fetch(sql, params, mode="all", retry=retry)
+
+    def fetch_one(
+        self,
+        sql: str | Executable,
+        params: tuple | dict | None = None,
+        *,
+        retry: int | None = None,
+    ) -> RowMapping | None:
+        """执行查询并返回第一行；没有结果时返回 None。"""
+        return self._fetch(sql, params, mode="one", retry=retry)
+
+    def scalar(
+        self,
+        sql: str | Executable,
+        params: tuple | dict | None = None,
+        *,
+        retry: int | None = None,
+    ) -> Any:
+        """执行查询并返回唯一标量；没有结果时返回 None。"""
+        return self._fetch(sql, params, mode="scalar", retry=retry)
+
+    def _fetch(
+        self,
+        sql: str | Executable,
+        params: tuple | dict | None,
+        *,
+        mode: Literal["all", "one", "scalar"],
+        retry: int | None,
+    ) -> Any:
+        if self._engine is None:
+            raise DatabaseError("DbConnection 未初始化。请先调用 initialize()。")
+
+        retry = retry if retry is not None else self._config.retry_count
+        statement, converted_params = _prepare_statement(sql, params)
+        last_error = None
+        for attempt in range(retry):
+            try:
+                with self._engine.connect() as conn:
+                    result = conn.execute(statement, converted_params or {})
+                    if mode == "all":
+                        return list(result.mappings().all())
+                    if mode == "one":
+                        return result.mappings().first()
+                    return result.scalar_one_or_none()
+            except Exception as exc:
+                last_error = exc
+                logger.warning(
+                    "SQL 查询失败 (尝试 %d/%d): %s",
+                    attempt + 1,
+                    retry,
+                    exc,
+                )
+                time.sleep(self._config.backoff_seconds * (attempt + 1))
+
+        logger.error("SQL 查询最终失败 (已重试 %d 次): %s", retry, last_error)
         raise last_error
 
     def execute_many(
@@ -259,6 +327,25 @@ def set_default_db(db: DbConnection) -> None:
 def query(sql: str | Executable, params: tuple | dict | None = None) -> list[tuple]:
     """用默认连接执行查询，返回结果列表。"""
     return get_default_db().execute(sql, params, commit=False, fetch=True)
+
+
+def fetch_all(
+    sql: str | Executable, params: tuple | dict | None = None
+) -> list[RowMapping]:
+    """用默认连接查询全部结果，行可通过列名访问。"""
+    return get_default_db().fetch_all(sql, params)
+
+
+def fetch_one(
+    sql: str | Executable, params: tuple | dict | None = None
+) -> RowMapping | None:
+    """用默认连接查询第一行，行可通过列名访问。"""
+    return get_default_db().fetch_one(sql, params)
+
+
+def scalar(sql: str | Executable, params: tuple | dict | None = None) -> Any:
+    """用默认连接查询唯一标量。"""
+    return get_default_db().scalar(sql, params)
 
 
 def execute(sql: str | Executable, params: tuple | dict | None = None) -> None:

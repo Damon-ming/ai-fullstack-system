@@ -71,27 +71,22 @@ def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, UploaderInfo]:
         return {}
 
     try:
-        with get_default_db().engine.connect() as conn:
-            rows = (
-                conn.execute(
-                    select(
-                        upload_records.c.file_id,
-                        upload_records.c.user_id,
-                        users.c.user_name,
-                    )
-                    .select_from(
-                        upload_records.join(
-                            users, upload_records.c.user_id == users.c.user_id
-                        )
-                    )
-                    .where(
-                        upload_records.c.file_id.in_(unique_file_ids),
-                        upload_records.c.status == "indexed",
-                    )
-                )
-                .mappings()
-                .all()
+        rows = get_default_db().fetch_all(
+            select(
+                upload_records.c.file_id,
+                upload_records.c.user_id,
+                users.c.user_name,
             )
+            .select_from(
+                upload_records.join(
+                    users, upload_records.c.user_id == users.c.user_id
+                )
+            )
+            .where(
+                upload_records.c.file_id.in_(unique_file_ids),
+                upload_records.c.status == "indexed",
+            )
+        )
         return {
             row["file_id"]: UploaderInfo(
                 user_id=row["user_id"],
@@ -111,19 +106,14 @@ def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, UploaderInfo]:
 def get_indexed_file_ownership_map() -> dict[str, FileOwnership]:
     """查询已入库文件的所有权信息，按文件路径索引。"""
     try:
-        with get_default_db().engine.connect() as conn:
-            rows = (
-                conn.execute(
-                    select(
-                        upload_records.c.file_path,
-                        upload_records.c.user_id,
-                        upload_records.c.file_id,
-                        upload_records.c.file_sha256,
-                    ).where(upload_records.c.status == "indexed")
-                )
-                .mappings()
-                .all()
-            )
+        rows = get_default_db().fetch_all(
+            select(
+                upload_records.c.file_path,
+                upload_records.c.user_id,
+                upload_records.c.file_id,
+                upload_records.c.file_sha256,
+            ).where(upload_records.c.status == "indexed")
+        )
         return {
             row["file_path"]: FileOwnership(
                 owner_id=row["user_id"],
@@ -139,43 +129,33 @@ def get_indexed_file_ownership_map() -> dict[str, FileOwnership]:
 
 def get_user_summary_upload_records(user_id: int) -> list[UserSummaryUploadRecord]:
     """读取当前用户可用于摘要的已入库文件记录。"""
-    with get_default_db().engine.connect() as conn:
-        rows = (
-            conn.execute(
-                select(
-                    upload_records.c.file_path,
-                    upload_records.c.file_sha256,
-                )
-                .where(
-                    upload_records.c.user_id == user_id,
-                    upload_records.c.status.in_(["indexed", "duplicate"]),
-                    upload_records.c.file_path.is_not(None),
-                )
-                .order_by(upload_records.c.created_at.asc())
-            )
-            .mappings()
-            .all()
+    rows = get_default_db().fetch_all(
+        select(
+            upload_records.c.file_path,
+            upload_records.c.file_sha256,
         )
+        .where(
+            upload_records.c.user_id == user_id,
+            upload_records.c.status.in_(["indexed", "duplicate"]),
+            upload_records.c.file_path.is_not(None),
+        )
+        .order_by(upload_records.c.created_at.asc())
+    )
     return [UserSummaryUploadRecord(**row) for row in rows]
 
 
 def get_indexed_upload_record(file_id: str) -> IndexedUploadRecord | None:
     """读取已入库文件记录，用于所有权校验后删除。"""
-    with get_default_db().engine.connect() as conn:
-        row = (
-            conn.execute(
-                select(
-                    upload_records.c.file_id,
-                    upload_records.c.user_id,
-                    upload_records.c.file_path,
-                ).where(
-                    upload_records.c.file_id == file_id,
-                    upload_records.c.status == "indexed",
-                )
-            )
-            .mappings()
-            .first()
+    row = get_default_db().fetch_one(
+        select(
+            upload_records.c.file_id,
+            upload_records.c.user_id,
+            upload_records.c.file_path,
+        ).where(
+            upload_records.c.file_id == file_id,
+            upload_records.c.status == "indexed",
         )
+    )
     if row is None:
         return None
     return IndexedUploadRecord(**row)
@@ -185,28 +165,23 @@ def get_indexed_upload_download_record(
     file_id: str,
 ) -> IndexedUploadDownloadRecord | None:
     """读取已入库文件下载信息和上传者姓名。"""
-    with get_default_db().engine.connect() as conn:
-        row = (
-            conn.execute(
-                select(
-                    upload_records.c.file_id,
-                    upload_records.c.user_id,
-                    upload_records.c.file_path,
-                    users.c.user_name,
-                )
-                .select_from(
-                    upload_records.join(
-                        users, upload_records.c.user_id == users.c.user_id
-                    )
-                )
-                .where(
-                    upload_records.c.file_id == file_id,
-                    upload_records.c.status == "indexed",
-                )
-            )
-            .mappings()
-            .first()
+    row = get_default_db().fetch_one(
+        select(
+            upload_records.c.file_id,
+            upload_records.c.user_id,
+            upload_records.c.file_path,
+            users.c.user_name,
         )
+        .select_from(
+            upload_records.join(
+                users, upload_records.c.user_id == users.c.user_id
+            )
+        )
+        .where(
+            upload_records.c.file_id == file_id,
+            upload_records.c.status == "indexed",
+        )
+    )
     if row is None:
         return None
     return IndexedUploadDownloadRecord(**row)
@@ -277,18 +252,13 @@ def update_upload_record(
 def get_processing_upload_records() -> list[ProcessingUploadRecord] | None:
     """读取未到终态的上传记录；查询失败返回 None，禁止据此清理磁盘文件。"""
     try:
-        with get_default_db().engine.connect() as conn:
-            rows = (
-                conn.execute(
-                    select(
-                        upload_records.c.file_id,
-                        upload_records.c.file_sha256,
-                        upload_records.c.file_path,
-                    ).where(upload_records.c.status == "processing")
-                )
-                .mappings()
-                .all()
-            )
+        rows = get_default_db().fetch_all(
+            select(
+                upload_records.c.file_id,
+                upload_records.c.file_sha256,
+                upload_records.c.file_path,
+            ).where(upload_records.c.status == "processing")
+        )
         return [
             ProcessingUploadRecord(
                 file_id=row["file_id"],

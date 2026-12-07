@@ -116,23 +116,21 @@ class PgKeyStore(BaseKeyStore):
         # SECURITY: 拒绝空 session_id，始终执行归属过滤（P1-1 修复）
         if not session_id:
             return None
-        with self._db.engine.connect() as conn:
-            result = conn.execute(
-                select(encryption_sessions_table).where(
-                    encryption_sessions_table.c.key_id == key_id,
-                    encryption_sessions_table.c.expires_at > func.now(),
-                    encryption_sessions_table.c.session_id == session_id,
-                )
+        row = self._db.fetch_one(
+            select(encryption_sessions_table).where(
+                encryption_sessions_table.c.key_id == key_id,
+                encryption_sessions_table.c.expires_at > func.now(),
+                encryption_sessions_table.c.session_id == session_id,
             )
-            row = result.fetchone()
+        )
         if row is None:
             return None
         return EncryptionSessionRecord(
-            key_id=row.key_id,
-            aes_key_enc=row.aes_key_enc,
-            session_id=row.session_id or "",
-            created_at=row.created_at,
-            expires_at=row.expires_at,
+            key_id=row["key_id"],
+            aes_key_enc=row["aes_key_enc"],
+            session_id=row["session_id"] or "",
+            created_at=row["created_at"],
+            expires_at=row["expires_at"],
         )
 
     def remove_session(self, key_id: str) -> None:
@@ -154,8 +152,7 @@ class PgKeyStore(BaseKeyStore):
             return result.rowcount
 
     def count(self) -> int:
-        with self._db.engine.connect() as conn:
-            result = conn.execute(
-                select(func.count()).select_from(encryption_sessions_table)
-            )
-            return result.scalar() or 0
+        return (
+            self._db.scalar(select(func.count()).select_from(encryption_sessions_table))
+            or 0
+        )

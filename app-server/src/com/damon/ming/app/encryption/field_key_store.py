@@ -16,7 +16,7 @@ class PgFieldKeyStore:
 
     def load_or_create(self) -> tuple[bytes, bytes]:
         table = field_encryption_keys_table
-        with self._db.engine.begin() as conn:
+        with self._db.transaction() as conn:
             row = conn.execute(select(table).where(table.c.id == 1)).mappings().first()
             if row is None:
                 statement = pg_insert(table).values(

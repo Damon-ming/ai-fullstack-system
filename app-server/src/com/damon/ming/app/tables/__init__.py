@@ -24,7 +24,7 @@ from src.com.damon.ming.app.tables.upload_tables import create_upload_indexes
 
 def create_all_tables(db_conn) -> None:
     """在同一事务内创建全部表和索引；失败时整体回滚。"""
-    with db_conn.engine.begin() as conn:
+    with db_conn.transaction() as conn:
         metadata.create_all(conn)
         create_account_indexes(conn)
         create_encryption_indexes(conn)

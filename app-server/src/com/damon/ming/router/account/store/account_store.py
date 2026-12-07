@@ -81,11 +81,9 @@ def _login_existing_user(phone: str, password: str) -> int | None:
 
 def get_phone_by_user_id(user_id: int) -> str | None:
     """根据内部用户 ID 查询手机号。"""
-    with _db().engine.connect() as conn:
-        result = conn.execute(users.select().where(users.c.user_id == user_id))
-        row = result.fetchone()
+    row = _db().fetch_one(users.select().where(users.c.user_id == user_id))
     return (
-        get_field_encryptor().decrypt(row.phone, CipherSuite.DATABASE_AES_GCM)
+        get_field_encryptor().decrypt(row["phone"], CipherSuite.DATABASE_AES_GCM)
         if row
         else None
     )
@@ -93,10 +91,7 @@ def get_phone_by_user_id(user_id: int) -> str | None:
 
 def get_name_by_user_id(user_id: int) -> str | None:
     """根据用户编号读取注册姓名，供上传目录命名。"""
-    with _db().engine.connect() as conn:
-        return conn.execute(
-            select(users.c.user_name).where(users.c.user_id == user_id)
-        ).scalar_one_or_none()
+    return _db().scalar(select(users.c.user_name).where(users.c.user_id == user_id))
 
 
 def _verify_user_password(row, password: str) -> None:
@@ -159,28 +154,25 @@ def login_or_register(
 
 def get_user_profile(user_id: int) -> UserProfileRow | None:
     """根据 user_id 查询用户资料。"""
-    with _db().engine.connect() as conn:
-        result = conn.execute(
-            select(
-                users.c.user_id,
-                users.c.user_name,
-                users.c.nickname,
-            ).where(users.c.user_id == user_id)
-        )
-        row = result.fetchone()
+    row = _db().fetch_one(
+        select(
+            users.c.user_id,
+            users.c.user_name,
+            users.c.nickname,
+        ).where(users.c.user_id == user_id)
+    )
     if row is None:
         return None
-    return UserProfileRow(**row._mapping)
+    return UserProfileRow(**row)
 
 
 def update_user_nickname(user_id: int, nickname: str) -> bool:
     """更新用户昵称。返回是否成功。"""
-    with _db().engine.connect() as conn:
-        result = conn.execute(
-            users.update().where(users.c.user_id == user_id).values(nickname=nickname)
-        )
-        conn.commit()
-    return result.rowcount > 0
+    result = _db().execute(
+        users.update().where(users.c.user_id == user_id).values(nickname=nickname),
+        commit=True,
+    )
+    return isinstance(result, int) and result > 0
 
 
 # ---------------------------------------------------------------------------

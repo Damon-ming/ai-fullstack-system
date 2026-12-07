@@ -14,7 +14,9 @@
   - DbConfig:       数据库连接配置（纯数据类，所有字段必填）
   - DbConnection:   连接管理（SQLAlchemy 引擎 + 连接池 + 自动重连）
   - DatabaseError:  数据库技术层异常
-  - query / execute: 底层 SQL 执行工具
+  - fetch_all / fetch_one / scalar: 返回映射行或标量的通用查询工具
+  - query / execute: 返回 tuple 行或执行写入的底层 SQL 工具
+  - transaction:    多语句原子事务，通过 DbConnection.transaction() 使用
   - get_default_db / set_default_db: 默认连接注册表（启动时注入，业务层取用）
 
 不提供（它们属于业务层 app/）：
@@ -22,7 +24,7 @@
   - 表结构迁移 → 暂无（后续独立模块）
 
 用法：
-  from src.com.damon.ming.db import DbConfig, DbConnection, query, execute
+  from src.com.damon.ming.db import DbConfig, DbConnection, fetch_all, execute
 
   cfg = DbConfig(
       host="localhost", port=5432, dbname="mydb", user="pg", password="secret",
@@ -33,15 +35,18 @@
   )
   db = DbConnection(cfg)
   db.initialize()
-  rows = query("SELECT * FROM users WHERE id = %s", (user_id,))
+  rows = fetch_all("SELECT * FROM users WHERE id = %s", (user_id,))
 """
 
 from src.com.damon.ming.db.db_config import DbConfig
 from src.com.damon.ming.db.db_connection import (
     DbConnection,
     execute,
+    fetch_all,
+    fetch_one,
     get_default_db,
     query,
+    scalar,
     set_default_db,
 )
 from src.com.damon.ming.db.errors import DatabaseError
@@ -51,7 +56,10 @@ __all__ = [
     "DbConfig",
     "DbConnection",
     "execute",
+    "fetch_all",
+    "fetch_one",
     "get_default_db",
     "query",
+    "scalar",
     "set_default_db",
 ]
