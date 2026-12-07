@@ -19,8 +19,6 @@
   - BaseKeyStore 实现 (同目录)          — 持久化后端
 """
 
-from __future__ import annotations
-
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
