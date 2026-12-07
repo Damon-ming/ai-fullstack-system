@@ -459,6 +459,15 @@ pip install -r requirements.txt
 python -m src.com.damon.ming.main
 ```
 
+#### Python 模型与公共能力复用
+
+- API 请求模型继承 `src/com/damon/ming/schemas/request.py` 中的 `BaseBizRequest`，保留统一的 `extra="forbid"` 配置；不要为单个请求重复定义基础配置。
+- API 响应模型按成功或失败类型继承 `src/com/damon/ming/schemas/response.py` 中的 `BaseSuccessResponse[T]` 或 `BaseFailedResponse[T]`；无业务结果时使用对应的 `EmptySuccessResponse` / `EmptyFailedResponse`。不要在路由或 feature 中重新包装一套响应信封。
+- 请求字段按实际业务约束使用 Pydantic 的 `Field(max_length=..., pattern=...)` 等声明式约束；只有声明式约束不足以表达时才使用 `field_validator`。不要添加没有业务依据的限制，也不要重复实现已有的校验。
+- dataclass bean 默认采用关键字参数构造（`kw_only=True`），避免调用方依赖字段位置。不可变的值对象、配置对象和快照使用 `frozen=True`；确实需要修改状态的对象保持可变，不为统一形式强行冻结。
+- 仅在 dataclass 需要执行构造后的规范化、派生字段计算或对象不变量校验时实现 `__post_init__`；没有这些需求时不添加空方法。Pydantic 请求校验优先使用字段约束和 `field_validator`，不要把同一校验重复放到 `__post_init__`。
+- 新增通用逻辑前先检查项目已有的 `util`、`security` 和公共模块。通用格式解析、编码、时间等技术能力复用 `util`；密码学、签名、随机令牌等安全能力复用 `security`；已有业务公共能力通过其所属模块复用。确需新增时放在职责合适的公共模块，避免调用方各自复制实现；`util` 和 `security` 不应反向依赖具体业务模块。
+
 ### 前端（web-app）
 
 ```bash
