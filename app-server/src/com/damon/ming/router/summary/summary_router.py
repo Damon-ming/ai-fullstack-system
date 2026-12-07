@@ -6,6 +6,8 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
+from src.com.damon.ming.i18n import t
+from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.summary.schema.response import SummaryResult
@@ -52,7 +54,7 @@ async def summarize_user_files(request: Request):
         if not records:
             return EmptyFailedResponse.from_error(
                 code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-                error_msg="当前用户没有可用于摘要的已上传文件",
+                error_msg=t(I18nKey.SUMMARY_NO_FILES),
             )
 
         async with asyncio.timeout(summary_runtime.config.execution_timeout_seconds):
@@ -65,12 +67,12 @@ async def summarize_user_files(request: Request):
         if summary is None:
             return EmptyFailedResponse.from_error(
                 code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-                error_msg="没有找到可读取的已上传文件",
+                error_msg=t(I18nKey.SUMMARY_NO_READABLE_FILES),
             )
         if not summary:
             return EmptyFailedResponse.from_error(
                 code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-                error_msg="文件内容为空或无法解析，暂时无法生成摘要",
+                error_msg=t(I18nKey.SUMMARY_CONTENT_UNAVAILABLE),
             )
 
         logger.info(
@@ -94,7 +96,7 @@ async def summarize_user_files(request: Request):
         )
         return EmptyFailedResponse.from_error(
             code=ErrorCode.CHAT.TIMEOUT,
-            error_msg="文件摘要处理超时，请稍后重试",
+            error_msg=t(I18nKey.SUMMARY_TIMEOUT),
         )
     except Exception as exc:
         logger.exception("用户文件摘要失败 | user_id=%s", user_id)

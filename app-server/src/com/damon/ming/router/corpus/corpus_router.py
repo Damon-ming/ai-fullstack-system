@@ -22,6 +22,8 @@ from src.com.damon.ming.app.thread_pools import (
 from src.com.damon.ming.background import BackgroundTaskContext, background_task
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
+from src.com.damon.ming.i18n import t
+from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.corpus.schema.request import (
@@ -185,12 +187,20 @@ async def _delete_owned_corpus_file(
     """删除一个当前用户上传且已入库的文件。"""
     record = await UploadService.get_indexed_upload_record(file_id)
     if record is None or record.user_id != user_id:
-        return False, "文件不存在或无权删除", ErrorCode.AUTH.INVALID_SESSION
+        return (
+            False,
+            t(I18nKey.CORPUS_FILE_NOT_FOUND_OR_FORBIDDEN),
+            ErrorCode.AUTH.INVALID_SESSION,
+        )
 
     file_path = Path(record.file_path).resolve()
     corpus_dir = Path(request.app.state.config.system_config.corpus_dir).resolve()
     if not file_path.is_relative_to(corpus_dir):
-        return False, "文件路径无效", ErrorCode.UPLOAD.UPLOAD_FAILED
+        return (
+            False,
+            t(I18nKey.CORPUS_FILE_PATH_INVALID),
+            ErrorCode.UPLOAD.UPLOAD_FAILED,
+        )
 
     choreographer = request.app.state.ai.rag.choreographer
     index = choreographer.knowledge_index_service
@@ -200,11 +210,15 @@ async def _delete_owned_corpus_file(
     if deleted_vectors <= 0:
         return (
             False,
-            "向量索引未删除，已保留磁盘文件",
+            t(I18nKey.CORPUS_VECTOR_DELETE_FAILED),
             ErrorCode.UPLOAD.UPLOAD_FAILED,
         )
     if not UploadFileStorage.remove_file(file_path):
-        return False, "删除文件失败，请重试", ErrorCode.UPLOAD.UPLOAD_FAILED
+        return (
+            False,
+            t(I18nKey.CORPUS_FILE_DELETE_FAILED),
+            ErrorCode.UPLOAD.UPLOAD_FAILED,
+        )
     await UploadService.update_upload_record(
         file_id,
         status="deleted",
@@ -266,7 +280,7 @@ async def download_corpus_file(file_id: str, request: Request):
     if record is None:
         return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
-            error_msg="文件不存在或不可下载",
+            error_msg=t(I18nKey.CORPUS_FILE_NOT_DOWNLOADABLE),
         )
 
     file_path = Path(record.file_path).resolve()
@@ -274,7 +288,7 @@ async def download_corpus_file(file_id: str, request: Request):
     if not file_path.is_relative_to(corpus_dir) or not file_path.is_file():
         return EmptyFailedResponse.from_error(
             code=ErrorCode.UPLOAD.UPLOAD_FAILED,
-            error_msg="文件不存在或路径无效",
+            error_msg=t(I18nKey.CORPUS_FILE_PATH_INVALID),
         )
 
     disk_name = _UUID_PREFIX.sub("", file_path.name)

@@ -1,0 +1,16 @@
+{
+  "name": "@ming/biz-common-net-messages",
+  "version": "0.0.1",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./locales": "./src/locales/resources.ts",
+    "./locales/en-US.json": "./src/locales/en-US.json",
+    "./locales/zh-CN.json": "./src/locales/zh-CN.json",
+    "./locales/zh-HK.json": "./src/locales/zh-HK.json"
+  },
+  "dependencies": {
+    "@ming/biz-common-net-api": "workspace:*",
+    "@ming/i18n": "workspace:*"
+  }
+}

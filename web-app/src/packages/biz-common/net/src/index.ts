@@ -4,10 +4,6 @@ export { VERSION } from "../../../../version";
 export { createCommonHeaderInterceptor } from "./header/common-header-interceptor";
 export { setLanguageGetter } from "./header/language-getter";
 export {
-  createEncryptionInterceptors,
-  decryptSsePayload,
-} from "./encryption/encryption-interceptor";
-export {
   ENCRYPTION_VERSION,
   SIGNATURE_VERSION,
 } from "./encryption/encryption-types";
@@ -18,7 +14,15 @@ export { generateNonce } from "@ming/core-encryption";
 export type { EncryptedResult } from "./encryption/encryption-types";
 
 export * from "./shared/types";
-export * from "./sse/types";
+export type {
+  SseMessageInterceptor,
+  SseStreamOptions,
+  SseStreamCallbacks,
+  SseResponseHeadersInterceptor,
+  SseGlobalMessageInterceptor,
+  SseStreamStatus,
+  SseFinalState,
+} from "./sse/types";
 export * from "./restful/types";
 
 // 错误码 —— 与后端 error_codes.py / server_error.py 对齐
@@ -39,15 +43,6 @@ export {
   getBusiness,
   getDetail,
 } from "./error-code";
-
-// 错误消息 & 辅助函数
-export {
-  ERROR_MESSAGES,
-  HTTP_STATUS_MESSAGES,
-  getHttpStatusMessage,
-  getServerSafeMessage,
-  getErrorMessage,
-} from "./error-messages";
 
 // 错误映射器
 export {

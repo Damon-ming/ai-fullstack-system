@@ -111,11 +111,8 @@ export class SseParser<T = any> {
       return {
         status: "error",
         error: this.errorPayload ?? {
+          source: "client",
           code: ClientErrorCode.NET_UNREACHABLE,
-          data: {
-            error_msg: "CLIENT:SSE_STREAM_UNAVAILABLE",
-            result: null,
-          },
         },
       };
     } finally {

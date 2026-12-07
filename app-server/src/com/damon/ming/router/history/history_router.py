@@ -69,7 +69,10 @@ def list_history(
             data=BaseBizSuccessData(result=data),
         )
     except InvalidHistoryCursor as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        raise HTTPException(
+            status_code=400,
+            detail=t(I18nKey.HISTORY_CURSOR_INVALID),
+        ) from e
     except Exception as e:
         logger.exception("历史记录列表查询失败")
         return EmptyFailedResponse.from_error(
@@ -140,7 +143,10 @@ def get_history(
             data=BaseBizSuccessData(result=detail),
         )
     except InvalidHistoryCursor as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        raise HTTPException(
+            status_code=400,
+            detail=t(I18nKey.HISTORY_CURSOR_INVALID),
+        ) from e
     except Exception as e:
         logger.exception("历史记录详情查询失败")
         return EmptyFailedResponse.from_error(
@@ -172,7 +178,10 @@ def pin_history(
                 error_msg=t(I18nKey.HISTORY_NOT_FOUND),
             )
         if result == PinHistoryResult.LIMIT_REACHED:
-            raise HTTPException(status_code=409, detail="最多置顶 30 个会话")
+            raise HTTPException(
+                status_code=409,
+                detail=t(I18nKey.HISTORY_PIN_LIMIT_REACHED),
+            )
         return BaseSuccessResponse[HistoryPinData](
             code=ErrorCode.OK,
             data=BaseBizSuccessData(

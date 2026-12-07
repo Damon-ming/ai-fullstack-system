@@ -28,10 +28,11 @@ export class BizSseClient {
   configure(
     config: Pick<
       BizHttpClientConfig,
-      "sseResponseHeadersInterceptors" | "sseMessageInterceptors" | "sseDecryptData"
+      "sseResponseHeadersInterceptors" | "sseMessageInterceptors"
     >,
+    decryptData?: SseDecryptData,
   ) {
-    this.decryptData = config.sseDecryptData;
+    this.decryptData = decryptData;
     this.responseHeadersInterceptors = config.sseResponseHeadersInterceptors
       ? Array.isArray(config.sseResponseHeadersInterceptors)
         ? config.sseResponseHeadersInterceptors
@@ -100,12 +101,9 @@ export class BizSseClient {
       validateMessage,
       messageInterceptors,
       onResponseHeaders,
-      decryptData,
       ...transportOptions
     } = opts;
     const localInterceptors = this.normalizeInterceptors(messageInterceptors);
-    // 单次调用可覆盖全局配置；两者都无则不解密（明文链路）
-    const effectiveDecryptData = decryptData ?? this.decryptData;
 
     try {
       // ── 1. 建立连接 ─────────────────────────────────────────
@@ -127,11 +125,8 @@ export class BizSseClient {
       const reader = response.body?.getReader();
       if (!reader) {
         const error: BizApiErrorResponse = {
+          source: "client",
           code: ClientErrorCode.CONFIG_ERR,
-          data: {
-            error_msg: "CLIENT:SSE_READER_UNAVAILABLE",
-            result: null,
-          },
         };
         this.emitStatus(callbacks, "transport-error");
         this.safeOnError(callbacks, error);
@@ -142,7 +137,7 @@ export class BizSseClient {
       this.emitStatus(callbacks, "connected");
       const parser = new SseParser<T>(callbacks, {
         parse,
-        decryptData: effectiveDecryptData,
+        decryptData: this.decryptData,
         validateMessage,
         globalInterceptors: this.messageInterceptors,
         localInterceptors,
@@ -152,7 +147,9 @@ export class BizSseClient {
       const mapped = formatSseException(error);
       this.emitStatus(
         callbacks,
-        mapped.code === ClientErrorCode.CONFIG_CANCEL ? "aborted" : "transport-error",
+        mapped.code === ClientErrorCode.CONFIG_CANCEL
+          ? "aborted"
+          : "transport-error",
       );
       this.safeOnError(callbacks, mapped);
       return { status: "error", error: mapped };
@@ -165,7 +162,9 @@ export class BizSseClient {
     messageInterceptors: SseStreamOptions<any>["messageInterceptors"],
   ): SseMessageInterceptor[] {
     if (!messageInterceptors) return [];
-    return Array.isArray(messageInterceptors) ? messageInterceptors : [messageInterceptors];
+    return Array.isArray(messageInterceptors)
+      ? messageInterceptors
+      : [messageInterceptors];
   }
 
   private async runHeaderInterceptors(response: Response): Promise<void> {
@@ -184,7 +183,10 @@ export class BizSseClient {
     }
   }
 
-  private emitStatus(callbacks: SseStreamCallbacks, status: SseStreamStatus): void {
+  private emitStatus(
+    callbacks: SseStreamCallbacks,
+    status: SseStreamStatus,
+  ): void {
     try {
       callbacks.onStatus?.(status);
     } catch (error) {
@@ -192,7 +194,10 @@ export class BizSseClient {
     }
   }
 
-  private safeOnError(callbacks: SseStreamCallbacks, error: BizApiErrorResponse): void {
+  private safeOnError(
+    callbacks: SseStreamCallbacks,
+    error: BizApiErrorResponse,
+  ): void {
     try {
       callbacks.onError?.(error);
     } catch (callbackError) {

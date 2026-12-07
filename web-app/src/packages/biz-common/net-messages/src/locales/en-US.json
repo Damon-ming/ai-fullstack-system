@@ -1,0 +1,10 @@
+{
+  "error": {
+    "timeout": "Request timed out. Please try again later.",
+    "unreachable": "Unable to connect to the service. Please try again later.",
+    "cancelled": "Request cancelled.",
+    "requestFailed": "Request failed. Please try again.",
+    "httpStatus": "Request failed (HTTP {{status}}).",
+    "rateLimited": "Too many requests. Please try again later."
+  }
+}

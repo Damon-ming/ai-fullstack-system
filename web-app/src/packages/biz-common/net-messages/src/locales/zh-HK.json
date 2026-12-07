@@ -1,0 +1,10 @@
+{
+  "error": {
+    "timeout": "請求逾時，請稍後重試。",
+    "unreachable": "無法連接至服務，請稍後重試。",
+    "cancelled": "請求已取消。",
+    "requestFailed": "請求失敗，請重試。",
+    "httpStatus": "請求失敗（HTTP {{status}}）。",
+    "rateLimited": "請求過於頻繁，請稍後重試。"
+  }
+}

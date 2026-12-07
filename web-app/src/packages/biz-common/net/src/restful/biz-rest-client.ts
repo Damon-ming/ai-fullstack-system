@@ -12,7 +12,6 @@ import {
   buildHttpCodeError,
   formatAxiosException,
 } from "../shared/error-mapper";
-import { getServerSafeMessage } from "../error-messages";
 
 const log = createLogger("net/restful");
 const DEFAULT_TIMEOUT = 10000;
@@ -59,22 +58,20 @@ export class BizRestClient {
         if (isSuccess(code)) {
           successRes = { code, data };
         } else {
-          // 服务端业务失败码 → 确保 data.error_msg 有值
-          // 优先级：data.error_msg（服务端原始描述）> getServerSafeMessage（子系统兜底文案）
+          // API 业务错误只透传服务端状态与词条，不由网络层生成文案。
           const failureData = data as unknown as
             | Record<string, unknown>
             | null
             | undefined;
-          const errorMsg =
-            failureData &&
-            typeof failureData === "object" &&
-            typeof failureData.error_msg === "string"
-              ? failureData.error_msg
-              : getServerSafeMessage(code);
           errRes = {
+            source: "server",
             code,
             data: {
-              error_msg: errorMsg,
+              ...(failureData &&
+              typeof failureData === "object" &&
+              typeof failureData.error_msg === "string"
+                ? { error_msg: failureData.error_msg }
+                : {}),
               result: (failureData?.result as F | null | undefined) ?? null,
             } as BizApiFailedData<F>,
           };

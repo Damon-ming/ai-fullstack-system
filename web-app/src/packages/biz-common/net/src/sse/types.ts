@@ -37,11 +37,6 @@ export interface SseStreamOptions<T = any> extends SseRequestOptions {
   /** 消息解析函数，默认 JSON.parse；传 false 则给原始字符串 */
   parse?: ((raw: string) => T) | false;
   /**
-   * 事件 data 解密钩子（可选）。
-   * 优先级高于 parse：配置后 data 字段统一先解密再交给校验/拦截器。
-   */
-  decryptData?: SseDecryptData;
-  /**
    * 业务消息校验（可选）：判断解析后的消息是否为业务错误
    * 对齐 restful 的 code 解析；不配置则所有消息都走 onMessage
    */

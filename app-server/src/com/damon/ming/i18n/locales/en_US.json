@@ -22,6 +22,23 @@
   "upload.content_invalid": "File content does not match its extension or the format is invalid",
   "upload.parse_failed": "Cannot parse file: {filename}",
   "upload.vector_db_error": "Vector DB ingestion failed, file not found",
+  "upload.process_failed": "File processing failed. Please try again.",
+
+  "account.device_info_invalid": "Valid X-Client-UA device information is missing",
+  "account.phone_password_mismatch": "Phone number or password is incorrect",
+  "account.name_required": "A name is required for first-time registration",
+  "account.user_not_found": "User not found",
+
+  "corpus.file_not_found_or_forbidden": "File not found or you do not have permission to delete it",
+  "corpus.file_path_invalid": "File path is invalid",
+  "corpus.vector_delete_failed": "Vector index was not deleted; the file was kept on disk",
+  "corpus.file_delete_failed": "File deletion failed. Please try again.",
+  "corpus.file_not_downloadable": "File not found or unavailable for download",
+
+  "summary.no_files": "You have no uploaded files available to summarize",
+  "summary.no_readable_files": "No readable uploaded files were found",
+  "summary.content_unavailable": "The file is empty or could not be parsed, so a summary cannot be generated",
+  "summary.timeout": "File summarization timed out. Please try again later.",
 
   "auth.missing_session": "Missing session identifier",
   "auth.missing_token": "Missing authentication token",
@@ -32,6 +49,8 @@
   "history.not_found": "History record not found",
   "history.no_permission": "History record not found or no permission to delete",
   "history.conversation_in_progress": "This conversation is still generating and cannot be deleted yet",
+  "history.cursor_invalid": "The history pagination cursor is invalid",
+  "history.pin_limit_reached": "You can pin up to 30 conversations",
 
   "encrypt.unsupported_version": "Unsupported encryption version: {version}, supported: {supported}",
   "encrypt.decryption_failed": "Decryption failed",

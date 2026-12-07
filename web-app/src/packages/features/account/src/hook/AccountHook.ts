@@ -10,6 +10,8 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { createLogger } from "@ming/core-log";
+import { i18n } from "@ming/i18n";
+import { getNetMessage } from "@ming/biz-common-net-messages";
 import {
   login as loginApi,
   fetchProfile,
@@ -27,8 +29,12 @@ const log = createLogger("account/hook");
 
 function getAccountErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error) return error.message;
-  if (error && typeof error === "object" && "data" in error) {
-    const data = error.data;
+  if (error && typeof error === "object") {
+    const data = "data" in error ? error.data : undefined;
+    const status = error as {
+      source?: "server" | "http" | "client";
+      code?: number;
+    };
     if (
       data &&
       typeof data === "object" &&
@@ -37,6 +43,8 @@ function getAccountErrorMessage(error: unknown, fallback: string): string {
     ) {
       return data.error_msg;
     }
+    const networkMessage = getNetMessage(status.source, status.code);
+    if (networkMessage) return networkMessage;
   }
   return fallback;
 }
@@ -235,7 +243,10 @@ export function useLoginPageHook(
       setStatus("success");
       onSuccess();
     } catch (err: unknown) {
-      const message = getAccountErrorMessage(err, "登录失败，请稍后重试");
+      const message = getAccountErrorMessage(
+        err,
+        i18n.t("error.requestFailed", { ns: "net-messages" }),
+      );
       if (err instanceof Error) {
         log.error("登录失败", err);
       } else {

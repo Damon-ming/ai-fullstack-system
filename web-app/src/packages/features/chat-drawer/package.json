@@ -15,6 +15,7 @@
     "@ming/feature-history-api": "workspace:*",
     "@ming/feature-account-api": "workspace:*",
     "@ming/feature-upload-api": "workspace:*",
+    "@ming/biz-common-net-messages": "workspace:*",
     "@ming/i18n": "workspace:*",
     "@ming/ui-common": "workspace:*"
   },

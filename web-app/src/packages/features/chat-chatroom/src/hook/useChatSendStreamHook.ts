@@ -1,10 +1,11 @@
 // web-app/src/packages/features/chat-chatroom/src/hook/useChatSendStreamHook.ts
 import { useChatMessageStore } from "@ming/store/biz/chat-state";
 import { useHistoryStore } from "@ming/store/biz/history-state";
-import { streamChatRoomMessage, ClientErrorCode, ErrorCode } from "../api";
+import { streamChatRoomMessage } from "../api";
 import type { ChatDoneData, ChatRoomRequest, ChatStartData } from "../api";
 import { useTranslation } from "@ming/i18n";
 import { createLogger } from "@ming/core-log";
+import { getNetMessage } from "@ming/biz-common-net-messages";
 
 const log = createLogger("chat-chatroom/hook/sendStream");
 
@@ -20,32 +21,22 @@ export function formatMessageTime(unixSeconds: number | undefined): string {
 }
 
 /**
- * 解析用户可见的错误文案。
- * - 客户端侧错误（网络异常等）：服务端没有对应记录，用本地化文案，
- *   避免把内部 CLIENT: 标记展示给用户
- * - 服务端错误：优先用服务端脱敏文案，缺失时才用本地化兜底
+ * Feature 层组合服务端 API 文案或网络状态对应的本地化词条。
+ * 服务端业务错误优先展示服务端返回的安全文案；客户端/HTTP 状态交给 net-messages 映射。
  */
 export function resolveChatErrorMessage(
   error: {
+    source?: "server" | "http" | "client";
     code?: number;
     data?: { error_msg?: string } | null;
   },
-  fallbacks: { network: string; rateLimited: string; server: string },
+  fallbacks: { server: string },
 ): string {
-  if (
-    error.code === 429 ||
-    error.code === ErrorCode.SYSTEM.RATE_LIMITED
-  ) {
-    return fallbacks.rateLimited;
-  }
-  if (
-    error.code === ClientErrorCode.NET_TIMEOUT ||
-    error.code === ClientErrorCode.NET_UNREACHABLE ||
-    error.code === ClientErrorCode.CONFIG_ERR
-  ) {
-    return fallbacks.network;
-  }
-  return error.data?.error_msg || fallbacks.server;
+  return (
+    error.data?.error_msg ??
+    getNetMessage(error.source, error.code) ??
+    fallbacks.server
+  );
 }
 
 /** SSE 流式请求（默认使用） */
@@ -118,7 +109,8 @@ export function useChatSendStreamHook() {
 
             if (eventType === "start") {
               // 记录本次轮次元信息，挂到 assistant 消息上供 UI 展示
-              const startData = (payload.data as { result: ChatStartData }).result;
+              const startData = (payload.data as { result: ChatStartData })
+                .result;
               log.debug("sendStream start metadata", {
                 turnId: startData.turnId,
               });
@@ -143,7 +135,8 @@ export function useChatSendStreamHook() {
               );
             } else if (eventType === "reasoning") {
               // 推理过程分片 —— 累加到 reasoning 字段，不干扰正文
-              const data = (payload.data as { result: { content: string } }).result;
+              const data = (payload.data as { result: { content: string } })
+                .result;
               const reasoning = data.content || "";
               if (reasoning) {
                 setMessages((prev) =>
@@ -160,7 +153,8 @@ export function useChatSendStreamHook() {
                 );
               }
             } else if (eventType === "delta") {
-              const data = (payload.data as { result: { content: string } }).result;
+              const data = (payload.data as { result: { content: string } })
+                .result;
               const delta = data.content || "";
               // 首包为空时不翻转 firstChunk，保留"正在思考中..."占位，避免闪烁
               if (firstChunk) {
@@ -194,7 +188,8 @@ export function useChatSendStreamHook() {
               }
             } else if (eventType === "done") {
               streamFinished = true;
-              const doneData = (payload.data as { result: ChatDoneData }).result;
+              const doneData = (payload.data as { result: ChatDoneData })
+                .result;
               setMessages((prev) =>
                 prev.map((msg) =>
                   msg.id === assistantMsgId
@@ -217,12 +212,12 @@ export function useChatSendStreamHook() {
               return;
             }
             const message = resolveChatErrorMessage(error, {
-              network: t("error.network"),
-              rateLimited: t("error.rateLimited"),
               server: t("error.streamFailed"),
             });
             const failedConversationId = (
-              error.data as { result?: { conversationId?: string | null } | null } | undefined
+              error.data as
+                | { result?: { conversationId?: string | null } | null }
+                | undefined
             )?.result?.conversationId;
             if (failedConversationId && !activeConversationId) {
               setActiveConversationId(failedConversationId);
@@ -252,10 +247,12 @@ export function useChatSendStreamHook() {
           e instanceof Error
             ? e.message
             : resolveChatErrorMessage(
-                e as { code: number; data?: { error_msg?: string } },
+                e as {
+                  source?: "server" | "http" | "client";
+                  code: number;
+                  data?: { error_msg?: string };
+                },
                 {
-                  network: t("error.network"),
-                  rateLimited: t("error.rateLimited"),
                   server: t("error.sendFailed"),
                 },
               );

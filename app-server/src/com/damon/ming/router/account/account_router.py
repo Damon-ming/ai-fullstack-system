@@ -29,6 +29,8 @@ from src.com.damon.ming.app.thread_pools import (
     run_in_pool,
 )
 from src.com.damon.ming.exception.error_codes import ErrorCode
+from src.com.damon.ming.i18n import t
+from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.middleware.ua_fingerprint import (
@@ -82,7 +84,7 @@ async def login(body: LoginRequest, request: Request):
     ):
         return EmptyFailedResponse.from_error(
             code=ErrorCode.VALIDATION.PARAM_FORMAT,
-            error_msg="缺少有效的 X-Client-UA 设备信息",
+            error_msg=t(I18nKey.ACCOUNT_DEVICE_INFO_INVALID),
         )
 
     # 1. 登录或自动注册
@@ -99,12 +101,12 @@ async def login(body: LoginRequest, request: Request):
         if str(e) == "PHONE_PASSWORD_MISMATCH":
             return EmptyFailedResponse.from_error(
                 code=ErrorCode.ACCOUNT.PHONE_PASSWORD_MISMATCH,
-                error_msg="手机号或密码错误",
+                error_msg=t(I18nKey.ACCOUNT_PHONE_PASSWORD_MISMATCH),
             )
         if str(e) == "NAME_REQUIRED":
             return EmptyFailedResponse.from_error(
                 code=ErrorCode.VALIDATION.PARAM_FORMAT,
-                error_msg="首次注册需要填写姓名",
+                error_msg=t(I18nKey.ACCOUNT_NAME_REQUIRED),
             )
         raise
 
@@ -170,7 +172,7 @@ async def get_profile(request: Request):
     if user is None:
         return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
-            error_msg="用户不存在",
+            error_msg=t(I18nKey.ACCOUNT_USER_NOT_FOUND),
         )
 
     return BaseSuccessResponse[ProfileResponseData](
@@ -205,7 +207,7 @@ async def update_profile(body: UpdateProfileRequest, request: Request):
     if not updated:
         return EmptyFailedResponse.from_error(
             code=ErrorCode.AUTH.INVALID_SESSION,
-            error_msg="用户不存在",
+            error_msg=t(I18nKey.ACCOUNT_USER_NOT_FOUND),
         )
 
     logger.info("用户资料已更新 | user_id=%s nickname=%s", client.user_id, nickname)

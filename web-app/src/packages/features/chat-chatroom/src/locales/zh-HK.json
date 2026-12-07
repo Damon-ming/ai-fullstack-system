@@ -29,8 +29,6 @@
   },
   "error": {
     "streamFailed": "流式請求失敗",
-    "sendFailed": "訊息發送失敗，請稍後重試",
-    "network": "網絡異常，請檢查網絡連接後重試",
-    "rateLimited": "請求較多，請稍後重試。"
+    "sendFailed": "訊息發送失敗，請稍後重試"
   }
 }

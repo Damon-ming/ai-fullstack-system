@@ -5,7 +5,6 @@ import type { HttpClientConfig } from "@ming/core-network";
 import type {
   SseResponseHeadersInterceptor,
   SseGlobalMessageInterceptor,
-  SseDecryptData,
 } from "../sse/types";
 
 /**
@@ -25,11 +24,6 @@ export interface BizHttpClientConfig extends HttpClientConfig {
     | SseGlobalMessageInterceptor[];
   /** 是否启用全局请求/响应加密（默认 false） */
   enableEncryption?: boolean;
-  /**
-   * SSE 事件 data 解密钩子（可选）。
-   * 仅 enableEncryption 时有意义；未配置则 SSE 按明文解析。
-   */
-  sseDecryptData?: SseDecryptData;
   /** 是否启用全局日志拦截器（打印请求/响应详情，仅 debug 环境使用） */
   enableLogging?: boolean;
 }
@@ -50,7 +44,8 @@ export interface BizApiSuccessData<T = any> {
 
 /** 失败响应 data：公共错误字段 + 可选的具体错误 result。 */
 export interface BizApiFailedData<T = any> {
-  error_msg: string;
+  /** API 文案由服务端提供；纯客户端/HTTP 状态不在网络层合成文案。 */
+  error_msg?: string;
   result: T | null;
 }
 
@@ -61,16 +56,11 @@ export interface BizApiSuccessResponse<T = any> {
 }
 
 /**
- * 前端统一错误响应 —— 由 BizRestClient.requestWrap 构造。
- *
- * 错误信息优先级（统一在 data.error_msg），业务错误详情放在 data.result：
- *   1. 服务端 data.error_msg（原始错误描述）
- *   2. HTTP 状态码文案（服务端未返回结构化 body 时）
- *   3. 客户端兜底文案（网络异常等纯客户端场景，带 CLIENT: 前缀）
- *
- * data 是服务端原始响应体，error_msg 由 requestWrap 统一填充。
+ * 前端统一错误状态。source 区分服务端业务文案、HTTP 状态和纯客户端状态。
+ * 网络层不生成用户可见的错误词条；服务端错误保留 data.error_msg。
  */
 export interface BizApiErrorResponse<ErrData = any> {
+  source: "server" | "http" | "client";
   code: number;
   data?: BizApiFailedData<ErrData> | null;
 }

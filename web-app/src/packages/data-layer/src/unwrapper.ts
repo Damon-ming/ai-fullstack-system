@@ -1,5 +1,6 @@
 // src/packages/data-layer/src/unwrapper.ts
 import type { BizResult } from "@ming/biz-common-net-api";
+import { ClientErrorCode } from "@ming/biz-common-net-api";
 import type { DataApiResponse, DataLayerError } from "./types";
 
 /**
@@ -28,10 +29,7 @@ export async function unwrapBizResult<T = any, F = any>(
   // 兜底防御
   // eslint-disable-next-line @typescript-eslint/no-throw-literal -- 结构化业务错误对象，非 Error 实例
   throw {
-    code: -1,
-    data: {
-      error_msg: "CLIENT:Unknown data layer error: Both res and err are null",
-      result: null,
-    },
+    source: "client",
+    code: ClientErrorCode.CONFIG_ERR,
   } as DataLayerError<F>;
 }

@@ -1,3 +1,4 @@
+// web-app/src/packages/i18n/src/resources.ts
 /**
  * 汇总所有 feature 模块的词条资源。
  * 每个模块在 locales/resources.ts 中定义自己的类型，在此合并。
@@ -11,14 +12,16 @@ import type { ChatPageResources } from "../../features/chat/src/locales/resource
 import type { ChatChatroomResources } from "../../features/chat-chatroom/src/locales/resources";
 import type { SearchResources } from "../../features/search/src/locales/resources";
 import type { CorpusResources } from "../../features/corpus/src/locales/resources";
+import type { NetMessagesResources } from "../../biz-common/net-messages/src/locales/resources";
 
 export interface AppResources {
-  account: AccountResources;
+  "account": AccountResources;
   "chat-drawer": ChatDrawerResources;
   "chat-page": ChatPageResources;
   "chat-chatroom": ChatChatroomResources;
-  search: SearchResources;
-  corpus: CorpusResources;
+  "search": SearchResources;
+  "corpus": CorpusResources;
+  "net-messages": NetMessagesResources;
 }
 
 // TypeScript 允许重新打开一个已存在模块的接口并往里加东西，

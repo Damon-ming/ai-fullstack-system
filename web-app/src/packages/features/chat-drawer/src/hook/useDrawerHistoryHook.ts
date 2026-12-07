@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useTranslation } from "@ming/i18n";
 import { useHistory, useSelectConversation } from "@ming/feature-history-api";
 import { useHistoryStore } from "@ming/store/biz/history-state";
+import { getNetMessage } from "@ming/biz-common-net-messages";
 
 export function useDrawerHistoryHook() {
   const { t } = useTranslation("chat-drawer");
@@ -35,12 +36,18 @@ export function useDrawerHistoryHook() {
       // 只在服务端确认删除后清空当前会话，避免拒绝删除时丢失本地上下文。
       if (activeConversationId === id) setActiveConversationId(null);
     } catch (error) {
-      const payload = (error as { data?: { error_msg?: unknown } })?.data;
-      setDeleteError(
-        typeof payload?.error_msg === "string"
-          ? payload.error_msg
-          : t("history.deleteFailed"),
-      );
+      const failure = error as {
+        source?: "server" | "http" | "client";
+        code?: number;
+        data?: { error_msg?: unknown } | null;
+      };
+      const serverMessage = failure.data?.error_msg;
+      const message =
+        typeof serverMessage === "string"
+          ? serverMessage
+          : (getNetMessage(failure.source, failure.code) ??
+            t("history.deleteFailed"));
+      setDeleteError(message);
     }
   };
 

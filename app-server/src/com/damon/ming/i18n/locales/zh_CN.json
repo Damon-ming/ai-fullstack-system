@@ -22,6 +22,23 @@
   "upload.content_invalid": "文件内容与扩展名不匹配或格式无效",
   "upload.parse_failed": "无法解析文件: {filename}",
   "upload.vector_db_error": "向量库入库结果异常，未找到该文件",
+  "upload.process_failed": "文件处理失败，请重试",
+
+  "account.device_info_invalid": "缺少有效的 X-Client-UA 设备信息",
+  "account.phone_password_mismatch": "手机号或密码错误",
+  "account.name_required": "首次注册需要填写姓名",
+  "account.user_not_found": "用户不存在",
+
+  "corpus.file_not_found_or_forbidden": "文件不存在或无权删除",
+  "corpus.file_path_invalid": "文件路径无效",
+  "corpus.vector_delete_failed": "向量索引未删除，已保留磁盘文件",
+  "corpus.file_delete_failed": "删除文件失败，请重试",
+  "corpus.file_not_downloadable": "文件不存在或不可下载",
+
+  "summary.no_files": "当前用户没有可用于摘要的已上传文件",
+  "summary.no_readable_files": "没有找到可读取的已上传文件",
+  "summary.content_unavailable": "文件内容为空或无法解析，暂时无法生成摘要",
+  "summary.timeout": "文件摘要处理超时，请稍后重试",
 
   "auth.missing_session": "缺少会话标识",
   "auth.missing_token": "缺少认证令牌",
@@ -32,6 +49,8 @@
   "history.not_found": "历史记录不存在",
   "history.no_permission": "历史记录不存在或无权限删除",
   "history.conversation_in_progress": "对话正在生成中，暂时无法删除",
+  "history.cursor_invalid": "历史记录分页游标无效",
+  "history.pin_limit_reached": "最多置顶 30 个会话",
 
   "encrypt.unsupported_version": "不支持的加密版本: {version}，支持: {supported}",
   "encrypt.decryption_failed": "解密失败",

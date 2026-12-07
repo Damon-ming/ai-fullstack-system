@@ -115,9 +115,6 @@ importers:
       '@ming/core-util':
         specifier: workspace:*
         version: link:../../core/util
-      '@ming/i18n':
-        specifier: workspace:*
-        version: link:../../i18n
       axios:
         specifier: ^1.7.7
         version: 1.20.0(debug@4.4.3)
@@ -130,6 +127,15 @@ importers:
       '@ming/core-network':
         specifier: workspace:*
         version: link:../../core/network
+
+  src/packages/biz-common/net-messages:
+    dependencies:
+      '@ming/biz-common-net-api':
+        specifier: workspace:*
+        version: link:../net-api
+      '@ming/i18n':
+        specifier: workspace:*
+        version: link:../../i18n
 
   src/packages/biz-common/storage:
     dependencies:
@@ -182,6 +188,9 @@ importers:
       '@ming/biz-common-net-api':
         specifier: workspace:*
         version: link:../../biz-common/net-api
+      '@ming/biz-common-net-messages':
+        specifier: workspace:*
+        version: link:../../biz-common/net-messages
       '@ming/biz-common-storage':
         specifier: workspace:*
         version: link:../../biz-common/storage
@@ -263,6 +272,9 @@ importers:
       '@ming/biz-common-net-api':
         specifier: workspace:*
         version: link:../../biz-common/net-api
+      '@ming/biz-common-net-messages':
+        specifier: workspace:*
+        version: link:../../biz-common/net-messages
       '@ming/core-log':
         specifier: workspace:*
         version: link:../../core/log
@@ -305,6 +317,9 @@ importers:
 
   src/packages/features/chat-drawer:
     dependencies:
+      '@ming/biz-common-net-messages':
+        specifier: workspace:*
+        version: link:../../biz-common/net-messages
       '@ming/core-log':
         specifier: workspace:*
         version: link:../../core/log

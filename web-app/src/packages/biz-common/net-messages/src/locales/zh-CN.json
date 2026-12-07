@@ -1,0 +1,10 @@
+{
+  "error": {
+    "timeout": "请求超时，请稍后重试。",
+    "unreachable": "无法连接到服务，请稍后重试。",
+    "cancelled": "请求已取消。",
+    "requestFailed": "请求失败，请重试。",
+    "httpStatus": "请求失败（HTTP {{status}}）。",
+    "rateLimited": "请求过于频繁，请稍后重试。"
+  }
+}

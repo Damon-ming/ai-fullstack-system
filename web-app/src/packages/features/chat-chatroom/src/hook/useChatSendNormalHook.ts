@@ -101,6 +101,7 @@ export function useChatSendNormalHook() {
         return;
       }
       const err = e as {
+        source?: "server" | "http" | "client";
         code?: number;
         data?: {
           error_msg?: string;
@@ -108,8 +109,6 @@ export function useChatSendNormalHook() {
         };
       };
       const errMsg = resolveChatErrorMessage(err ?? {}, {
-        network: t("error.network"),
-        rateLimited: t("error.rateLimited"),
         server: t("error.sendFailed"),
       });
       // 拦截轮次：服务端把拦截文案作为正文落库（不是 error_msg），

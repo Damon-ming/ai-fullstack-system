@@ -19,7 +19,10 @@ import type { INetClient } from "./interface";
 import { BizRestClient } from "./restful/biz-rest-client";
 import { BizSseClient } from "./sse/biz-sse-client";
 import { createCommonHeaderInterceptor } from "./header/common-header-interceptor";
-import { createEncryptionInterceptors } from "./encryption/encryption-interceptor";
+import {
+  createEncryptionInterceptors,
+  decryptSsePayload,
+} from "./encryption/encryption-interceptor";
 import { createLoggingInterceptors } from "./logging/logging-interceptor";
 
 export class BizHttp implements INetClient {
@@ -38,7 +41,6 @@ export class BizHttp implements INetClient {
       timeout = BizRestClient.getDefaultTimeout(),
       sseResponseHeadersInterceptors,
       sseMessageInterceptors,
-      sseDecryptData,
       enableEncryption = false,
       enableLogging = false,
       axiosConfig,
@@ -53,8 +55,7 @@ export class BizHttp implements INetClient {
     this.sseClient.configure({
       sseResponseHeadersInterceptors,
       sseMessageInterceptors,
-      sseDecryptData,
-    });
+    }, enableEncryption ? decryptSsePayload : undefined);
 
     // 公共请求头：每次请求必须携带（系统版本 + 环境标志）
     client.addRequestInterceptor(createCommonHeaderInterceptor());

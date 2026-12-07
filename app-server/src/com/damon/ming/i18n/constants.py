@@ -39,6 +39,26 @@ class I18nKey(StrEnum):
     UPLOAD_CONTENT_INVALID = "upload.content_invalid"
     UPLOAD_PARSE_FAILED = "upload.parse_failed"
     UPLOAD_VECTOR_DB_ERROR = "upload.vector_db_error"
+    UPLOAD_PROCESS_FAILED = "upload.process_failed"
+
+    # ── 账号 ──
+    ACCOUNT_DEVICE_INFO_INVALID = "account.device_info_invalid"
+    ACCOUNT_PHONE_PASSWORD_MISMATCH = "account.phone_password_mismatch"
+    ACCOUNT_NAME_REQUIRED = "account.name_required"
+    ACCOUNT_USER_NOT_FOUND = "account.user_not_found"
+
+    # ── 语料库 ──
+    CORPUS_FILE_NOT_FOUND_OR_FORBIDDEN = "corpus.file_not_found_or_forbidden"
+    CORPUS_FILE_PATH_INVALID = "corpus.file_path_invalid"
+    CORPUS_VECTOR_DELETE_FAILED = "corpus.vector_delete_failed"
+    CORPUS_FILE_DELETE_FAILED = "corpus.file_delete_failed"
+    CORPUS_FILE_NOT_DOWNLOADABLE = "corpus.file_not_downloadable"
+
+    # ── 文件摘要 ──
+    SUMMARY_NO_FILES = "summary.no_files"
+    SUMMARY_NO_READABLE_FILES = "summary.no_readable_files"
+    SUMMARY_CONTENT_UNAVAILABLE = "summary.content_unavailable"
+    SUMMARY_TIMEOUT = "summary.timeout"
 
     # ── 认证 ──
     AUTH_MISSING_SESSION = "auth.missing_session"
@@ -51,6 +71,8 @@ class I18nKey(StrEnum):
     HISTORY_NOT_FOUND = "history.not_found"
     HISTORY_NO_PERMISSION = "history.no_permission"
     HISTORY_CONVERSATION_IN_PROGRESS = "history.conversation_in_progress"
+    HISTORY_CURSOR_INVALID = "history.cursor_invalid"
+    HISTORY_PIN_LIMIT_REACHED = "history.pin_limit_reached"
 
     # ── 加密 ──
     ENCRYPT_UNSUPPORTED_VERSION = "encrypt.unsupported_version"

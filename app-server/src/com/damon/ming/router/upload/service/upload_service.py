@@ -403,7 +403,9 @@ class UploadService:
                         "filename": file_name,
                         "file_size": file_size or 0,
                         "file_sha256": file_sha256,
-                        "error": str(exc),
+                        # Detailed exception text stays in server logs/audit data;
+                        # the response contains only a localized safe message.
+                        "error": t(I18nKey.UPLOAD_PROCESS_FAILED),
                     }
                 )
 

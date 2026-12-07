@@ -6,6 +6,8 @@ from fastapi import APIRouter, File, Request, UploadFile
 from src.com.damon.ming.app.thread_pools import get_database_pool, run_in_pool
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
+from src.com.damon.ming.i18n import t
+from src.com.damon.ming.i18n.constants import I18nKey
 from src.com.damon.ming.limiter.rate_limiter import limiter
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.account.service.account_service import AccountService
@@ -44,7 +46,7 @@ async def save_files(
         if user_name is None:
             return EmptyFailedResponse.from_error(
                 code=ErrorCode.AUTH.INVALID_SESSION,
-                error_msg="用户不存在",
+                error_msg=t(I18nKey.ACCOUNT_USER_NOT_FOUND),
             )
         choreographer = request.app.state.ai.rag.choreographer
         # 逐文件原子提交：写盘 + 向量库入库，任一步失败则回滚该文件

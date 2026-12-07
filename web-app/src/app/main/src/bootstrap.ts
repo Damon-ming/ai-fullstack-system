@@ -1,8 +1,7 @@
-// src/app/main/src/bootstrap.ts
+// web-app/src/app/main/src/bootstrap.ts
 import {
   initNetApi,
   setLanguageGetter,
-  decryptSsePayload,
 } from "@ming/biz-common-net-api";
 import { createLogger } from "@ming/core-log";
 import {
@@ -64,8 +63,7 @@ async function initGlobalNetwork(): Promise<void> {
     baseURL: "",
     timeout: 15000,
     enableEncryption: encryptionOn,
-    // SSE 响应不经加密中间件，解密钩子由客户端在解析阶段就地完成
-    sseDecryptData: encryptionOn ? decryptSsePayload : undefined,
+    // 普通响应与 SSE 的加解密都由网络层根据此开关内部处理
     enableLogging: debug,
     interceptors: { response: authInterceptors.restResponse },
     sseResponseHeadersInterceptors: authInterceptors.sseResponseHeaders,
