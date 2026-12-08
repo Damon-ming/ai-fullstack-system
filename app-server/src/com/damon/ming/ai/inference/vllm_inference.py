@@ -5,12 +5,12 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from openai import AsyncOpenAI, BadRequestError
+from openai import APIError, AsyncOpenAI
+from src.com.damon.ming.ai.gateway_error import from_openai_error
 from src.com.damon.ming.ai.inference.base_inference import (
     STREAM_TYPE_CONTENT,
     STREAM_TYPE_REASONING,
     BaseInferenceService,
-    ContextWindowExceededError,
     InferenceParams,
     StreamToken,
     register_engine,
@@ -73,13 +73,8 @@ class VLLMInference(BaseInferenceService):
 
         try:
             resp = await self.client.chat.completions.create(**create_kwargs)
-        except BadRequestError as exc:
-            if (
-                exc.code == "context_length_exceeded"
-                or "this model's maximum context length is" in str(exc).lower()
-            ):
-                raise ContextWindowExceededError(str(exc)) from exc
-            raise
+        except APIError as exc:
+            raise from_openai_error(exc) from exc
         return resp.choices[0].message.content
 
     @asynccontextmanager
@@ -128,6 +123,8 @@ class VLLMInference(BaseInferenceService):
         except asyncio.CancelledError:
             logger.warning("VLLM stream 收到取消信号，关闭流")
             raise
+        except APIError as exc:
+            raise from_openai_error(exc) from exc
 
     def get_model_info(self) -> dict[str, Any]:
         return {

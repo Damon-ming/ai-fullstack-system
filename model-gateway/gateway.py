@@ -8,10 +8,12 @@ vLLM API Gateway —— 应用组装入口。
 from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from gateway_config import load_gateway_config
+from gateway_error_schema import GatewayErrorDetail, GatewayErrorResponse
 from gateway_model_config import router as model_config_router
-from gateway_proxy import DEFAULT_TIMEOUT_SECONDS
+from gateway_proxy import DEFAULT_TIMEOUT_SECONDS, GatewayError
 from gateway_proxy import router as proxy_router
 
 _CONFIG_PATH = "/etc/gateway/gateway.yaml"
@@ -41,6 +43,18 @@ async def lifespan(app: FastAPI):
 # 上公网前：加 docs_url=None, redoc_url=None，并新增 /health 端点替换 healthcheck 探测。
 app = FastAPI(title="vLLM Gateway", version="1.0", lifespan=lifespan)
 app.state.gateway_config = GATEWAY_CONFIG
+
+
+@app.exception_handler(GatewayError)
+async def handle_gateway_error(_: Request, exc: GatewayError) -> JSONResponse:
+    """返回简短稳定的错误 code，message 仅供日志和诊断使用。"""
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=GatewayErrorResponse(
+            error=GatewayErrorDetail(code=exc.code, message=exc.message)
+        ).model_dump(),
+    )
+
 
 # 先注册具体内部接口，再注册通配代理路由，避免代理路由截获内部路径。
 app.include_router(model_config_router)

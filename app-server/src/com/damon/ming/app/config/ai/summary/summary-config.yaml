@@ -8,6 +8,8 @@ tokenizer:
 pipeline:
   context_margin_ratio: 0.02
   context_overlap_ratio: 0.1
+  # 单段或最终汇总失败时，是否把输入截断后作为摘要返回；中间分段由结果收集器单独兜底。
+  fallback_to_truncated_input: true
 prompt:
   file_summary_prompt: |
     你是资料综合摘要助手。请综合输入中来自不同文件或分段的资料，归纳整体主题和最重要的信息，写成一段连贯、自然、简洁的中文文字。

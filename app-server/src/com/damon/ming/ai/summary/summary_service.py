@@ -16,7 +16,7 @@ import asyncio
 import time
 from math import floor
 
-from src.com.damon.ming.ai.inference.base_inference import ContextWindowExceededError
+from src.com.damon.ming.ai.gateway_error import GatewayRequestError
 from src.com.damon.ming.ai.inference.inference_gateway import RoleInference
 from src.com.damon.ming.ai.summary.config import SummaryConfig
 from src.com.damon.ming.ai.summary.summary_segmenter import (
@@ -126,6 +126,7 @@ class SummaryService:
         return await self._run_single_summary(
             text,
             max_tokens,
+            fallback_to_truncated_input=self.config.fallback_to_truncated_input,
             final_summary=True,
             final_prompt_template=final_prompt_template,
         )
@@ -247,7 +248,7 @@ class SummaryService:
         max_tokens: int,
         *,
         context: str = "",
-        fallback_on_error: bool = True,
+        fallback_to_truncated_input: bool,
         final_summary: bool = False,
         final_prompt_template: str | None = None,
     ) -> str:
@@ -293,8 +294,8 @@ class SummaryService:
                 f"elapsed_seconds={time.monotonic() - started_at:.1f} "
                 f"input_tokens={input_tokens} output_budget={max_tokens}"
             )
-            if isinstance(e, ContextWindowExceededError):
-                if fallback_on_error:
+            if isinstance(e, GatewayRequestError) and e.code == "Gateway.CONTEXT_LIMIT":
+                if fallback_to_truncated_input:
                     logger.warning(
                         "摘要后端返回上下文超限，直接硬截断 | %s",
                         error_details,
@@ -305,7 +306,7 @@ class SummaryService:
                         error_details,
                     )
             else:
-                if fallback_on_error:
+                if fallback_to_truncated_input:
                     logger.warning(
                         "摘要生成失败，降级到硬截断 | %s",
                         error_details,
@@ -315,7 +316,7 @@ class SummaryService:
                         "摘要生成失败，交由分段结果收集器兜底 | %s",
                         error_details,
                     )
-            if not fallback_on_error:
+            if not fallback_to_truncated_input:
                 raise
             return self.truncate_by_token(text, max_tokens)
 
@@ -377,6 +378,7 @@ class SummaryService:
         return await self._run_single_summary(
             current_text,
             max_tokens,
+            fallback_to_truncated_input=self.config.fallback_to_truncated_input,
             final_summary=True,
             final_prompt_template=final_prompt_template,
         )
@@ -434,7 +436,7 @@ class SummaryService:
                     segment.content,
                     output_budget,
                     context=segment.context,
-                    fallback_on_error=False,
+                    fallback_to_truncated_input=False,
                 )
             )
             for segment, output_budget in zip(segments, output_budgets)

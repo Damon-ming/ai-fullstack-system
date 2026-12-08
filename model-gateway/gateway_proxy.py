@@ -6,8 +6,14 @@ import logging
 import time
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Request
 from fastapi.responses import Response, StreamingResponse
+from gateway_error_schema import (
+    GatewayErrorCode,
+    GatewayErrorDetail,
+    GatewayErrorResponse,
+)
+from gateway_upstream_error import map_upstream_error
 from starlette.background import BackgroundTask
 
 logger = logging.getLogger("gateway")
@@ -20,7 +26,7 @@ router = APIRouter()
 class GatewayError(Exception):
     """可供 app-server 识别的网关错误。"""
 
-    def __init__(self, status_code: int, code: str, message: str):
+    def __init__(self, status_code: int, code: GatewayErrorCode, message: str):
         super().__init__(message)
         self.status_code = status_code
         self.code = code
@@ -47,16 +53,18 @@ async def _read_request_body(request: Request) -> bytes:
     if content_length is not None:
         try:
             if int(content_length) > _MAX_BODY_SIZE:
-                raise GatewayError(413, "BODY_TOO_LARGE", "请求体过大")
+                raise GatewayError(413, "Gateway.BODY_TOO_LARGE", "请求体过大")
         except ValueError:
-            raise GatewayError(400, "INVALID_REQUEST", "无效的 Content-Length") from None
+            raise GatewayError(
+                400, "Gateway.INVALID_REQUEST", "无效的 Content-Length"
+            ) from None
 
     chunks: list[bytes] = []
     total_size = 0
     async for chunk in request.stream():
         total_size += len(chunk)
         if total_size > _MAX_BODY_SIZE:
-            raise GatewayError(413, "BODY_TOO_LARGE", "请求体过大")
+            raise GatewayError(413, "Gateway.BODY_TOO_LARGE", "请求体过大")
         chunks.append(chunk)
     return b"".join(chunks)
 
@@ -85,6 +93,45 @@ def _is_stream_request(method: str, body: bytes) -> bool:
     except (json.JSONDecodeError, UnicodeDecodeError):
         return False
     return isinstance(payload, dict) and payload.get("stream") is True
+
+
+def _sse_error(code: GatewayErrorCode, message: str) -> bytes:
+    payload = json.dumps(
+        GatewayErrorResponse(
+            error=GatewayErrorDetail(code=code, message=message)
+        ).model_dump(),
+        ensure_ascii=False,
+    )
+    return f"event: error\ndata: {payload}\n\n".encode()
+
+
+def _take_sse_frame(buffer: bytearray) -> bytes | None:
+    """从任意分块的字节流中取出一个完整 SSE 事件。"""
+    boundaries = [(buffer.find(b"\n\n"), 2), (buffer.find(b"\r\n\r\n"), 4)]
+    positions = [(index, length) for index, length in boundaries if index >= 0]
+    if not positions:
+        return None
+    index, length = min(positions)
+    frame = bytes(buffer[: index + length])
+    del buffer[: index + length]
+    return frame
+
+
+def _normalize_sse_frame(frame: bytes) -> tuple[bytes, bool]:
+    """只替换 vLLM 错误事件，普通 token 保持原样。"""
+    lines = frame.decode("utf-8", errors="replace").splitlines()
+    event_type = next(
+        (line[6:].strip() for line in lines if line.startswith("event:")), ""
+    )
+    data = "\n".join(line[5:].lstrip() for line in lines if line.startswith("data:"))
+    try:
+        payload = json.loads(data)
+    except ValueError:
+        payload = None
+    if event_type != "error" and not (isinstance(payload, dict) and "error" in payload):
+        return frame, False
+    code, message = map_upstream_error(200, data)
+    return _sse_error(code, message), True
 
 
 def _filter_response_headers(headers: httpx.Headers) -> dict[str, str]:
@@ -138,14 +185,28 @@ async def _forward_stream(
             DEFAULT_TIMEOUT_SECONDS,
             type(exc).__name__,
         )
-        raise GatewayError(504, "TIMEOUT", "上游服务超时") from None
+        raise GatewayError(504, "Gateway.TIMEOUT", "上游服务超时") from None
     except httpx.HTTPError as exc:
         logger.warning(
             "流式上游请求失败 | upstream=%s | error_type=%s",
             upstream_base,
             type(exc).__name__,
         )
-        raise GatewayError(502, "UPSTREAM_ERROR", "上游服务异常") from None
+        raise GatewayError(502, "Gateway.UPSTREAM_ERROR", "上游服务异常") from None
+
+    if upstream_response.status_code >= 400:
+        try:
+            error_body = await upstream_response.aread()
+            code, message = map_upstream_error(
+                upstream_response.status_code, error_body
+            )
+        except httpx.HTTPError:
+            raise GatewayError(
+                502, "Gateway.UPSTREAM_ERROR", "上游错误读取失败"
+            ) from None
+        finally:
+            await upstream_response.aclose()
+        raise GatewayError(upstream_response.status_code, code, message)
 
     response_headers = _filter_response_headers(upstream_response.headers)
     is_sse_response = (
@@ -153,10 +214,22 @@ async def _forward_stream(
     )
 
     async def stream_generator():
+        pending = bytearray()
         try:
             try:
                 async for chunk in upstream_response.aiter_bytes():
-                    yield chunk
+                    if not is_sse_response:
+                        yield chunk
+                        continue
+                    pending.extend(chunk)
+                    while (frame := _take_sse_frame(pending)) is not None:
+                        normalized, is_error = _normalize_sse_frame(frame)
+                        yield normalized
+                        if is_error:
+                            return
+                if pending:
+                    normalized, _ = _normalize_sse_frame(bytes(pending))
+                    yield normalized
             except httpx.TimeoutException:
                 logger.warning(
                     "流式上游读取超时 | upstream=%s | path=%s",
@@ -164,7 +237,7 @@ async def _forward_stream(
                     request.url.path,
                 )
                 if is_sse_response:
-                    yield 'event: error\ndata: {"type":"upstream_timeout","message":"上游服务响应超时，请重试"}\n\n'.encode()
+                    yield _sse_error("Gateway.TIMEOUT", "上游服务响应超时，请重试")
             except httpx.HTTPError as exc:
                 logger.warning(
                     "流式上游读取失败 | upstream=%s | error_type=%s",
@@ -172,7 +245,7 @@ async def _forward_stream(
                     type(exc).__name__,
                 )
                 if is_sse_response:
-                    yield 'event: error\ndata: {"type":"upstream_error","message":"上游服务异常"}\n\n'.encode()
+                    yield _sse_error("Gateway.UPSTREAM_ERROR", "上游服务异常")
             except Exception:
                 logger.exception(
                     "流式转发未知异常 | upstream=%s | path=%s",
@@ -180,7 +253,7 @@ async def _forward_stream(
                     request.url.path,
                 )
                 if is_sse_response:
-                    yield 'event: error\ndata: {"type":"gateway_error","message":"网关内部错误"}\n\n'.encode()
+                    yield _sse_error("Gateway.INTERNAL_ERROR", "网关内部错误")
         finally:
             await upstream_response.aclose()
 
@@ -222,7 +295,7 @@ async def _forward_buffered(
             )
             if attempt == 0:
                 continue
-            raise GatewayError(502, "UNAVAILABLE", "上游服务不可达") from None
+            raise GatewayError(502, "Gateway.UNAVAILABLE", "上游服务不可达") from None
         except httpx.TimeoutException as exc:
             logger.warning(
                 "上游请求超时 | upstream=%s | path=%s | elapsed_seconds=%.1f | timeout_seconds=%s | error_type=%s",
@@ -232,17 +305,23 @@ async def _forward_buffered(
                 DEFAULT_TIMEOUT_SECONDS,
                 type(exc).__name__,
             )
-            raise GatewayError(504, "TIMEOUT", "上游服务超时") from None
+            raise GatewayError(504, "Gateway.TIMEOUT", "上游服务超时") from None
         except httpx.HTTPError as exc:
             logger.warning(
                 "上游请求失败 | upstream=%s | error_type=%s",
                 upstream_base,
                 type(exc).__name__,
             )
-            raise GatewayError(502, "UPSTREAM_ERROR", "上游服务异常") from None
+            raise GatewayError(502, "Gateway.UPSTREAM_ERROR", "上游服务异常") from None
 
     if upstream_response is None:
-        raise GatewayError(502, "UPSTREAM_ERROR", "上游服务异常")
+        raise GatewayError(502, "Gateway.UPSTREAM_ERROR", "上游服务异常")
+
+    if upstream_response.status_code >= 400:
+        code, message = map_upstream_error(
+            upstream_response.status_code, upstream_response.content
+        )
+        raise GatewayError(upstream_response.status_code, code, message)
 
     return Response(
         content=upstream_response.content,
@@ -260,12 +339,12 @@ async def proxy(request: Request):
 
     client = getattr(request.app.state, "gateway_http_client", None)
     if client is None:
-        raise GatewayError(503, "NOT_READY", "网关未就绪")
+        raise GatewayError(503, "Gateway.NOT_READY", "网关未就绪")
 
     api_key = _extract_api_key(request)
     gateway_config = request.app.state.gateway_config
     if not api_key or api_key not in gateway_config.routes:
-        raise GatewayError(401, "INVALID_API_KEY", "无效的 API key")
+        raise GatewayError(401, "Gateway.INVALID_API_KEY", "无效的 API key")
 
     route = gateway_config.routes[api_key]
     upstream_base = route["upstream"]

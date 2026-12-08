@@ -13,8 +13,11 @@ class SummaryConfig:
     context_message_template: str
     context_margin_ratio: float | None
     context_overlap_ratio: float | None
+    fallback_to_truncated_input: bool
 
     def __post_init__(self) -> None:
+        if type(self.fallback_to_truncated_input) is not bool:
+            raise TypeError("summary.fallback_to_truncated_input 必须是布尔值")
         if self.context_margin_ratio is not None:
             value = self.context_margin_ratio
             if (
@@ -66,4 +69,5 @@ class SummaryConfig:
             context_message_template=prompt.get("context_message_template"),
             context_margin_ratio=pipeline.get("context_margin_ratio"),
             context_overlap_ratio=pipeline.get("context_overlap_ratio"),
+            fallback_to_truncated_input=pipeline.get("fallback_to_truncated_input"),
         )

@@ -4,6 +4,7 @@ import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Request
+from src.com.damon.ming.ai.gateway_error import GatewayRequestError
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.i18n import t
@@ -87,6 +88,21 @@ async def summarize_user_files(request: Request):
             data=BaseBizSuccessData(
                 result=SummaryResult(summary=summary, fileCount=file_count)
             ),
+        )
+    except GatewayRequestError as exc:
+        logger.exception(
+            "文件摘要收到 gateway 错误 | user_id=%s | gateway_code=%s",
+            user_id,
+            exc.code,
+        )
+        if exc.code == "Gateway.TIMEOUT":
+            return EmptyFailedResponse.from_error(
+                code=ErrorCode.CHAT.TIMEOUT,
+                error_msg=t(I18nKey.SUMMARY_TIMEOUT),
+            )
+        return EmptyFailedResponse.from_error(
+            code=ErrorCode.SYSTEM.AI_FAILURE,
+            error_msg=get_safe_error_message(exc),
         )
     except TimeoutError:
         logger.warning(

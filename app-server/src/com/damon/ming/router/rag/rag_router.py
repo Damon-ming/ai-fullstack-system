@@ -19,6 +19,7 @@ import asyncio
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
+from src.com.damon.ming.ai.gateway_error import GatewayRequestError
 from src.com.damon.ming.ai.inference.base_inference import STREAM_TYPE_REASONING
 from src.com.damon.ming.app.thread_pools import get_database_pool
 from src.com.damon.ming.exception.error_codes import ErrorCode
@@ -195,6 +196,20 @@ async def answer(request: Request, body: ChatRequest):
                 )
             ),
         )
+    except GatewayRequestError as e:
+        error_code = (
+            ErrorCode.CHAT.TIMEOUT
+            if e.code == "Gateway.TIMEOUT"
+            else ErrorCode.SYSTEM.AI_FAILURE
+        )
+        err_msg = (
+            t(I18nKey.CHAT_TIMEOUT)
+            if e.code == "Gateway.TIMEOUT"
+            else get_safe_error_message(e)
+        )
+        recorder.set_error(err_msg)
+        logger.exception("同步聊天请求收到 gateway 错误 | gateway_code=%s", e.code)
+        return chat_failure(error_code, err_msg, recorder.conversation_id)
     except TimeoutError:
         timeout_msg = t(I18nKey.CHAT_TIMEOUT)
         recorder.set_error(timeout_msg)
@@ -416,6 +431,23 @@ async def stream_chat_generator(
         )
         logger.info("流式聊天请求完成 | lastEventId=%s", emitter.last_event_id)
 
+    except GatewayRequestError as e:
+        error_code = (
+            ErrorCode.CHAT.TIMEOUT
+            if e.code == "Gateway.TIMEOUT"
+            else ErrorCode.SYSTEM.AI_FAILURE
+        )
+        err_msg = (
+            t(I18nKey.CHAT_TIMEOUT)
+            if e.code == "Gateway.TIMEOUT"
+            else get_safe_error_message(e)
+        )
+        recorder.set_error(err_msg)
+        await recorder.finish_streaming("failed", now(), err_msg)
+        logger.exception("流式聊天请求收到 gateway 错误 | gateway_code=%s", e.code)
+        yield emitter.emit(
+            SseEventType.ERROR.value, chat_error_event(error_code, err_msg)
+        )
     except TimeoutError:
         # 超时：此前已经交付的内容均已落库；将轮次标记为失败再通知客户端。
         timeout_msg = t(I18nKey.CHAT_TIMEOUT)

@@ -3,6 +3,8 @@
 
 from typing import Any
 
+from openai import APIError
+from src.com.damon.ming.ai.gateway_error import from_openai_error
 from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
     BaseEmbeddingService,
 )
@@ -104,6 +106,8 @@ class VllmEmbedding(BaseEmbeddingService):
                 encoding_format="float",
             )
             return response.data[0].embedding
+        except APIError as e:
+            raise from_openai_error(e) from e
         except Exception as e:
             raise RuntimeError(f"vLLM embedding failed: {e}") from e
 
@@ -118,6 +122,8 @@ class VllmEmbedding(BaseEmbeddingService):
                 item.embedding
                 for item in sorted(response.data, key=lambda item: item.index)
             ]
+        except APIError as e:
+            raise from_openai_error(e) from e
         except Exception as e:
             raise RuntimeError(f"vLLM batch embedding failed: {e}") from e
 

@@ -12,6 +12,8 @@ COPY gateway.py .
 COPY gateway_config.py .
 COPY gateway_model_config.py .
 COPY gateway_proxy.py .
+COPY gateway_error_schema.py .
+COPY gateway_upstream_error.py .
 
 # SECURITY: P1-22 以非 root 用户运行（纵深防御）。
 # 端口 8080 非特权，gateway 不写磁盘，无副作用。
