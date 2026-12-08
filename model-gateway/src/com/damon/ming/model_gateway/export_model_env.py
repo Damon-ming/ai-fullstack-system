@@ -1,4 +1,4 @@
-# model-gateway/export_model_env.py
+# model-gateway/src/com/damon/ming/model_gateway/export_model_env.py
 """把 models.yaml 导出为 Docker Compose 可插值的模块环境文件。"""
 
 from __future__ import annotations
@@ -11,9 +11,10 @@ from typing import Any
 
 import yaml
 
-MODULE_DIR = Path(__file__).resolve().parent
-MODELS_PATH = MODULE_DIR / "config" / "models.yaml"
-OUTPUT_PATH = MODULE_DIR / "model-gateway-models.env"
+# 从 src/com/damon/ming/model_gateway 回到 model-gateway 项目目录。
+GATEWAY_DIR = Path(__file__).resolve().parents[5]
+MODELS_PATH = GATEWAY_DIR / "config" / "models.yaml"
+OUTPUT_PATH = GATEWAY_DIR / "model-gateway-models.env"
 
 
 def _variable_name(model_name: str) -> str:

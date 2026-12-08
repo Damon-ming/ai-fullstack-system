@@ -3,7 +3,7 @@
 import json
 from typing import Any
 
-from gateway_error_schema import GatewayErrorCode
+from src.com.damon.ming.model_gateway.error_schema import GatewayErrorCode
 
 
 def _upstream_details(body: bytes | str) -> tuple[str, str]:

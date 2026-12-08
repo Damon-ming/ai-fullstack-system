@@ -1,4 +1,4 @@
-# model-gateway/gateway.py
+# model-gateway/src/com/damon/ming/model_gateway/gateway.py
 """
 vLLM API Gateway —— 应用组装入口。
 
@@ -10,11 +10,14 @@ from contextlib import asynccontextmanager
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from gateway_config import load_gateway_config
-from gateway_error_schema import GatewayErrorDetail, GatewayErrorResponse
-from gateway_model_config import router as model_config_router
-from gateway_proxy import DEFAULT_TIMEOUT_SECONDS, GatewayError
-from gateway_proxy import router as proxy_router
+from src.com.damon.ming.model_gateway.config import load_gateway_config
+from src.com.damon.ming.model_gateway.error_schema import (
+    GatewayErrorDetail,
+    GatewayErrorResponse,
+)
+from src.com.damon.ming.model_gateway.model_config import router as model_config_router
+from src.com.damon.ming.model_gateway.proxy import DEFAULT_TIMEOUT_SECONDS, GatewayError
+from src.com.damon.ming.model_gateway.proxy import router as proxy_router
 
 _CONFIG_PATH = "/etc/gateway/gateway.yaml"
 _MODEL_CONFIG_PATH = "/etc/gateway/models.yaml"

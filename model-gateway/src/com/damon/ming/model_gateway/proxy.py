@@ -1,4 +1,4 @@
-# model-gateway/gateway_proxy.py
+# model-gateway/src/com/damon/ming/model_gateway/proxy.py
 """model-gateway 的 OpenAI 兼容代理路由及转发实现。"""
 
 import json
@@ -8,12 +8,12 @@ import time
 import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import Response, StreamingResponse
-from gateway_error_schema import (
+from src.com.damon.ming.model_gateway.error_schema import (
     GatewayErrorCode,
     GatewayErrorDetail,
     GatewayErrorResponse,
 )
-from gateway_upstream_error import map_upstream_error
+from src.com.damon.ming.model_gateway.upstream_error import map_upstream_error
 from starlette.background import BackgroundTask
 
 logger = logging.getLogger("gateway")

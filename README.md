@@ -102,7 +102,14 @@ ai-fullstack-system/
 ├── model-gateway/           # 推理网关
 │   ├── Dockerfile
 │   ├── docker-compose.yaml
-│   ├── gateway.py               # 路由代理（190 行）
+│   ├── src/com/damon/ming/model_gateway/
+│   │   ├── gateway.py           # 应用入口
+│   │   ├── config.py            # 配置加载
+│   │   ├── model_config.py      # 内部模型配置接口
+│   │   ├── proxy.py             # 请求代理
+│   │   ├── error_schema.py      # 统一错误响应
+│   │   ├── export_model_env.py  # 模型环境变量导出脚本
+│   │   └── upstream_error.py    # 上游错误映射
 │   ├── config/
 │   │   ├── gateway.yaml         # 路由表
 │   │   └── docker/
@@ -481,7 +488,7 @@ pnpm build        # 生产构建
 ```bash
 cd model-gateway
 pip install -r requirements.txt
-python gateway.py
+python -m uvicorn src.com.damon.ming.model_gateway.gateway:app --host 0.0.0.0 --port 8080
 ```
 
 ### 添加新推理后端

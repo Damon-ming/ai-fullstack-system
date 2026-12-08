@@ -6,7 +6,7 @@ cd "$PROJECT_ROOT"
 
 # Compose needs these model-length variables while it parses the files, before
 # any container (including model-gateway) can start.
-python3 model-gateway/export_model_env.py
+python3 model-gateway/src/com/damon/ming/model_gateway/export_model_env.py
 
 # 长上下文摘要测试期间只启动 32B 摘要 vLLM；embedding 服务暂时禁用。
 python3 scripts/download-models.py --if-missing

@@ -8,12 +8,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 # 复制网关代码
-COPY gateway.py .
-COPY gateway_config.py .
-COPY gateway_model_config.py .
-COPY gateway_proxy.py .
-COPY gateway_error_schema.py .
-COPY gateway_upstream_error.py .
+COPY src ./src
 
 # SECURITY: P1-22 以非 root 用户运行（纵深防御）。
 # 端口 8080 非特权，gateway 不写磁盘，无副作用。
@@ -27,4 +22,4 @@ USER gateway
 
 EXPOSE 8080
 
-CMD ["uvicorn", "gateway:app", "--host", "0.0.0.0", "--port", "8080"]
+CMD ["uvicorn", "src.com.damon.ming.model_gateway.gateway:app", "--host", "0.0.0.0", "--port", "8080"]
