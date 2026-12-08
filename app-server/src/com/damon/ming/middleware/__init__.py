@@ -19,6 +19,7 @@ from src.com.damon.ming.middleware.encryption_middleware import EncryptionMiddle
 from src.com.damon.ming.middleware.i18n_middleware import I18nMiddleware
 
 logger = pin("middleware.init")
+RELEASE_CORS_ORIGINS = ["https://your-production-domain.com"]
 
 # 导出
 __all__ = [
@@ -57,7 +58,6 @@ def register_middlewares(app: FastAPI) -> None:
 
     # 5. CORS（最外层，最先处理 preflight，最后处理响应头）
     from fastapi.middleware.cors import CORSMiddleware
-    from src.com.damon.ming.app.config.env import get_cors_origins
 
     if is_debug():
         app.add_middleware(
@@ -69,14 +69,13 @@ def register_middlewares(app: FastAPI) -> None:
         )
         logger.info("CORS: debug 模式，放行所有来源")
     else:
-        release_origins = get_cors_origins()
         app.add_middleware(
             CORSMiddleware,
-            allow_origins=release_origins,
+            allow_origins=RELEASE_CORS_ORIGINS,
             allow_credentials=True,
             allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH"],
             allow_headers=["*"],
         )
-        logger.info("CORS: release 模式，允许来源: %s", release_origins)
+        logger.info("CORS: release 模式，允许来源: %s", RELEASE_CORS_ORIGINS)
 
     logger.info("中间件注册完成")

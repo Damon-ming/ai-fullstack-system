@@ -18,7 +18,6 @@ from pathlib import Path, PurePosixPath
 # ── 变量名（集中定义，唯一出处）────────────────────────────────────────
 _VAR_MASTER_KEY = "MASTER_KEY"
 _VAR_APP_ENV = "APP_ENV"
-_VAR_CORS_ORIGINS = "CORS_ORIGINS"
 _VAR_LOG_LEVEL = "LOG_LEVEL"
 _VAR_DB_PREFIX = "DB_"
 _VAR_INFERENCE_SERVER = "INFERENCE_SERVER"
@@ -46,12 +45,6 @@ def get_master_key() -> str:
 def get_app_env() -> str:
     """环境标志：debug / release（默认 debug，已归一化为小写）。"""
     return os.environ.get(_VAR_APP_ENV, ENV_DEBUG).lower()
-
-
-def get_cors_origins() -> list[str]:
-    """Release 模式 CORS 允许来源（逗号分隔），已去除空白项。"""
-    raw = os.environ.get(_VAR_CORS_ORIGINS, "")
-    return [origin.strip() for origin in raw.split(",") if origin.strip()]
 
 
 def get_log_level() -> str:
