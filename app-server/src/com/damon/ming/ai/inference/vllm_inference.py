@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from openai import APIError, AsyncOpenAI
-from src.com.damon.ming.ai.gateway_error import from_openai_error
+from src.com.damon.ming.ai.errors.openai_adapter import from_openai_error
 from src.com.damon.ming.ai.inference.base_inference import (
     STREAM_TYPE_CONTENT,
     STREAM_TYPE_REASONING,

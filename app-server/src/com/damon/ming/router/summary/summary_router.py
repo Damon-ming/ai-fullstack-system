@@ -4,7 +4,7 @@ import asyncio
 from pathlib import Path
 
 from fastapi import APIRouter, Request
-from src.com.damon.ming.ai.gateway_error import GatewayRequestError
+from src.com.damon.ming.ai.errors.gateway_error import GatewayRequestError
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.i18n import t
@@ -102,7 +102,7 @@ async def summarize_user_files(request: Request):
             )
         return EmptyFailedResponse.from_error(
             code=ErrorCode.SYSTEM.AI_FAILURE,
-            error_msg=get_safe_error_message(exc),
+            error_msg=t(I18nKey.SYS_AI_FAILURE),
         )
     except TimeoutError:
         logger.warning(

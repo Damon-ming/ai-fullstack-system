@@ -248,9 +248,6 @@ class AppInitializer:
     def _register_exception_types(self) -> None:
         """注册子系统异常类型到全局异常分类器。"""
         try:
-            from src.com.damon.ming.ai.gateway_error import (
-                GatewayRequestError,
-            )
             from src.com.damon.ming.db.errors import DatabaseError
             from src.com.damon.ming.encryption.errors import EncryptionPrimitiveError
             from src.com.damon.ming.exception import (
@@ -260,7 +257,6 @@ class AppInitializer:
 
             register_exception(DatabaseError, ServerSubSystem.DATABASE)
             register_exception(EncryptionPrimitiveError, ServerSubSystem.ENCRYPTION)
-            register_exception(GatewayRequestError, ServerSubSystem.AI)
 
             # 数据库驱动异常也归类为数据库子系统
             try:

@@ -19,7 +19,7 @@ import asyncio
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
-from src.com.damon.ming.ai.gateway_error import GatewayRequestError
+from src.com.damon.ming.ai.errors.gateway_error import GatewayRequestError
 from src.com.damon.ming.ai.inference.base_inference import STREAM_TYPE_REASONING
 from src.com.damon.ming.app.thread_pools import get_database_pool
 from src.com.damon.ming.exception.error_codes import ErrorCode
@@ -205,7 +205,7 @@ async def answer(request: Request, body: ChatRequest):
         err_msg = (
             t(I18nKey.CHAT_TIMEOUT)
             if e.code == "Gateway.TIMEOUT"
-            else get_safe_error_message(e)
+            else t(I18nKey.SYS_AI_FAILURE)
         )
         recorder.set_error(err_msg)
         logger.exception("同步聊天请求收到 gateway 错误 | gateway_code=%s", e.code)
@@ -440,7 +440,7 @@ async def stream_chat_generator(
         err_msg = (
             t(I18nKey.CHAT_TIMEOUT)
             if e.code == "Gateway.TIMEOUT"
-            else get_safe_error_message(e)
+            else t(I18nKey.SYS_AI_FAILURE)
         )
         recorder.set_error(err_msg)
         await recorder.finish_streaming("failed", now(), err_msg)

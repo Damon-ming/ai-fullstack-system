@@ -4,7 +4,7 @@
 from typing import Any
 
 from openai import APIError
-from src.com.damon.ming.ai.gateway_error import from_openai_error
+from src.com.damon.ming.ai.errors.openai_adapter import from_openai_error
 from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
     BaseEmbeddingService,
 )
