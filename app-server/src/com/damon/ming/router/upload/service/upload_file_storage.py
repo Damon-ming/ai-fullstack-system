@@ -22,7 +22,6 @@ class UploadFileStorage:
         cls.upload_dir.mkdir(parents=True, exist_ok=True)
         logger.info("上传文件目录已设置 | path=%s", cls.upload_dir)
 
-    # todo 判断是否需要重复删除
     @classmethod
     def clean_temporary_files(cls) -> None:
         """启动时立即清理上次运行遗留的 .tmp 文件，不等待周期任务的 24 小时保留期。"""

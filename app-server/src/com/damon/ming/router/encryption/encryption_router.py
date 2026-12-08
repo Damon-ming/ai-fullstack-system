@@ -52,7 +52,7 @@ async def get_public_key(request: Request):
         code=ErrorCode.OK,
         data=BaseBizSuccessData(
             result=PublicKeyResponseData(
-                # todo判断有没有泄露风险
+                # RSA 公钥本身可公开；客户端必须通过 HTTPS 获取，避免中间人替换公钥。
                 publicKey=pem.decode("utf-8"),
                 algorithm="RSA-OAEP-256",
             )
