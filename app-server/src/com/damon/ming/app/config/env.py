@@ -94,8 +94,8 @@ def get_log_dir() -> str:
 def get_trusted_proxy_networks() -> tuple[
     ipaddress.IPv4Network | ipaddress.IPv6Network, ...
 ]:
-    """可信反向代理网段，逗号分隔；未设置时仅信任本机回环地址。"""
-    raw = os.environ.get(_VAR_TRUSTED_PROXY_CIDRS, "127.0.0.1/32,::1/128")
+    """从 TRUSTED_PROXY_CIDRS 读取可信反向代理网段，多个网段以逗号分隔。"""
+    raw = os.environ.get(_VAR_TRUSTED_PROXY_CIDRS, "")
     values = [value.strip() for value in raw.split(",") if value.strip()]
     if not values:
         raise ValueError(f"环境变量 {_VAR_TRUSTED_PROXY_CIDRS} 不能为空")
