@@ -22,7 +22,6 @@ _VAR_CORS_ORIGINS = "CORS_ORIGINS"
 _VAR_LOG_LEVEL = "LOG_LEVEL"
 _VAR_DB_PREFIX = "DB_"
 _VAR_INFERENCE_SERVER = "INFERENCE_SERVER"
-_VAR_INFERENCE_GATEWAY_URL = "INFERENCE_GATEWAY_URL"
 _VAR_TRUSTED_PROXY_CIDRS = "TRUSTED_PROXY_CIDRS"
 _VAR_MODEL_ROOT_DIR = "MODEL_ROOT_DIR"
 _VAR_DATA_DIR = "DATA_DIR"
@@ -131,11 +130,3 @@ def get_inference_server() -> str:
     """推理后端类型；未设置或为空时使用 vllm，与 Compose 默认值一致。"""
     value = os.environ.get(_VAR_INFERENCE_SERVER, "").strip()
     return value or "vllm"
-
-
-def get_inference_gateway_url() -> str:
-    """推理网关地址，必填，无默认值。"""
-    value = os.environ.get(_VAR_INFERENCE_GATEWAY_URL)
-    if not value or not value.strip():
-        raise ValueError(f"环境变量 {_VAR_INFERENCE_GATEWAY_URL} 未设置或为空")
-    return value

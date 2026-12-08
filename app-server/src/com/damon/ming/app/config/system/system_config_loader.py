@@ -16,7 +16,7 @@ from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 @dataclass(frozen=True, kw_only=True)
 class SystemConfig:
-    """系统级配置（纯数据类）。两类路径策略可省略，未配置时为空。"""
+    """系统级配置（纯数据类）。"""
 
     corpus_dir: str  # 知识库语料目录绝对路径
     background_task_review_path: Path  # 后台清理 review 日志路径

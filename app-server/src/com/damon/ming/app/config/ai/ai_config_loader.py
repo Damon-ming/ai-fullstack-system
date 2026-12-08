@@ -7,6 +7,10 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
 
+from src.com.damon.ming.app.config.ai.gateway_endpoints import (
+    INFERENCE_GATEWAY_URL,
+    MODEL_CONFIG_URL,
+)
 from src.com.damon.ming.app.config.ai.inference.inference_config_loader import (
     InferenceConfigLoader,
 )
@@ -15,9 +19,6 @@ from src.com.damon.ming.app.config.ai.rag.config import RagConfig, RagConfigLoad
 from src.com.damon.ming.app.config.ai.summary.summary_config_loader import (
     SummaryConfigLoader,
     SummaryRuntimeConfig,
-)
-from src.com.damon.ming.app.config.env import (
-    get_inference_gateway_url as read_inference_gateway_url,
 )
 
 
@@ -83,15 +84,16 @@ class AiConfig:
 class AiConfigLoader:
     """统一加载本地 AI YAML，并合并 model-gateway 的模型规格。"""
 
-    def __init__(self, *, model_root_dir: str) -> None:
+    def __init__(
+        self,
+        *,
+        model_root_dir: str,
+    ) -> None:
         self._model_root_dir = model_root_dir
-        self._inference_gateway_url: str | None = None
 
     def get_inference_gateway_url(self) -> str:
-        """返回并缓存推理网关地址，配置读取统一由本 loader 管理。"""
-        if self._inference_gateway_url is None:
-            self._inference_gateway_url = read_inference_gateway_url()
-        return self._inference_gateway_url
+        """返回推理网关 OpenAI 兼容 API 基础地址。"""
+        return INFERENCE_GATEWAY_URL
 
     def load(self) -> AiConfig:
         inference_config = InferenceConfigLoader().load()
@@ -108,7 +110,7 @@ class AiConfigLoader:
             deferred_variables={"model.max_model_len", "model.dimension"},
         )
         model_catalog = load_model_config(
-            self.get_inference_gateway_url(),
+            MODEL_CONFIG_URL,
             timeout_seconds=float(model_config_timeout),
         )
         rag_module_configs = rag_loader.get_modules_config()

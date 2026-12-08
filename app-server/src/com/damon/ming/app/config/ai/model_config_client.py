@@ -4,24 +4,26 @@
 import json
 from typing import Any
 from urllib.error import URLError
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 
 def load_model_config(
-    inference_base_url: str,
+    model_config_url: str,
     *,
     timeout_seconds: float,
 ) -> dict[str, Any]:
     """启动时请求 gateway 的内部模型配置接口。"""
-    parsed = urlsplit(inference_base_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-        raise ValueError("推理网关地址必须是有效的 HTTP(S) URL")
-    endpoint = urlunsplit(
-        (parsed.scheme, parsed.netloc, "/internal/model-config", "", "")
-    )
+    parsed = urlsplit(model_config_url)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("模型配置接口地址必须是有效的 HTTP(S) URL")
     try:
-        with urlopen(endpoint, timeout=timeout_seconds) as response:
+        with urlopen(model_config_url, timeout=timeout_seconds) as response:  # nosec B310
             payload = json.loads(response.read())
     except (URLError, TimeoutError, json.JSONDecodeError) as exc:
         raise RuntimeError(

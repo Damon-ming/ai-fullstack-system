@@ -425,7 +425,6 @@ UA 指纹来自客户端提供的信息。SHA-256 让摘要难以直接反推，
 环境变量覆盖：
 - `INFERENCE_SERVER` — 推理后端选择
 - `INFERENCE_API_KEYS` — 各角色 api_key JSON
-- `INFERENCE_GATEWAY_URL` — 网关地址
 - `DB_PASSWORD` / `MASTER_KEY` — 敏感凭据
 
 ### Token 预算分配

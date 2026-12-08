@@ -156,7 +156,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="vLLM Gateway", version="1.0", lifespan=lifespan)
 
 
-@app.get("/internal/model-config")
+@app.get("/v1/internal/model-config")
 async def get_model_config():
     """返回 app-server 启动时使用的模型上下文窗口配置。"""
     return {"models": MODEL_CONFIG}

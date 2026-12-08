@@ -3,7 +3,7 @@
 #
 # 连接 model-gateway 的方式：
 #   INFERENCE_SERVER 推理后端类型（默认 vllm，目前仅实现 vllm）
-#   INFERENCE_GATEWAY_URL 网关地址（在本文件中显式注入）
+#   推理网关地址在 app/config/system/system-config.yaml 配置
 #
 # 从根目录运行 Compose 时读取共享 .env；模型规格由 model-gateway 接口提供。
 
@@ -55,7 +55,6 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
       - NVIDIA_VISIBLE_DEVICES=all
       - INFERENCE_SERVER=${INFERENCE_SERVER:-vllm}
-      - INFERENCE_GATEWAY_URL=http://model-gateway:8080/v1
       - DB_NAME=${DB_NAME}
       - DB_USER=${DB_USER}
       - DB_PASSWORD=${DB_PASSWORD}
