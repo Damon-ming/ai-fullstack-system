@@ -13,7 +13,7 @@
 
 import ipaddress
 import os
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 # ── 变量名（集中定义，唯一出处）────────────────────────────────────────
 _VAR_MASTER_KEY = "MASTER_KEY"
@@ -75,20 +75,14 @@ def get_data_dir() -> str:
 
 
 def get_log_dir() -> str:
-    """日志目录：DATA_DIR 拼接以 / 开头的 LOG_DIR 路径后缀。"""
+    """日志目录绝对路径。"""
     value = os.environ.get(_VAR_LOG_DIR)
     if value is None or not value.strip():
         raise ValueError(f"环境变量 {_VAR_LOG_DIR} 不能为空")
-    suffix = value.strip()
-    suffix_path = PurePosixPath(suffix)
-    if (
-        not suffix.startswith("/")
-        or suffix.startswith("//")
-        or suffix == "/"
-        or ".." in suffix_path.parts
-    ):
-        raise ValueError(f"环境变量 {_VAR_LOG_DIR} 必须是以 / 开头的数据目录后缀")
-    return str((Path(get_data_dir()) / Path(*suffix_path.parts[1:])).resolve())
+    path = Path(value.strip()).expanduser()
+    if not path.is_absolute():
+        raise ValueError(f"环境变量 {_VAR_LOG_DIR} 必须是绝对路径")
+    return str(path.resolve())
 
 
 def get_trusted_proxy_networks() -> tuple[

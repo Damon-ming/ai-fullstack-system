@@ -5,8 +5,8 @@
 # app-server/docker-compose.yaml 将 DATA_DIR 下的持久化目录挂载到容器内同一路径。
 corpus_dir: "${DATA_DIR}/corpus"
 
-# 后台任务删除记录，写入 DATA_DIR + LOG_DIR。
-background_task_review_path: "${DATA_DIR}${LOG_DIR}/background_task_review.txt"
+# 后台任务删除记录，写入 LOG_DIR。
+background_task_review_path: "${LOG_DIR}/background_task_review.txt"
 
 # 免认证路径 —— 精确匹配；新增端点默认需要认证。
 public_paths:

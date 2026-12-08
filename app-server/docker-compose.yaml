@@ -48,7 +48,7 @@ services:
     expose:
       - "8000"
     volumes:
-      - ${DATA_DIR}${LOG_DIR}:${DATA_DIR}${LOG_DIR}
+      - ${LOG_DIR}:${LOG_DIR}
       - ${DATA_DIR}/corpus:${DATA_DIR}/corpus
       - ${MODEL_ROOT_DIR}:${MODEL_ROOT_DIR}
     environment:
@@ -89,7 +89,7 @@ services:
         set -e
         case "${LOG_DIR}" in
           /*) ;;
-          *) echo "LOG_DIR must start with /" >&2; exit 1 ;;
+          *) echo "LOG_DIR must be an absolute path" >&2; exit 1 ;;
         esac
-        mkdir -p "${DATA_DIR}${LOG_DIR}"
-        exec python3 -m src.com.damon.ming.main > "${DATA_DIR}${LOG_DIR}/app.log" 2>&1
+        mkdir -p "${LOG_DIR}"
+        exec python3 -m src.com.damon.ming.main > "${LOG_DIR}/app.log" 2>&1

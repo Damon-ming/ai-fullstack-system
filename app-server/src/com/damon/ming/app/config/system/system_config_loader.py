@@ -85,7 +85,7 @@ class SystemConfigLoader:
             raise ValueError(f"系统配置中 {name} 必须是非空字符串")
         expanded = value
         if log_dir is not None:
-            expanded = expanded.replace("${DATA_DIR}${LOG_DIR}", str(log_dir))
+            expanded = expanded.replace("${LOG_DIR}", str(log_dir))
         expanded = expanded.replace("${DATA_DIR}", str(data_dir))
         if "${" in expanded:
             raise ValueError(f"系统配置中 {name} 包含未解析的变量: {expanded}")
