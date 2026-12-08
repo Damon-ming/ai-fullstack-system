@@ -1,0 +1,16 @@
+# 当前启用的 Qwen3 摘要服务配置。
+services:
+  vllm-inferences-006:
+    extends:
+      file: ../vllm-common.yaml
+      service: vllm-base
+    container_name: vllm-inferences-006
+    command: >
+      --host 0.0.0.0 --port 8000
+      --model ${MODEL_ROOT_DIR}/inference/Qwen3-30B-A3B-Instruct-2507
+      --served-model-name Qwen3-30B-A3B-Instruct-2507
+      --gpu-memory-utilization 0.95
+      --max-model-len ${QWEN3_30B_A3B_INSTRUCT_2507_MAX_MODEL_LEN}
+      --api-key uk_inference_006
+    healthcheck:
+      start_period: 600s

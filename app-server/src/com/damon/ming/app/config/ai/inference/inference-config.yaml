@@ -16,9 +16,9 @@ roles:
       temperature: 0.1
       top_p: 0.9
   summary:
-    api_key: ak_inference_005
+    api_key: ak_inference_006
     timeout_seconds: 12000
-    model_name: Qwen2.5-32B-Instruct-AWQ
+    model_name: Qwen3-30B-A3B-Instruct-2507
     max_model_len: "${model.max_model_len}"
     options:
       temperature: 0.1

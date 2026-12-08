@@ -50,6 +50,11 @@ INFERENCE_MODELS = [
         "inference/Qwen2.5-32B-Instruct-AWQ",
         "专用摘要模型 (32B AWQ 4-bit)",
     ),
+    (
+        "Qwen/Qwen3-30B-A3B-Instruct-2507",
+        "inference/Qwen3-30B-A3B-Instruct-2507",
+        "摘要试用模型 (30B-A3B Instruct 2507)",
+    ),
     # 保留 72B AWQ 下载项供后续切回时手动启用。
     # (
     #     "Qwen/Qwen2.5-72B-Instruct-AWQ",

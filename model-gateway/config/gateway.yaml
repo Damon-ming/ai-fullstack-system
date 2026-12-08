@@ -47,6 +47,11 @@ routes:
     upstream: http://vllm-inferences-005:8000
     upstream_key: uk_inference_005
 
+  # Qwen3-30B-A3B 摘要试用服务
+  ak_inference_006:
+    upstream: http://vllm-inferences-006:8000
+    upstream_key: uk_inference_006
+
   # 保留 BGE-M3 embedding 路由供切换调试
   ak_embedding_001:
     upstream: http://vllm-embeddings-001:8000
