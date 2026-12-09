@@ -8,13 +8,13 @@ import time
 import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import Response, StreamingResponse
-from src.com.damon.ming.model_gateway.error_schema import (
-    GatewayErrorCode,
-    GatewayErrorDetail,
-    GatewayErrorResponse,
+from src.com.damon.ming.model_gateway.error_schema import GatewayErrorCode
+from src.com.damon.ming.model_gateway.sse import (
+    build_sse_error,
+    normalize_sse_frame,
+    take_sse_frame,
 )
 from src.com.damon.ming.model_gateway.upstream_error import map_upstream_error
-from starlette.background import BackgroundTask
 
 logger = logging.getLogger("gateway")
 
@@ -33,12 +33,11 @@ class GatewayError(Exception):
         self.message = message
 
 
-# SECURITY: P1-25 网关无速率限制，单 key 可无限请求耗尽 GPU。
-# 当前可接受：
-#   - 仅 ai-network 内网可达，唯一调用方为 app-server（已有 slowapi 12 端点限速）
-#   - vLLM 有 max_num_seqs 队列兜底，Ollama 单模型串行，不雪崩
-#   - 拿到 upstream_key = 已突破容器/宿主机，此时限速亦无效
-# 上公网 / 多租户前加 per-key 限速（slowapi 或 token bucket）。
+# 网关尚未按 API key 限制请求频率或并发数，持续请求可能造成 GPU 满载和请求堆积。
+# 当前 Compose 配置将网关接入 ai-network，未通过 ports 发布宿主机端口；网络隔离不等于请求限流。
+# 上层调用方的限流无法约束绕过该调用方直接访问网关的请求。
+# vLLM 的 max_num_seqs 属于模型调度限制，不能替代入口限流，也不能保证请求队列不会过载。
+# 对外开放或支持多租户前，应评估按 API key 限流、并发上限和排队容量。
 def _extract_api_key(request: Request) -> str | None:
     """从 Authorization header 提取 Bearer token。"""
     auth = request.headers.get("authorization", "")
@@ -93,45 +92,6 @@ def _is_stream_request(method: str, body: bytes) -> bool:
     except (json.JSONDecodeError, UnicodeDecodeError):
         return False
     return isinstance(payload, dict) and payload.get("stream") is True
-
-
-def _sse_error(code: GatewayErrorCode, message: str) -> bytes:
-    payload = json.dumps(
-        GatewayErrorResponse(
-            error=GatewayErrorDetail(code=code, message=message)
-        ).model_dump(),
-        ensure_ascii=False,
-    )
-    return f"event: error\ndata: {payload}\n\n".encode()
-
-
-def _take_sse_frame(buffer: bytearray) -> bytes | None:
-    """从任意分块的字节流中取出一个完整 SSE 事件。"""
-    boundaries = [(buffer.find(b"\n\n"), 2), (buffer.find(b"\r\n\r\n"), 4)]
-    positions = [(index, length) for index, length in boundaries if index >= 0]
-    if not positions:
-        return None
-    index, length = min(positions)
-    frame = bytes(buffer[: index + length])
-    del buffer[: index + length]
-    return frame
-
-
-def _normalize_sse_frame(frame: bytes) -> tuple[bytes, bool]:
-    """只替换 vLLM 错误事件，普通 token 保持原样。"""
-    lines = frame.decode("utf-8", errors="replace").splitlines()
-    event_type = next(
-        (line[6:].strip() for line in lines if line.startswith("event:")), ""
-    )
-    data = "\n".join(line[5:].lstrip() for line in lines if line.startswith("data:"))
-    try:
-        payload = json.loads(data)
-    except ValueError:
-        payload = None
-    if event_type != "error" and not (isinstance(payload, dict) and "error" in payload):
-        return frame, False
-    code, message = map_upstream_error(200, data)
-    return _sse_error(code, message), True
 
 
 def _filter_response_headers(headers: httpx.Headers) -> dict[str, str]:
@@ -222,13 +182,13 @@ async def _forward_stream(
                         yield chunk
                         continue
                     pending.extend(chunk)
-                    while (frame := _take_sse_frame(pending)) is not None:
-                        normalized, is_error = _normalize_sse_frame(frame)
+                    while (frame := take_sse_frame(pending)) is not None:
+                        normalized, is_error = normalize_sse_frame(frame)
                         yield normalized
                         if is_error:
                             return
                 if pending:
-                    normalized, _ = _normalize_sse_frame(bytes(pending))
+                    normalized, _ = normalize_sse_frame(bytes(pending))
                     yield normalized
             except httpx.TimeoutException:
                 logger.warning(
@@ -237,7 +197,7 @@ async def _forward_stream(
                     request.url.path,
                 )
                 if is_sse_response:
-                    yield _sse_error("Gateway.TIMEOUT", "上游服务响应超时，请重试")
+                    yield build_sse_error("Gateway.TIMEOUT", "上游服务响应超时，请重试")
             except httpx.HTTPError as exc:
                 logger.warning(
                     "流式上游读取失败 | upstream=%s | error_type=%s",
@@ -245,7 +205,7 @@ async def _forward_stream(
                     type(exc).__name__,
                 )
                 if is_sse_response:
-                    yield _sse_error("Gateway.UPSTREAM_ERROR", "上游服务异常")
+                    yield build_sse_error("Gateway.UPSTREAM_ERROR", "上游服务异常")
             except Exception:
                 logger.exception(
                     "流式转发未知异常 | upstream=%s | path=%s",
@@ -253,7 +213,7 @@ async def _forward_stream(
                     request.url.path,
                 )
                 if is_sse_response:
-                    yield _sse_error("Gateway.INTERNAL_ERROR", "网关内部错误")
+                    yield build_sse_error("Gateway.INTERNAL_ERROR", "网关内部错误")
         finally:
             await upstream_response.aclose()
 
@@ -261,7 +221,6 @@ async def _forward_stream(
         stream_generator(),
         status_code=upstream_response.status_code,
         headers=response_headers,
-        background=BackgroundTask(upstream_response.aclose),
     )
 
 
