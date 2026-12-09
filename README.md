@@ -102,6 +102,7 @@ ai-fullstack-system/
 ├── model-gateway/           # 推理网关
 │   ├── Dockerfile
 │   ├── docker-compose.yaml
+│   ├── prepare-env.sh          # 生成 Compose 所需的模型环境变量
 │   ├── src/com/damon/ming/model_gateway/
 │   │   ├── gateway.py           # 应用入口
 │   │   ├── config.py            # 配置加载
