@@ -9,7 +9,7 @@ from src.com.damon.ming.model_gateway.error_schema import GatewayErrorCode
 def _upstream_details(body: bytes | str) -> tuple[str, str]:
     try:
         payload: Any = json.loads(body)
-    except (ValueError, UnicodeDecodeError):
+    except ValueError:
         return "", ""
     if not isinstance(payload, dict):
         return "", ""
