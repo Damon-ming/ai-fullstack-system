@@ -8,16 +8,17 @@ scripts/download-models.py —— 一键下载所有 AI 模型（Python 版，�
     python scripts/download-models.py --embedding    # 仅 Embedding 模型
     python scripts/download-models.py --rerank       # 仅 Rerank 模型
 
-环境变量：
+配置：
     MODEL_ROOT_DIR 必须在项目根目录 .env 中配置，作为模型下载目录
-    HF_ENDPOINT   镜像站（默认 https://hf-mirror.com）
+    下载镜像固定使用 https://hf-mirror.com
 """
 
 import argparse
-import os
 import shutil
 import sys
 from pathlib import Path
+
+HF_ENDPOINT = "https://hf-mirror.com"
 
 # ── 模型清单 ──────────────────────────────────────────────────────
 # 格式: (HuggingFace repo_id, 本地子目录, 描述)
@@ -134,10 +135,6 @@ def _read_project_env(name: str) -> str | None:
     return None
 
 
-def get_hf_endpoint() -> str:
-    return os.environ.get("HF_ENDPOINT", "https://hf-mirror.com")
-
-
 def download_hf_model(
     repo_id: str, local_subdir: str, desc: str, models_dir: Path, *, cache: bool = False
 ) -> bool:
@@ -148,7 +145,7 @@ def download_hf_model(
         from huggingface_hub import snapshot_download
 
         options = {"cache_dir" if cache else "local_dir": str(target)}
-        snapshot_download(repo_id=repo_id, endpoint=get_hf_endpoint(), **options)
+        snapshot_download(repo_id=repo_id, endpoint=HF_ENDPOINT, **options)
         print(f"  [完成] {desc}")
         return True
     except ImportError:
@@ -162,19 +159,10 @@ def download_hf_model(
 def print_disk_space(path: Path) -> None:
     """打印磁盘可用空间。"""
     try:
-        if sys.platform != "win32":
-            usage = shutil.disk_usage(str(path))
-            avail_gb = usage.free / (1024**3)
-            print(f"  可用空间: {avail_gb:.1f} GB")
-        else:
-            import ctypes
-
-            free_bytes = ctypes.c_ulonglong(0)
-            ctypes.windll.kernel32.GetDiskFreeSpaceExW(
-                str(path.root), None, None, ctypes.pointer(free_bytes)
-            )
-            print(f"  可用空间: {free_bytes.value / (1024**3):.1f} GB")
-    except Exception:
+        usage = shutil.disk_usage(path)
+        avail_gib = usage.free / (1024**3)
+        print(f"  可用空间: {avail_gib:.1f} GiB")
+    except OSError:
         pass
 
 
@@ -228,7 +216,7 @@ def main():
     print("=" * 60)
     print("  AI Fullstack System —— 模型一键下载")
     print(f"  模型目录: {models_dir}")
-    print(f"  HF 镜像:  {get_hf_endpoint()}")
+    print(f"  HF 镜像:  {HF_ENDPOINT}")
     print("=" * 60)
 
     # 创建目录

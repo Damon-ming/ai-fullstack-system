@@ -10,8 +10,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # 复制网关代码
 COPY src ./src
 
-# SECURITY: P1-22 以非 root 用户运行（纵深防御）。
-# 端口 8080 非特权，gateway 不写磁盘，无副作用。
+# 使用非 root 用户运行 gateway，降低进程被利用后的权限范围。
+# 8080 为非特权端口；挂载的配置文件需允许 gateway 用户读取。
+# 将 /gateway 的所有权交给 gateway 用户。
 RUN useradd -r -u 1000 gateway && chown -R gateway /gateway
 USER gateway
 

@@ -1,5 +1,6 @@
 """知识库批量删除请求 Schema。"""
 
+# app-server/src/com/damon/ming/router/corpus/schema/request.py
 from pydantic import Field
 from src.com.damon.ming.schemas.request import BaseBizRequest
 

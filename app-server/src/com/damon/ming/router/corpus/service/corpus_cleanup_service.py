@@ -1,13 +1,12 @@
+# app-server/src/com/damon/ming/router/corpus/service/corpus_cleanup_service.py
 """周期清理知识库中遗留的临时文件和文档提取图片。"""
-
-from __future__ import annotations
 
 import hashlib
 import json
 import os
 import re
 import shutil
-import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
 
@@ -17,6 +16,7 @@ from src.com.damon.ming.utils.time import now
 logger = pin("app.background.corpus_cleanup")
 
 _DAY = 24 * 60 * 60
+_CLEANUP_TIMEZONE = timezone(timedelta(hours=8))
 _USER_DIR = re.compile(r"\d+-.+")
 _IMAGE_DIR = re.compile(r"(.+)_([0-9a-f]{8})")
 _GENERATED_IMAGE = re.compile(r"(?:page|paragraph|slide)\d+_img\d+\.[a-z0-9]+")
@@ -26,8 +26,9 @@ _REVIEW_LOCK = Lock()
 
 
 class CorpusOrphanCleaner:
-    """清理规则：每日扫描，删除超过 24 小时的 .tmp 和可确认的孤儿提取图片目录。
+    """清理规则：北京时间每日 04:00 到期后扫描，删除超过 24 小时的 .tmp 和可确认的孤儿提取图片目录。
 
+    实际在到点后的下一轮后台调度执行；启动时已到或超过 04:00 则安排次日。
     图片目录必须符合生成命名规则，来源文档不存在，目录中也只能包含生成图片。
     普通文件、近期文件以及来源关系不明确的目录都会保留。
     """
@@ -35,19 +36,20 @@ class CorpusOrphanCleaner:
     def __init__(self, corpus_dir: str | Path, review_path: str | Path) -> None:
         self._root = Path(corpus_dir).resolve()
         self._review_path = Path(review_path).resolve()
-        self._last_run = 0.0
+        self._next_run_at = _next_cleanup_at(now())
 
     def run(self) -> None:
-        # 调度器每五分钟轮询；完整扫描与文件哈希最多每天执行一次。
-        now_monotonic = time.monotonic()
-        if self._last_run and now_monotonic - self._last_run < _DAY:
+        # 调度器每五分钟轮询；到北京时间 04:00 后才执行完整扫描与文件哈希。
+        current = now()
+        if current < self._next_run_at:
             return
 
-        cutoff = now().timestamp() - _DAY
+        cutoff = current.timestamp() - _DAY
         temporary_count = self._clean_temporary_files(cutoff)
         modern, legacy = self._collect_sources()
         image_count = self._clean_image_directories(cutoff, modern, legacy)
-        self._last_run = now_monotonic
+        # 成功后安排下一个 04:00；异常时保留到期时间，由调度器下一轮重试。
+        self._next_run_at = _next_cleanup_at(now())
         logger.info(
             "知识库孤儿文件清理完成 | temporary=%d | image_directories=%d",
             temporary_count,
@@ -207,6 +209,15 @@ class CorpusOrphanCleaner:
         if len(relative.parts) >= 3 and _USER_DIR.fullmatch(relative.parts[0]):
             return self._root / relative.parts[0]
         return self._root
+
+
+def _next_cleanup_at(current: datetime) -> datetime:
+    """返回当前时刻之后的下一个北京时间 04:00。"""
+    local = current.astimezone(_CLEANUP_TIMEZONE)
+    scheduled = local.replace(hour=4, minute=0, second=0, microsecond=0)
+    if scheduled <= local:
+        scheduled += timedelta(days=1)
+    return scheduled
 
 
 def _source_name(path: Path) -> str:
