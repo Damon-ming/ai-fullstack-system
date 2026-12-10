@@ -1,10 +1,10 @@
+# model-gateway/config/docker/upgrade/vllm-embedding.yaml
 # 升级 RAG embedding 服务：Qwen3-Embedding-4B。
 services:
   vllm-embeddings-002:
     extends:
       file: ../vllm-common.yaml
       service: vllm-base
-    profiles: [upgrade-embedding]
     container_name: vllm-embeddings-002
     environment:
       HF_HUB_CACHE: ${MODEL_ROOT_DIR}/embedding

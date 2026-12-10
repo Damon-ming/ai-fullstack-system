@@ -1,3 +1,4 @@
+# model-gateway/config/docker/vllm-guardrail.yaml
 services:
   vllm-guardrail:
     extends:

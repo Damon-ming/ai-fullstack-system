@@ -300,8 +300,9 @@ Embedding 固定由独立的 vLLM 服务运行，并通过 model-gateway 路由�
 # 需要手动预下载时使用；一键部署也会按需下载
 python3 scripts/download-models.py --upgrade-if-missing
 
-# 检查升级服务的 Compose 配置
-docker compose --profile upgrade-inference --profile upgrade-summary --profile upgrade-embedding config --quiet
+# 在 model-gateway/docker-compose.yaml 的 include 中选择需要的模型文件，无需启用 profile。
+# 检查当前所选服务的 Compose 配置
+docker compose config --quiet
 ```
 
 要切回 BGE，将 `rag_tool.py` 中的 `get_qwen3_embedding_4b()` 改为 `get_bge_m3()`，将 `modules/rerank.yaml` 的 `active_role` 改为 `bge_reranker_v2_m3`，并在 `model-gateway/docker-compose.yaml` 中选择旧的 inference 与 embedding Compose 文件，移除单独的 guardrail include（旧 inference 文件已经包含它）。主推理和摘要在 `inference-config.yaml` 选择对应的旧模型与 API key。app-server 启动时通过所选 embedding role 的网关 key 检查上游模型就绪，无需在 Compose 中依赖具体模型容器。pgvector 只使用 `rag_documents` 一张表；切换 embedding 模型前须停止 app-server 并删除该表，重启时会按新模型维度重建并对语料重新生成向量。只清空表数据不会改变 `vector(1024)` 或 `halfvec(2560)` 的列类型。

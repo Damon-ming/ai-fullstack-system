@@ -1,10 +1,10 @@
+# model-gateway/config/docker/upgrade/vllm-inference.yaml
 # 升级主推理模型。
 services:
   vllm-inferences-003:
     extends:
       file: ../vllm-common.yaml
       service: vllm-base
-    profiles: [upgrade-inference]
     container_name: vllm-inferences-003
     command: >
       --host 0.0.0.0 --port 8000

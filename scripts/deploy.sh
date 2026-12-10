@@ -18,11 +18,8 @@ compose_env=(
 if [[ ${INFERENCE_SERVER+x} ]]; then
   compose_env+=("INFERENCE_SERVER=${INFERENCE_SERVER}")
 fi
-if [[ ${COMPOSE_PROFILES+x} ]]; then
-  compose_env+=("COMPOSE_PROFILES=${COMPOSE_PROFILES}")
-fi
 
-# 停止旧服务并移除当前配置之外的 profile 容器；不删除数据库或模型卷。
+# 停止旧服务并移除当前配置之外的容器；不删除数据库或模型卷。
 sudo env "${compose_env[@]}" docker compose down --remove-orphans
 
 exec sudo env "${compose_env[@]}" docker compose up -d --build --remove-orphans

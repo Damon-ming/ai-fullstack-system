@@ -1,3 +1,4 @@
+# model-gateway/config/docker/maximum/vllm-summary-qwen3.yaml
 # 当前启用的 Qwen3 摘要服务配置。
 services:
   vllm-inferences-006:

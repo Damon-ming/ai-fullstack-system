@@ -1,3 +1,4 @@
+# model-gateway/config/docker/maximum/vllm-summary.yaml
 # 最高配摘要模型：Qwen2.5-32B-Instruct-AWQ。
 services:
   vllm-inferences-005:
