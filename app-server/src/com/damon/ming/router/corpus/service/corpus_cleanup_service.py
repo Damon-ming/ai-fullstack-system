@@ -1,7 +1,6 @@
 # app-server/src/com/damon/ming/router/corpus/service/corpus_cleanup_service.py
 """周期清理知识库中遗留的临时文件和文档提取图片。"""
 
-import hashlib
 import json
 import os
 import re
@@ -11,6 +10,7 @@ from pathlib import Path
 from threading import Lock
 
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.security.digest import sha256_file
 from src.com.damon.ming.utils.time import now
 
 logger = pin("app.background.corpus_cleanup")
@@ -226,11 +226,7 @@ def _source_name(path: Path) -> str:
 
 
 def _sha8(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for chunk in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()[:8]
+    return sha256_file(path)[:8]
 
 
 def _raise_walk_error(error: OSError) -> None:
