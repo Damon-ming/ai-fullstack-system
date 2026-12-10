@@ -53,7 +53,7 @@ async def save_files(
         result = await UploadService.batch_save_files(
             file_list=files,
             upload_config=request.app.state.config.upload_config,
-            knowledge_index=choreographer.knowledge_index_service,
+            rag=choreographer,
             user_id=user_id,
             user_name=user_name,
             device_id=request.state.client.device_id,

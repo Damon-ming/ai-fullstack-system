@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from fastapi import UploadFile
 
 if TYPE_CHECKING:
-    from src.com.damon.ming.ai.rag.corpus.index_service import KnowledgeIndexService
+    from src.com.damon.ming.ai.rag.rag_tool import RagChoreographer
 from src.com.damon.ming.app.thread_pools import get_database_pool, run_in_pool
 from src.com.damon.ming.i18n import t
 from src.com.damon.ming.i18n.constants import I18nKey
@@ -102,7 +102,7 @@ class UploadService:
     async def batch_save_files(
         file_list: list[UploadFile],
         upload_config,
-        knowledge_index: KnowledgeIndexService,
+        rag: RagChoreographer,
         user_id: int,
         user_name: str,
         device_id: str = "",
@@ -264,7 +264,7 @@ class UploadService:
                 await UploadFileStorage.store_content(file_path, content)
 
                 ingest_started = True
-                index_result = await knowledge_index.ingest_files(
+                index_result = await rag.ingest_files(
                     [resolved_path],
                     file_id=file_id,
                     disk_file_at=now_iso(),
@@ -304,7 +304,7 @@ class UploadService:
                         path_repair_attempted = True
                         repaired = await run_in_pool(
                             get_database_pool(),
-                            knowledge_index.update_file_path_by_sha,
+                            rag.update_file_path_by_sha,
                             file_sha256,
                             resolved_path,
                         )
@@ -332,13 +332,13 @@ class UploadService:
             except asyncio.CancelledError:
                 if path_repair_attempted:
                     rollback_ok = await _restore_duplicate_path(
-                        knowledge_index, file_sha256, repaired_old_path, file_path
+                        rag, file_sha256, repaired_old_path, file_path
                     )
                 else:
                     rollback_ok = _rollback_file(
                         file_path,
                         file_id,
-                        knowledge_index if ingest_started else None,
+                        rag if ingest_started else None,
                         delete_vectors=ingest_started,
                     )
                 if rollback_ok:
@@ -356,14 +356,14 @@ class UploadService:
                 audit_write_failed = isinstance(exc, AuditUpdateFailure)
                 if path_repair_attempted:
                     rollback_ok = await _restore_duplicate_path(
-                        knowledge_index, file_sha256, repaired_old_path, file_path
+                        rag, file_sha256, repaired_old_path, file_path
                     )
                 else:
                     should_delete_vectors = vector_written
                     rollback_ok = _rollback_file(
                         file_path,
                         file_id,
-                        knowledge_index if should_delete_vectors else None,
+                        rag if should_delete_vectors else None,
                         delete_vectors=should_delete_vectors,
                     )
                     if not rollback_ok:
@@ -476,7 +476,7 @@ async def _finish_audit_after_cancel(
 
 
 async def _restore_duplicate_path(
-    knowledge_index: KnowledgeIndexService,
+    rag: RagChoreographer,
     file_sha256: str,
     old_path: str | None,
     new_file_path: Path | None,
@@ -484,7 +484,7 @@ async def _restore_duplicate_path(
     try:
         updated = await run_in_pool(
             get_database_pool(),
-            knowledge_index.update_file_path_by_sha,
+            rag.update_file_path_by_sha,
             file_sha256,
             old_path,
         )
@@ -501,14 +501,14 @@ async def _restore_duplicate_path(
 def _rollback_file(
     file_path: Path | None,
     file_id: str,
-    knowledge_index: KnowledgeIndexService | None,
+    rag: RagChoreographer | None,
     *,
     delete_vectors: bool,
 ) -> bool:
     """回滚本次上传；仅在结果可能已提交时删除向量记录。"""
-    if delete_vectors and knowledge_index:
+    if delete_vectors and rag:
         try:
-            deleted = knowledge_index.delete_by_id(file_id)
+            deleted = rag.delete_by_id(file_id)
             logger.info("补偿删除向量记录 | id=%s | deleted=%d", file_id[:16], deleted)
         except Exception:
             logger.exception("补偿删除向量记录失败，保留源文件 | id=%s", file_id[:16])

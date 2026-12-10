@@ -484,9 +484,7 @@ class AppInitializer:
             config=ai_config.rag_module_configs,
         )
 
-        UploadRecoveryService.recover_startup(
-            self.rag_choreographer.knowledge_index_service
-        )
+        UploadRecoveryService.recover_startup(self.rag_choreographer)
 
         logger.info("RAG 容器、推理 Gateway 与 Embedding Gateway 初始化完成")
 

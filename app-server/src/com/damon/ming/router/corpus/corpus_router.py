@@ -203,9 +203,8 @@ async def _delete_owned_corpus_file(
         )
 
     choreographer = http_request.app.state.ai.rag.choreographer
-    index = choreographer.knowledge_index_service
     deleted_vectors = await run_in_pool(
-        get_database_pool(), index.delete_by_id, file_id
+        get_database_pool(), choreographer.delete_by_id, file_id
     )
     if deleted_vectors <= 0:
         return (

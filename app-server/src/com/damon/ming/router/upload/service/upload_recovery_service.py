@@ -9,8 +9,11 @@
 """
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from src.com.damon.ming.ai.rag.corpus.index_service import KnowledgeIndexService
+if TYPE_CHECKING:
+    from src.com.damon.ming.ai.rag.rag_tool import RagChoreographer
+
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
@@ -28,19 +31,19 @@ class UploadRecoveryService:
     """协调上传审计记录、磁盘文件与启动索引结果。"""
 
     @staticmethod
-    def recover_startup(knowledge_index: KnowledgeIndexService) -> None:
+    def recover_startup(rag: RagChoreographer) -> None:
         pending_records = get_processing_upload_records()
         if pending_records is None:
             raise RuntimeError("无法读取未完成上传审计记录，启动恢复中止")
 
-        if not pending_records and not knowledge_index.startup_index_failures:
+        if not pending_records and not rag.get_startup_index_failures():
             return
 
         removed_paths: set[str] = set()
         resolved_ids: set[str] = set()
-        for failure in knowledge_index.startup_index_failures:
+        for failure in rag.get_startup_index_failures():
             file_sha = failure.file_sha256
-            current_shas = knowledge_index.get_indexed_file_shas()
+            current_shas = rag.get_indexed_file_shas()
             if current_shas is None:
                 raise RuntimeError(
                     "启动补录失败且无法确认 vector_db 状态，保留磁盘文件"
@@ -100,7 +103,7 @@ class UploadRecoveryService:
                 )
 
         # 处理“向量已提交、审计终态未提交”以及重复上传的中断状态。
-        current_shas = knowledge_index.get_indexed_file_shas()
+        current_shas = rag.get_indexed_file_shas()
         if current_shas is None:
             raise RuntimeError("无法确认 vector_db 状态，保留未完成上传")
         for record in pending_records:
@@ -117,7 +120,7 @@ class UploadRecoveryService:
 
             stored_paths = [
                 Path(path).resolve()
-                for path in knowledge_index.get_indexed_file_paths_by_sha(file_sha)
+                for path in rag.get_indexed_file_paths_by_sha(file_sha)
             ]
             current_file_path = file_path.resolve()
             existing_path = next(
@@ -133,9 +136,7 @@ class UploadRecoveryService:
                 audit_path = str(existing_path)
             else:
                 if not existing_path:
-                    knowledge_index.update_file_path_by_sha(
-                        file_sha, str(current_file_path)
-                    )
+                    rag.update_file_path_by_sha(file_sha, str(current_file_path))
                 status = "indexed"
                 audit_path = str(current_file_path)
 
@@ -149,10 +150,10 @@ class UploadRecoveryService:
             resolved_ids.add(record.file_id)
 
         # 已落盘但未能被任何数据源解析的 processing 文件也无法补录。
-        current_shas = knowledge_index.get_indexed_file_shas()
+        current_shas = rag.get_indexed_file_shas()
         if current_shas is None:
             raise RuntimeError("无法确认 vector_db 状态，保留未解析上传文件")
-        discovered_paths = knowledge_index.startup_discovered_file_paths
+        discovered_paths = rag.get_startup_discovered_file_paths()
         for record in pending_records:
             if record.file_id in resolved_ids:
                 continue
@@ -183,7 +184,7 @@ class UploadRecoveryService:
             )
 
         if removed_paths:
-            knowledge_index.remove_source_paths(removed_paths)
+            rag.remove_source_paths(removed_paths)
 
 
 def _matching_pending_records(
