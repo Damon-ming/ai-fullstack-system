@@ -13,7 +13,6 @@
 存储：通过共享连接池持久化。
 """
 
-import hashlib
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
@@ -35,6 +34,7 @@ from src.com.damon.ming.router.history.cursor_codec import (
     decode_cursor_payload,
     encode_cursor_payload,
 )
+from src.com.damon.ming.security.digest import sha256_hex
 from src.com.damon.ming.utils.time import now
 
 logger = pin("history.store")
@@ -512,7 +512,7 @@ def update_streaming_turn(
     """幂等追加一个 SSE 包；保存最后包元数据以识别事务重试。"""
     if event_type not in {"reasoning", "content"}:
         raise ValueError(f"Unsupported stream event type: {event_type}")
-    chunk_hash = hashlib.sha256(chunk_content.encode("utf-8")).hexdigest()
+    chunk_hash = sha256_hex(chunk_content)
 
     def _update(conn) -> bool:
         conversation_id = conn.execute(
@@ -703,7 +703,9 @@ def delete_history(conversation_id: str, user_id: int) -> DeleteHistoryResult:
         )
         return DeleteHistoryResult.DELETED
 
-    result = _db().run_transaction(_delete, retry_on_error=False, label="history.delete")
+    result = _db().run_transaction(
+        _delete, retry_on_error=False, label="history.delete"
+    )
     if result == DeleteHistoryResult.DELETED:
         logger.info("历史会话已删除 | id=%s", conversation_id)
     return result
