@@ -16,6 +16,7 @@
 import threading
 from pathlib import Path
 
+# todo 需要改
 import ollama
 import paddle
 import pymupdf

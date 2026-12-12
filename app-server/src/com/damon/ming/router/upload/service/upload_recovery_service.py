@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/router/upload/service/upload_recovery_service.py
 """启动时恢复未完成的上传操作。
 
 本模块负责协调上传审计记录、磁盘文件和 vector DB 状态，收尾进程中断后
@@ -32,6 +33,7 @@ class UploadRecoveryService:
 
     @staticmethod
     def recover_startup(rag: RagChoreographer) -> None:
+        """按补录失败、已入库、未解析的顺序恢复，最后同步内存索引。"""
         pending_records = get_processing_upload_records()
         if pending_records is None:
             raise RuntimeError("无法读取未完成上传审计记录，启动恢复中止")
@@ -41,6 +43,27 @@ class UploadRecoveryService:
 
         removed_paths: set[str] = set()
         resolved_ids: set[str] = set()
+        UploadRecoveryService._recover_index_failures(
+            rag, pending_records, resolved_ids, removed_paths
+        )
+        UploadRecoveryService._recover_indexed_uploads(
+            rag, pending_records, resolved_ids, removed_paths
+        )
+        UploadRecoveryService._cleanup_unparsed_uploads(
+            rag, pending_records, resolved_ids, removed_paths
+        )
+
+        if removed_paths:
+            rag.remove_source_paths(removed_paths)
+
+    @staticmethod
+    def _recover_index_failures(
+        rag: RagChoreographer,
+        pending_records: list[ProcessingUploadRecord],
+        resolved_ids: set[str],
+        removed_paths: set[str],
+    ) -> None:
+        """核对启动补录失败结果，确认已提交的记录或安全清理失败文件。"""
         for failure in rag.get_startup_index_failures():
             file_sha = failure.file_sha256
             current_shas = rag.get_indexed_file_shas()
@@ -102,6 +125,14 @@ class UploadRecoveryService:
                     failure.error,
                 )
 
+    @staticmethod
+    def _recover_indexed_uploads(
+        rag: "RagChoreographer",
+        pending_records: list[ProcessingUploadRecord],
+        resolved_ids: set[str],
+        removed_paths: set[str],
+    ) -> None:
+        """恢复已入库上传的审计状态，并处理重复文件及失效来源路径。"""
         # 处理“向量已提交、审计终态未提交”以及重复上传的中断状态。
         current_shas = rag.get_indexed_file_shas()
         if current_shas is None:
@@ -149,6 +180,14 @@ class UploadRecoveryService:
             )
             resolved_ids.add(record.file_id)
 
+    @staticmethod
+    def _cleanup_unparsed_uploads(
+        rag: "RagChoreographer",
+        pending_records: list[ProcessingUploadRecord],
+        resolved_ids: set[str],
+        removed_paths: set[str],
+    ) -> None:
+        """清理既未被解析也未入库的遗留上传文件。"""
         # 已落盘但未能被任何数据源解析的 processing 文件也无法补录。
         current_shas = rag.get_indexed_file_shas()
         if current_shas is None:
@@ -182,9 +221,6 @@ class UploadRecoveryService:
                 record.file_id[:16],
                 file_path,
             )
-
-        if removed_paths:
-            rag.remove_source_paths(removed_paths)
 
 
 def _matching_pending_records(
