@@ -28,21 +28,17 @@ from src.com.damon.ming.router.rag.security import InputValidator
 
 logger = pin("chat.preflight")
 
-# 轻量级输入校验器（模块级单例，无状态，可并发）
-_input_validator = InputValidator()
-
-
 _GUARDRAIL_LABEL_RE = re.compile(r"(?im)^\s*Safety:\s*(Safe|Unsafe|Controversial)\s*$")
 _GUARDRAIL_CATEGORIES_RE = re.compile(r"(?im)^[ \t]*Categories:[ \t]*([^\r\n]*)")
 
 
-def check_input(query: str) -> BaseLLMFailedResponse | None:
+def check_input(query: str, max_chars: int) -> BaseLLMFailedResponse | None:
     """前置输入校验（纯本地规则，零 IO，微秒级）。
 
     在调用 LLM 护栏之前快速拦截无效/攻击性输入，避免浪费护栏推理资源。
     校验通过返回 None，不通过返回失败响应。
     """
-    result = _input_validator.validate(query)
+    result = InputValidator(max_chars).validate(query)
     if not result.passed:
         logger.warning(
             "输入校验拦截 | i18n_key=%s | reason=%s", result.i18n_key, result.reason

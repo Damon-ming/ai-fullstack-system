@@ -124,7 +124,7 @@ async def answer(request: Request, body: ChatRequest):
 
     try:
         # ── Phase 0: 前置输入校验（纯本地规则，零 IO，拦截无效/攻击输入） ──
-        input_blocked = check_input(body.query)
+        input_blocked = check_input(body.query, request.app.state.ai.rag.config.query_max_chars)
         if input_blocked is not None:
             # 拦截文案是用户实际看到的一轮回答，入库为正文（不是 error_msg）
             message = _blocked_message(input_blocked, "")
@@ -287,7 +287,7 @@ async def stream_chat_generator(
         )
 
         # ── Phase 0: 前置输入校验（纯本地规则，零 IO，拦截无效/攻击输入） ──
-        input_blocked = check_input(body.query)
+        input_blocked = check_input(body.query, http_request.app.state.ai.rag.config.query_max_chars)
         if input_blocked is not None:
             # 拦截文案走正常 delta/done 通道，保证刷新后聊天室与历史一致
             message = _blocked_message(input_blocked, t(I18nKey.VALIDATOR_EMPTY_INPUT))

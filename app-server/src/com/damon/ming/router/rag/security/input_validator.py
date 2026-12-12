@@ -63,7 +63,7 @@ _INJECTION_PATTERNS = [
 ]
 
 
-def _check_length(query: str) -> ValidationResult:
+def _check_length(query: str, max_chars: int) -> ValidationResult:
     """长度校验：空输入拒绝，超长输入拒绝（资源保护）。"""
     if not query or len(query.strip()) == 0:
         return ValidationResult(
@@ -71,12 +71,12 @@ def _check_length(query: str) -> ValidationResult:
             reason="输入内容不能为空",
             i18n_key=I18nKey.VALIDATOR_EMPTY_INPUT,
         )
-    if len(query) > 8000:
+    if len(query) > max_chars:
         return ValidationResult(
             passed=False,
-            reason="输入内容过长，请精简后重试（上限 8000 字符）",
+            reason=f"输入内容过长，请精简后重试（上限 {max_chars} 字符）",
             i18n_key=I18nKey.VALIDATOR_INPUT_TOO_LONG,
-            i18n_params={"max_chars": "8000"},
+            i18n_params={"max_chars": str(max_chars)},
         )
     return ValidationResult(passed=True)
 
@@ -131,7 +131,7 @@ class InputValidator:
     线程安全：规则函数无状态，可并发调用。
 
     用法：
-        validator = InputValidator()
+        validator = InputValidator(max_chars=8000)
         result = validator.validate(user_input)
         if not result.passed:
             # 服务端日志用 result.reason（中文）
@@ -139,8 +139,8 @@ class InputValidator:
             error_msg = t(result.i18n_key, **result.i18n_params)
     """
 
-    # 规则链顺序：成本从低到高排列，命中即短路
-    _rules = (_check_length, _check_charset, _check_injection)
+    def __init__(self, max_chars: int) -> None:
+        self._max_chars = max_chars
 
     def validate(self, query: str) -> ValidationResult:
         """执行全量规则校验。
@@ -151,7 +151,12 @@ class InputValidator:
         Returns:
             ValidationResult，passed=True 表示通过全部规则。
         """
-        for rule_fn in self._rules:
+        rules = (
+            lambda q: _check_length(q, self._max_chars),
+            _check_charset,
+            _check_injection,
+        )
+        for rule_fn in rules:
             result = rule_fn(query)
             if not result.passed:
                 logger.warning(

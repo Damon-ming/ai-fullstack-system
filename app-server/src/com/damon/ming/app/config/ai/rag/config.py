@@ -32,9 +32,7 @@ class RagPromptConfig:
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"rag.prompt.{name} 必须是非空字符串")
         if "{max_tokens}" not in self.context_summary_prompt:
-            raise ValueError(
-                "rag.prompt.context_summary_prompt 必须包含 {max_tokens}"
-            )
+            raise ValueError("rag.prompt.context_summary_prompt 必须包含 {max_tokens}")
 
     @classmethod
     def from_mapping(cls, raw: Any) -> RagPromptConfig:
@@ -59,6 +57,7 @@ class RagConfig:
     context_max_tokens: int  # 返回给主推理模型的参考上下文 token 上限
     max_concurrency: int
     retry_ms: int
+    query_max_chars: int  # 用户输入长度上限（字符数），超限直接拒绝
     prompt: RagPromptConfig
 
     @classmethod
@@ -83,6 +82,9 @@ class RagConfig:
                     rag["retry_ms"],
                     "rag.retry_ms",
                     minimum=0,
+                ),
+                query_max_chars=cls._integer(
+                    rag["query_max_chars"], "rag.query_max_chars"
                 ),
                 prompt=RagPromptConfig.from_mapping(rag["prompt"]),
             )
