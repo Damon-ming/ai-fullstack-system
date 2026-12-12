@@ -3,11 +3,11 @@
 
 import asyncio
 import os
-import re
 from pathlib import Path
 
 from src.com.damon.ming.app.thread_pools import get_upload_pool, run_in_pool
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.utils.file_name import sanitize_filename_component
 
 logger = pin("upload.file_store")
 
@@ -41,11 +41,11 @@ class UploadFileStorage:
         cls, user_id: int, user_name: str, file_id: str, file_name: str, suffix: str
     ) -> Path:
         """构造 corpus/{user_id}-{name}/{扩展名}/{file_id}_{文件名}。"""
-        safe_user_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", user_name).strip(" .")
+        safe_user_name = sanitize_filename_component(user_name)
         safe_name = file_name.replace("/", "_").replace("\\", "_").replace("\0", "")
         sub_folder = suffix.lstrip(".") if suffix else "no_ext"
         target_dir = (
-            cls.upload_dir / f"{user_id}-{safe_user_name or '用户'}" / sub_folder
+            cls.upload_dir / f"{user_id}-{safe_user_name or 'user'}" / sub_folder
         )
         target_dir.mkdir(parents=True, exist_ok=True)
         return target_dir / f"{file_id}_{safe_name}"

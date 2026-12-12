@@ -2,12 +2,17 @@
 """周期清理知识库中遗留的临时文件和文档提取图片。"""
 
 import os
-import re
 import shutil
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import Lock
 
+from src.com.damon.ming.corpus.file_naming import (
+    image_source_name,
+    is_generated_image_name,
+    is_user_directory,
+    parse_image_source_directory,
+)
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
 from src.com.damon.ming.utils.json import to_json
@@ -17,9 +22,6 @@ logger = pin("app.background.corpus_cleanup")
 
 _DAY = 24 * 60 * 60
 _CLEANUP_TIMEZONE = timezone(timedelta(hours=8))
-_USER_DIR = re.compile(r"\d+-.+")
-_IMAGE_DIR = re.compile(r"(.+)_([0-9a-f]{8})")
-_GENERATED_IMAGE = re.compile(r"(?:page|paragraph|slide)\d+_img\d+\.[a-z0-9]+")
 _MODERN_DOCUMENTS = frozenset({".pdf", ".docx", ".pptx"})
 _LEGACY_DOCUMENTS = frozenset({".doc", ".ppt"})
 _REVIEW_LOCK = Lock()
@@ -105,7 +107,7 @@ class CorpusOrphanCleaner:
                 if suffix not in _MODERN_DOCUMENTS | _LEGACY_DOCUMENTS:
                     continue
                 owner = self._owner_for_path(path)
-                source_name = _source_name(path)
+                source_name = image_source_name(path)
                 if suffix in _LEGACY_DOCUMENTS:
                     legacy.setdefault(owner, set()).add(source_name)
                 else:
@@ -125,7 +127,7 @@ class CorpusOrphanCleaner:
             for path in self._root.iterdir()
             if path.is_dir()
             and not path.is_symlink()
-            and _USER_DIR.fullmatch(path.name)
+            and is_user_directory(path.name)
         )
         all_modern = set().union(*modern.values()) if modern else set()
         all_legacy = set().union(*legacy.values()) if legacy else set()
@@ -143,10 +145,14 @@ class CorpusOrphanCleaner:
                 if not format_dir.is_dir() or format_dir.is_symlink():
                     continue
                 for source_dir in format_dir.iterdir():
-                    match = _IMAGE_DIR.fullmatch(source_dir.name)
-                    if not match or not source_dir.is_dir() or source_dir.is_symlink():
+                    source_identity = parse_image_source_directory(source_dir.name)
+                    if (
+                        source_identity is None
+                        or not source_dir.is_dir()
+                        or source_dir.is_symlink()
+                    ):
                         continue
-                    source_name, sha8 = match.groups()
+                    source_name, sha8 = source_identity
                     if (
                         source_name,
                         sha8,
@@ -156,7 +162,7 @@ class CorpusOrphanCleaner:
                     if any(
                         not entry.is_file()
                         or entry.is_symlink()
-                        or not _GENERATED_IMAGE.fullmatch(entry.name)
+                        or not is_generated_image_name(entry.name)
                         for entry in entries
                     ):
                         continue
@@ -206,7 +212,7 @@ class CorpusOrphanCleaner:
 
     def _owner_for_path(self, path: Path) -> Path:
         relative = path.relative_to(self._root)
-        if len(relative.parts) >= 3 and _USER_DIR.fullmatch(relative.parts[0]):
+        if len(relative.parts) >= 3 and is_user_directory(relative.parts[0]):
             return self._root / relative.parts[0]
         return self._root
 
@@ -218,11 +224,6 @@ def _next_cleanup_at(current: datetime) -> datetime:
     if scheduled <= local:
         scheduled += timedelta(days=1)
     return scheduled
-
-
-def _source_name(path: Path) -> str:
-    stem = re.sub(r"^[0-9a-fA-F]{32}_", "", path.stem)
-    return re.sub(r"[^\w.-]+", "_", stem, flags=re.UNICODE).strip("._") or "document"
 
 
 def _sha8(path: Path) -> str:

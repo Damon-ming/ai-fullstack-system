@@ -13,7 +13,6 @@
   - 所有方法均为同步接口，适配 ThreadPoolExecutor 环境
 """
 
-import re
 import threading
 from pathlib import Path
 
@@ -21,6 +20,11 @@ import ollama
 import paddle
 import pymupdf
 from paddleocr import PaddleOCR
+from src.com.damon.ming.corpus.file_naming import (
+    embedded_image_name,
+    image_source_directory_name,
+    normalize_image_extension,
+)
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.utils import encode_base64
 
@@ -45,24 +49,18 @@ def get_embedded_image_path(
     extension: str,
 ) -> str:
     """构造按图片格式和来源文档分层的内嵌图片路径。"""
-    normalized_extension = re.sub(r"[^a-z0-9]", "", extension.lower()) or "bin"
-    if normalized_extension in {"jpg", "jpe", "jpeg"}:
-        normalized_extension = "jpeg"
-
-    original_stem = re.sub(r"^[0-9a-fA-F]{32}_", "", Path(source_path).stem)
-    source_name = (
-        re.sub(r"[^\w.-]+", "_", original_stem, flags=re.UNICODE).strip("._")
-        or "document"
-    )
+    normalized_extension = normalize_image_extension(extension)
     source_directory = (
         Path(output_dir)
         / normalized_extension
-        / f"{source_name}_{source_sha256[:8].lower()}"
+        / image_source_directory_name(source_path, source_sha256)
     )
     source_directory.mkdir(parents=True, exist_ok=True)
     return str(
         source_directory
-        / f"{position_name}{position_number}_img{image_number}.{normalized_extension}"
+        / embedded_image_name(
+            position_name, position_number, image_number, normalized_extension
+        )
     )
 
 

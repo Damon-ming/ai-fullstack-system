@@ -2,7 +2,6 @@
 """集中管理数据源配置、文件路由和文档加载。"""
 
 import os
-import re
 from pathlib import Path
 from typing import ClassVar
 
@@ -21,6 +20,7 @@ from src.com.damon.ming.ai.rag.source.legacy_office_converter import (
     LEGACY_OFFICE_EXTENSIONS,
     convert_legacy_office,
 )
+from src.com.damon.ming.corpus.file_naming import is_user_directory
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
 
@@ -121,7 +121,7 @@ class DataSourceManager:
             relative = Path(file_path).resolve().relative_to(root)
         except ValueError:
             return root
-        if len(relative.parts) >= 3 and re.fullmatch(r"\d+-.+", relative.parts[0]):
+        if len(relative.parts) >= 3 and is_user_directory(relative.parts[0]):
             return root / relative.parts[0]
         return root
 

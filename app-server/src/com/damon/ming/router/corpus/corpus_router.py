@@ -10,7 +10,6 @@
 多用户共享知识库，所有登录用户看到同一份目录，不按用户过滤。
 """
 
-import re
 from pathlib import Path
 
 from fastapi import APIRouter, Request
@@ -20,6 +19,7 @@ from src.com.damon.ming.app.thread_pools import (
     run_in_pool,
 )
 from src.com.damon.ming.background import BackgroundTaskContext, background_task
+from src.com.damon.ming.corpus.file_naming import strip_upload_prefix
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.exception.server_error import get_safe_error_message
 from src.com.damon.ming.i18n import t
@@ -50,6 +50,7 @@ from src.com.damon.ming.schemas.response import (
     EmptySuccessResponse,
 )
 from src.com.damon.ming.utils.base64 import encode_base64
+from src.com.damon.ming.utils.file_name import sanitize_filename_component
 from src.com.damon.ming.utils.file_stat import file_creation_time, file_size
 
 logger = pin("corpus.router")
@@ -64,10 +65,6 @@ def _create_corpus_cleanup_task(context: BackgroundTaskContext):
         context.config.corpus_dir,
         context.config.background_task_review_path,
     ).run
-
-
-# 磁盘文件名格式: {UUID}_{原始文件名}.ext — 展示时剥除 UUID 前缀
-_UUID_PREFIX = re.compile(r"^[0-9a-f]{32}_")
 
 
 def _build_tree(
@@ -127,7 +124,7 @@ def _build_tree(
         created_iso = ""
 
     # 剥除 UUID_ 前缀，恢复原始文件名用于展示
-    display_name = _UUID_PREFIX.sub("", node_path.name)
+    display_name = strip_upload_prefix(node_path.name, ignore_case=False)
     file_metadata = (ownership_map or {}).get(str(node_path))
     file_sha256 = file_metadata.file_sha256 if file_metadata else None
     if file_sha256:
@@ -290,8 +287,8 @@ async def download_corpus_file(file_id: str, request: Request):
             error_msg=t(I18nKey.CORPUS_FILE_PATH_INVALID),
         )
 
-    disk_name = _UUID_PREFIX.sub("", file_path.name)
-    safe_user_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", record.user_name).strip(" .")
+    disk_name = strip_upload_prefix(file_path.name, ignore_case=False)
+    safe_user_name = sanitize_filename_component(record.user_name)
     download_name = f"{record.user_id}-{safe_user_name or 'unknown'}_{disk_name}"
     content = await run_in_pool(get_download_pool(), file_path.read_bytes)
     return BaseSuccessResponse[CorpusFileDownloadData](
