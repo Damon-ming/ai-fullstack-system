@@ -14,20 +14,12 @@
 """
 
 import hashlib
-import time
 from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.exc import (
-    InterfaceError,
-    OperationalError,
-)
-from sqlalchemy.exc import (
-    TimeoutError as SqlTimeoutError,
-)
 from src.com.damon.ming.app.tables.account_tables import users
 from src.com.damon.ming.app.tables.history_tables import (
     HistoryConversationRow,
@@ -116,42 +108,17 @@ def _db():
     return get_default_db()
 
 
-def _run_transaction(operation):
-    """在单个事务内执行 operation(conn)；失败直接向调用方抛出。"""
-    db = _db()
-    with db.transaction() as conn:
-        return operation(conn)
-
-
 class _StreamTurnUnavailable(Exception):
     """流式轮次已被删除或结束，不应继续追加内容。"""
 
 
 def _run_stream_transaction(operation, label: str):
-    """按 DB 配置重试流式事务；调用方需保证操作有幂等键。"""
-    db = _db()
-    attempts = max(1, db.retry_count)
-    for attempt in range(1, attempts + 1):
-        try:
-            with db.transaction() as conn:
-                return operation(conn)
-        except (OperationalError, InterfaceError, SqlTimeoutError):
-            if attempt >= attempts:
-                logger.error(
-                    "流式数据库事务最终失败 | operation=%s | attempts=%s",
-                    label,
-                    attempts,
-                )
-                raise
-            delay = db.backoff_seconds * attempt
-            logger.warning(
-                "流式数据库事务失败，将重试 | operation=%s | attempt=%s/%s | delay=%s",
-                label,
-                attempt,
-                attempts,
-                delay,
-            )
-            time.sleep(delay)
+    """为流式幂等事务开启重试，异常分类和退避由 db 模块负责。"""
+    return _db().run_transaction(
+        operation,
+        retry_on_error=True,
+        label=label,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -331,7 +298,7 @@ def get_history(
             next_cursor=next_cursor,
         )
 
-    return _run_transaction(_read)
+    return _db().run_transaction(_read, retry_on_error=False, label="history.read")
 
 
 # ---------------------------------------------------------------------------
@@ -736,7 +703,7 @@ def delete_history(conversation_id: str, user_id: int) -> DeleteHistoryResult:
         )
         return DeleteHistoryResult.DELETED
 
-    result = _run_transaction(_delete)
+    result = _db().run_transaction(_delete, retry_on_error=False, label="history.delete")
     if result == DeleteHistoryResult.DELETED:
         logger.info("历史会话已删除 | id=%s", conversation_id)
     return result
@@ -781,7 +748,7 @@ def pin_history(conversation_id: str, user_id: int) -> PinHistoryResult:
         )
         return PinHistoryResult.PINNED
 
-    return _run_transaction(_pin)
+    return _db().run_transaction(_pin, retry_on_error=False, label="history.pin")
 
 
 def unpin_history(conversation_id: str, user_id: int) -> UnpinHistoryResult:
@@ -815,4 +782,4 @@ def unpin_history(conversation_id: str, user_id: int) -> UnpinHistoryResult:
         )
         return UnpinHistoryResult.UNPINNED
 
-    return _run_transaction(_unpin)
+    return _db().run_transaction(_unpin, retry_on_error=False, label="history.unpin")

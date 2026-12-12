@@ -12,16 +12,20 @@
 """
 
 import time
-from typing import Any, Literal
+from collections.abc import Callable
+from typing import Any, Literal, TypeVar
 
 from sqlalchemy import text
-from sqlalchemy.engine import RowMapping
+from sqlalchemy.engine import Connection, RowMapping
+from sqlalchemy.exc import InterfaceError, OperationalError
+from sqlalchemy.exc import TimeoutError as SqlTimeoutError
 from sqlalchemy.sql import Executable
 from src.com.damon.ming.db.db_config import DbConfig
 from src.com.damon.ming.db.errors import DatabaseError
 from src.com.damon.ming.log import pin
 
 logger = pin("db.connection")
+_T = TypeVar("_T")
 
 
 class DbConnection:
@@ -235,6 +239,48 @@ class DbConnection:
                 time.sleep(backoff * (attempt + 1))
 
         raise last_error
+
+    def run_transaction(
+        self,
+        operation: Callable[[Connection], _T],
+        *,
+        retry_on_error: bool,
+        label: str,
+    ) -> _T:
+        """执行完整事务，由 retry_on_error 显式决定是否开启重试。
+
+        开启时仅重试 OperationalError、InterfaceError 和 SQLAlchemy TimeoutError。
+        其他异常直接抛出；关闭时所有异常都直接抛出。
+        每次尝试独立获取和释放连接，由 transaction() 管理提交及回滚。
+        尝试次数和线性退避时间使用 DbConfig；最后一次失败直接抛出原异常。
+        启用重试时，调用方必须保证整个 operation 可重复执行，尤其是提交结果不确定时。
+        """
+        attempts = max(1, self.retry_count) if retry_on_error else 1
+        attempt = 1
+        while True:
+            try:
+                with self.transaction() as conn:
+                    return operation(conn)
+            except (OperationalError, InterfaceError, SqlTimeoutError):
+                if not retry_on_error:
+                    raise
+                if attempt >= attempts:
+                    logger.error(
+                        "数据库事务最终失败 | operation=%s | attempts=%s",
+                        label,
+                        attempts,
+                    )
+                    raise
+                delay = self.backoff_seconds * attempt
+                logger.warning(
+                    "数据库事务失败，将重试 | operation=%s | attempt=%s/%s | delay=%s",
+                    label,
+                    attempt,
+                    attempts,
+                    delay,
+                )
+                time.sleep(delay)
+                attempt += 1
 
     def transaction(self):
         """获取一个事务上下文管理器。

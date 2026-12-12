@@ -17,6 +17,7 @@
   - fetch_all / fetch_one / scalar: 返回映射行或标量的通用查询工具
   - query / execute: 返回 tuple 行或执行写入的底层 SQL 工具
   - transaction:    多语句原子事务，通过 DbConnection.transaction() 使用
+  - run_transaction: 事务回调执行及可选重试，通过 DbConnection.run_transaction() 使用
   - get_default_db / set_default_db: 默认连接注册表（启动时注入，业务层取用）
 
 不提供（它们属于业务层 app/）：
