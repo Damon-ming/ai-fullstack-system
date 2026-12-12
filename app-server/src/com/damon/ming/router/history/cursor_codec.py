@@ -5,8 +5,12 @@
 防篡改能力。各业务模块应在解码后自行校验载荷字段和值。
 """
 
-import base64
 import json
+
+from src.com.damon.ming.utils.base64 import (
+    decode_urlsafe_base64,
+    encode_urlsafe_base64,
+)
 
 
 class CursorCodecError(ValueError):
@@ -16,14 +20,13 @@ class CursorCodecError(ValueError):
 def encode_cursor_payload(payload: dict[str, object]) -> str:
     """将 JSON 对象编码为不带填充符的 URL-safe Base64 字符串。"""
     raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
-    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+    return encode_urlsafe_base64(raw)
 
 
 def decode_cursor_payload(cursor: str) -> dict[str, object]:
     """解码游标载荷；字段和值的业务校验由调用方负责。"""
     try:
-        padded = cursor + "=" * (-len(cursor) % 4)
-        raw = base64.b64decode(padded, altchars=b"-_", validate=True)
+        raw = decode_urlsafe_base64(cursor)
         payload = json.loads(raw.decode("utf-8"))
         if not isinstance(payload, dict):
             raise TypeError("游标载荷必须是 JSON 对象")
