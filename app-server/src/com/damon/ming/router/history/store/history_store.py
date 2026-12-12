@@ -225,7 +225,7 @@ def list_history(
 
 
 def search_history(
-    user_id: int, keyword: str, limit: int = 20
+    user_id: int, keyword: str, limit: int
 ) -> list[HistoryConversationRow]:
     """Search a user's conversations by title, query, or answer text."""
     pattern = f"%{keyword}%"
@@ -354,7 +354,8 @@ def append_turn(
     answered_at: datetime,
     error_msg: str | None,
     references: list[dict[str, Any]] | None = None,
-    allow_create_conversation: bool = True,
+    *,
+    allow_create_conversation: bool,
 ) -> str:
     """写入一轮问答，返回会话 id（写入被拒绝时返回空串）。
 
@@ -447,7 +448,7 @@ def begin_streaming_turn(
     title: str,
     query: str,
     query_at: datetime,
-    allow_create_conversation: bool = True,
+    allow_create_conversation: bool,
 ) -> bool:
     """创建空的流式轮次；只有提交成功后调用方才能发送 start 事件。"""
 

@@ -92,7 +92,7 @@ class HistoryService:
 
     @staticmethod
     def search_history(
-        user_id: int, keyword: str, limit: int = 20
+        user_id: int, keyword: str, limit: int
     ) -> list[HistoryListItem]:
         rows = history_store.search_history(user_id, keyword, limit)
         return [_conv_to_list_item(row) for row in rows]
@@ -144,7 +144,8 @@ class HistoryService:
         answered_at: datetime,
         error_msg: str | None = None,
         references: list[dict[str, Any]] | None = None,
-        allow_create_conversation: bool = True,
+        *,
+        allow_create_conversation: bool,
     ) -> str:
         """写入一轮对话。
 
@@ -178,7 +179,7 @@ class HistoryService:
         title: str,
         query: str,
         query_at: datetime,
-        allow_create_conversation: bool = True,
+        allow_create_conversation: bool,
     ) -> bool:
         return history_store.begin_streaming_turn(
             user_id,
