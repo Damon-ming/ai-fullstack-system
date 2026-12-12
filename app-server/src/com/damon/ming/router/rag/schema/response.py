@@ -2,7 +2,7 @@
 
 from typing import TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from src.com.damon.ming.exception.error_codes import ErrorCode
 from src.com.damon.ming.schemas.response import (
     BaseBizFailedData,
@@ -101,15 +101,13 @@ class ChatAnswerData(BaseModel):
 
 # 空结束数据
 class ChatDoneData(BaseModel):
+    # 未来 done 事件可能携带 summary / usage 等扩展信息，extra="ignore" 避免兼容性问题。
+    model_config = ConfigDict(extra="ignore")
+
     answeredAt: int = Field(..., description="回答完成时间戳 (Unix 秒)")
     references: list[ChatReferenceData] = Field(
         default_factory=list, description="本轮检索到的文件来源"
     )
-
-    # `extra="ignore"`：允许传入模型定义之外的字段，静默忽略。
-    # 未来 done 事件可能携带 summary / usage 等扩展信息，避免兼容性问题。
-    class Config:
-        extra = "ignore"
 
 
 # SSE start 事件携带的元信息
