@@ -19,6 +19,7 @@ from src.com.damon.ming.middleware.encryption.wire import (
     is_event_stream_response,
     is_json_response,
 )
+from src.com.damon.ming.utils.json import to_json
 from starlette.responses import JSONResponse, Response
 
 logger = pin("middleware.encryption")
@@ -71,7 +72,7 @@ class JsonEncryptStrategy(EncryptStrategy):
 
         try:
             encrypted_payload = AesGcmEngine.encrypt_json(
-                json.dumps(body_json, ensure_ascii=False),
+                to_json(body_json, ensure_ascii=False, compact=False),
                 session.aes_key,
                 session.key_id,
             )

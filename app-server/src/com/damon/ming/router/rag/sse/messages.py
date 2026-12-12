@@ -8,7 +8,6 @@ SSE 业务消息工厂 —— 统一构造 StreamMessage 并序列化。
 调用方拿到返回值后交给 SseEmitter.emit() 拼成完整的 SSE 行。
 """
 
-import json
 from datetime import datetime
 
 from src.com.damon.ming.exception.error_codes import ErrorCode
@@ -23,6 +22,7 @@ from src.com.damon.ming.router.rag.schema.response import (
     StreamMessage,
 )
 from src.com.damon.ming.schemas.response import BaseBizSuccessData
+from src.com.damon.ming.utils.json import to_json
 from src.com.damon.ming.utils.time import to_unix_timestamp
 
 
@@ -51,7 +51,7 @@ class SseMessageFactory:
             code=ErrorCode.OK,
             data=BaseBizSuccessData(result=data),
         )
-        return json.dumps(msg.model_dump(mode="json"), ensure_ascii=False)
+        return to_json(msg.model_dump(mode="json"), ensure_ascii=False, compact=False)
 
     @staticmethod
     def delta(data: ChatDeltaData) -> str:
@@ -60,7 +60,7 @@ class SseMessageFactory:
             code=ErrorCode.OK,
             data=BaseBizSuccessData(result=data),
         )
-        return json.dumps(msg.model_dump(mode="json"), ensure_ascii=False)
+        return to_json(msg.model_dump(mode="json"), ensure_ascii=False, compact=False)
 
     @staticmethod
     def done(
@@ -77,7 +77,7 @@ class SseMessageFactory:
                 )
             ),
         )
-        return json.dumps(msg.model_dump(mode="json"), ensure_ascii=False)
+        return to_json(msg.model_dump(mode="json"), ensure_ascii=False, compact=False)
 
     @staticmethod
     def error(biz_code: int, data: BaseLLMFailedData) -> str:
@@ -86,4 +86,4 @@ class SseMessageFactory:
             code=biz_code,
             data=data,
         )
-        return json.dumps(msg.model_dump(mode="json"), ensure_ascii=False)
+        return to_json(msg.model_dump(mode="json"), ensure_ascii=False, compact=False)

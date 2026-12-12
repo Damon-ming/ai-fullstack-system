@@ -11,6 +11,7 @@ from src.com.damon.ming.utils.base64 import (
     decode_urlsafe_base64,
     encode_urlsafe_base64,
 )
+from src.com.damon.ming.utils.json import to_json_bytes
 
 
 class CursorCodecError(ValueError):
@@ -19,7 +20,7 @@ class CursorCodecError(ValueError):
 
 def encode_cursor_payload(payload: dict[str, object]) -> str:
     """将 JSON 对象编码为不带填充符的 URL-safe Base64 字符串。"""
-    raw = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    raw = to_json_bytes(payload, ensure_ascii=True, compact=True)
     return encode_urlsafe_base64(raw)
 
 

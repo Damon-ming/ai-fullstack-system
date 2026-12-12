@@ -1,7 +1,6 @@
 # app-server/src/com/damon/ming/router/corpus/service/corpus_cleanup_service.py
 """周期清理知识库中遗留的临时文件和文档提取图片。"""
 
-import json
 import os
 import re
 import shutil
@@ -11,6 +10,7 @@ from threading import Lock
 
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
+from src.com.damon.ming.utils.json import to_json
 from src.com.damon.ming.utils.time import now
 
 logger = pin("app.background.corpus_cleanup")
@@ -199,7 +199,7 @@ class CorpusOrphanCleaner:
             }
             self._review_path.parent.mkdir(parents=True, exist_ok=True)
             with _REVIEW_LOCK, self._review_path.open("a", encoding="utf-8") as review:
-                review.write(json.dumps(record, ensure_ascii=False) + "\n")
+                review.write(to_json(record, ensure_ascii=False, compact=False) + "\n")
                 review.flush()
         except OSError:
             logger.exception("写入后台清理 review 记录失败 | path=%s", path)

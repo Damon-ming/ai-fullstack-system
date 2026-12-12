@@ -42,6 +42,7 @@ from src.com.damon.ming.ai.vector_db.base_vector_db import (
     VectorStoreParams,
 )
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.utils.json import to_json
 from src.com.damon.ming.utils.uuid import generate_uuid
 
 # 标识符白名单：仅允许字母、数字、下划线，防止 SQL 注入
@@ -212,7 +213,7 @@ class PGVectorStore(BaseVectorStore):
                 {
                     "id": node_id,
                     "document": node.text,
-                    "metadata": json.dumps(node.metadata, ensure_ascii=False),
+                    "metadata": to_json(node.metadata, ensure_ascii=False, compact=False),
                     "embedding": str(embedding),
                 }
             )

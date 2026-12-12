@@ -23,6 +23,7 @@ from typing import Any
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from src.com.damon.ming.encryption.constants import SIGNING_KEY_SIZE
+from src.com.damon.ming.utils.json import to_json
 from src.com.damon.ming.utils.time import now
 
 
@@ -115,8 +116,6 @@ def verify_signature(
 
 def _stringify_value(val: Any) -> str:
     """将参数值转为可签名的字符串"""
-    import json
-
     if isinstance(val, (dict, list)):
-        return json.dumps(val, ensure_ascii=False, separators=(",", ":"))
+        return to_json(val, ensure_ascii=False, compact=True)
     return str(val)

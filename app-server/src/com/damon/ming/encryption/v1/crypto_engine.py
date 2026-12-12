@@ -18,7 +18,6 @@ AES-GCM 参数：
 
 import hashlib
 import hmac
-import json
 import os
 import secrets
 from dataclasses import dataclass
@@ -33,6 +32,7 @@ from src.com.damon.ming.encryption.constants import (
 )
 from src.com.damon.ming.encryption.v1.cipher_suite import CipherSuite
 from src.com.damon.ming.utils.base64 import decode_base64, encode_base64
+from src.com.damon.ming.utils.json import to_json
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -53,7 +53,7 @@ class EncryptedPayload:
         }
 
     def to_json(self) -> str:
-        return json.dumps(self.to_dict(), ensure_ascii=False)
+        return to_json(self.to_dict(), ensure_ascii=False, compact=False)
 
 
 # ---------------------------------------------------------------------------
