@@ -1,8 +1,6 @@
 # app-server/src/com/damon/ming/router/summary/service/file_summary_service.py
 """汇总当前用户已上传文件并生成一段总体摘要。"""
 
-from __future__ import annotations
-
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -50,7 +48,7 @@ class FileSummaryService:
                 if document.text and document.text.strip()
             )
             if document_text:
-                source_texts.append(f"### {file_path.name}\n{document_text}")
+                source_texts.append(document_text)
                 logger.info(
                     "文件摘要资料解析完成 | file_name=%s | document_count=%d | chars=%d",
                     file_path.name,

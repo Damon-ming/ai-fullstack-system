@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/utils/json.py
 """JSON 序列化工具；调用方显式指定字符转义和紧凑格式。"""
 
 import json as _json

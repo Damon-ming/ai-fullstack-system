@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/router/summary/schema/response.py
 """文件摘要接口响应模型。"""
 
 from pydantic import BaseModel
