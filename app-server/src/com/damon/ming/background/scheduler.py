@@ -33,30 +33,16 @@ class BackgroundTaskScheduler:
     def __init__(
         self,
         default_executor: ThreadPoolExecutor,
-        *,
-        startup_delay_seconds: float,
-        interval_seconds: float,
-        batch_size: int,
+        config: "BackgroundTaskConfig",
     ) -> None:
-        if (
-            type(startup_delay_seconds) not in (int, float)
-            or not math.isfinite(startup_delay_seconds)
-            or startup_delay_seconds < 0
-        ):
-            raise ValueError("startup_delay_seconds 必须是非负有限数字")
-        if (
-            type(interval_seconds) not in (int, float)
-            or not math.isfinite(interval_seconds)
-            or interval_seconds <= 0
-        ):
-            raise ValueError("interval_seconds 必须是正有限数字")
-        if type(batch_size) is not int or batch_size <= 0:
-            raise ValueError("batch_size 必须是正整数")
+        from src.com.damon.ming.app.config.background.background_config_loader import (
+            BackgroundTaskConfig,
+        )
 
         self._executor = default_executor
-        self._startup_delay_seconds = startup_delay_seconds
-        self._interval_seconds = interval_seconds
-        self._batch_size = batch_size
+        self._startup_delay_seconds = config.startup_delay_seconds
+        self._interval_seconds = config.interval_seconds
+        self._batch_size = config.batch_size
         self._condition = threading.Condition()
         self._queue: deque[_QueuedTask] = deque()
         self._periodic_names: set[str] = set()

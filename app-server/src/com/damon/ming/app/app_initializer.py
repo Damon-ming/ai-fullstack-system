@@ -170,9 +170,7 @@ class AppInitializer:
         config = BackgroundTaskConfigLoader().load()
         self.background_tasks = BackgroundTaskScheduler(
             default_executor=get_background_pool(),
-            startup_delay_seconds=config.startup_delay_seconds,
-            interval_seconds=config.interval_seconds,
-            batch_size=config.batch_size,
+            config=config,
         )
         register_declared_tasks(
             self.background_tasks,
