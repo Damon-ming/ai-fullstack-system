@@ -452,6 +452,7 @@ class AppInitializer:
         self.embedding_gateway = EmbeddingGateway.from_mapping(
             ai_config.embedding,
             base_url=inference_gateway_url,
+            engine_type=get_inference_server(),
         )
 
         # Semaphore 在 lifespan 事件循环内创建，绑定到正确的 loop

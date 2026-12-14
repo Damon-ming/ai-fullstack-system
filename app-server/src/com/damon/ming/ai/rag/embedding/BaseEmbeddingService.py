@@ -46,3 +46,32 @@ class BaseEmbeddingService(ABC):
     def get_model_info(self) -> dict:
         """获取模型信息（用于监控和调试）"""
         ...
+
+
+# 引擎注册表（类定义之后）
+_name_to_class: dict[str, type[BaseEmbeddingService]] = {}
+
+
+def register_engine(name: str) -> callable:
+    """注册 embedding 引擎实现，用于运行时按名称解析。"""
+
+    def decorator(cls: type[BaseEmbeddingService]) -> type[BaseEmbeddingService]:
+        if name in _name_to_class:
+            raise ValueError(f"Embedding 引擎 '{name}' 已注册")
+        _name_to_class[name] = cls
+        return cls
+
+    return decorator
+
+
+def resolve_engine(engine: str) -> type[BaseEmbeddingService]:
+    """根据引擎名称解析实现，未注册的引擎明确报错。"""
+    if engine not in _name_to_class:
+        available = list(_name_to_class.keys())
+        raise ValueError(f"未知 embedding 引擎: '{engine}'. 可用: {available}")
+    return _name_to_class[engine]
+
+
+def list_engines() -> list[str]:
+    """列出所有已注册的引擎名称。"""
+    return list(_name_to_class.keys())

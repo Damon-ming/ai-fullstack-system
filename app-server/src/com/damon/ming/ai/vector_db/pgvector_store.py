@@ -113,11 +113,6 @@ class PGVectorStore(BaseVectorStore):
             pool_recycle=self.pgvector_params.pool_recycle,
         )
 
-        # 测试连接
-        with engine.connect() as conn:
-            conn.execute(text("SELECT 1"))
-            conn.commit()
-
         return engine
 
     def _create_lock_engine(self):
@@ -213,7 +208,9 @@ class PGVectorStore(BaseVectorStore):
                 {
                     "id": node_id,
                     "document": node.text,
-                    "metadata": to_json(node.metadata, ensure_ascii=False, compact=False),
+                    "metadata": to_json(
+                        node.metadata, ensure_ascii=False, compact=False
+                    ),
                     "embedding": str(embedding),
                 }
             )

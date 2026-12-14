@@ -4,6 +4,7 @@ import threading
 
 from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
     BaseEmbeddingService,
+    register_engine,
 )
 from src.com.damon.ming.ai.rag.embedding.input_policy import EmbeddingInputPolicy
 from src.com.damon.ming.ai.rag.embedding.params import HuggingFaceEmbeddingParams
@@ -12,6 +13,7 @@ from src.com.damon.ming.log import pin
 logger = pin("HuggingFaceEmbedding")
 
 
+@register_engine("huggingface")
 class HuggingFaceEmbedding(BaseEmbeddingService):
     """HuggingFace embedding — 适用于本地 GPU/CPU 推理的 SentenceTransformer 模型。
 

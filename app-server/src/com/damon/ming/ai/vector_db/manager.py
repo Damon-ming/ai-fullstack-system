@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/ai/vector_db/manager.py
 """向量存储的初始化和业务模型访问入口。"""
 
 from src.com.damon.ming.ai.vector_db import resolve_store

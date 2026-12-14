@@ -7,6 +7,7 @@ from typing import Any
 
 from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
     BaseEmbeddingService,
+    resolve_engine,
 )
 from src.com.damon.ming.ai.rag.embedding.config import EmbeddingConfig
 from src.com.damon.ming.ai.rag.embedding.params import EmbeddingRoleParams
@@ -18,9 +19,11 @@ class EmbeddingGateway:
     def __init__(
         self,
         roles: dict[str, EmbeddingRoleParams],
+        engine_type: str,
     ) -> None:
         """保留已校验的角色参数，首次获取时再加载模型 tokenizer。"""
         self._roles = dict(roles)
+        self._engine_type = engine_type
         self._models: dict[str, BaseEmbeddingService] = {}
 
     @classmethod
@@ -29,25 +32,24 @@ class EmbeddingGateway:
         raw: Any,
         *,
         base_url: str,
+        engine_type: str,
     ) -> EmbeddingGateway:
         """解析 RAG embedding 配置并保存各角色的服务参数。"""
-        config = EmbeddingConfig.from_mapping(
-            raw,
-            base_url=base_url,
-        )
-        return cls(config.roles)
+        if not isinstance(base_url, str) or not base_url.strip():
+            raise ValueError("base_url 必须是非空字符串")
+        if not isinstance(engine_type, str) or not engine_type.strip():
+            raise ValueError("engine_type 必须是非空字符串")
+        config = EmbeddingConfig.from_mapping(raw, base_url=base_url)
+        return cls(config.roles, engine_type)
 
     def get(self, role: str) -> BaseEmbeddingService:
         """首次访问时装配角色，后续调用复用同一实例。"""
         if role not in self._roles:
             raise ValueError(f"未配置 embedding role: {role}")
         if role not in self._models:
-            from src.com.damon.ming.ai.rag.embedding.vllm_embedding import (
-                VllmEmbedding,
-            )
-
+            impl = resolve_engine(self._engine_type)
             params = self._roles[role]
-            self._models[role] = VllmEmbedding(params.embedding, params.gateway)
+            self._models[role] = impl(params.embedding, params.gateway)
         return self._models[role]
 
     def get_bge_m3(self) -> BaseEmbeddingService:

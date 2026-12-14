@@ -7,6 +7,7 @@ from openai import APIError
 from src.com.damon.ming.ai.errors.openai_adapter import from_openai_error
 from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
     BaseEmbeddingService,
+    register_engine,
 )
 from src.com.damon.ming.ai.rag.embedding.input_policy import EmbeddingInputPolicy
 from src.com.damon.ming.ai.rag.embedding.params import (
@@ -18,6 +19,7 @@ from src.com.damon.ming.log import pin
 logger = pin("VllmEmbedding")
 
 
+@register_engine("vllm")
 class VllmEmbedding(BaseEmbeddingService):
     """将 embedding 请求转发到独立的 vLLM 服务。"""
 
