@@ -75,15 +75,15 @@ class LocalCsvDataSource(BaseDataSource):
     def _get_file_sha256(file_path: str) -> str:
         return sha256_file(file_path)
 
-    def _read_csv(self, file_path: str) -> pd.DataFrame:
-        """按 UTF-8 读取 CSV，保留原始字符串（不把 NA/NULL 等识别为缺失值）。"""
-        df = pd.read_csv(
+    def _iter_csv_chunks(self, file_path: str):
+        """按 batch_rows 流式读取 CSV，保留原始字符串（不把 NA/NULL 等识别为缺失值）。"""
+        return pd.read_csv(
             file_path,
             dtype=str,
             encoding="utf-8-sig",
             keep_default_na=False,
+            chunksize=self._batch_rows,
         )
-        return df if not df.empty else pd.DataFrame()
 
     def _format_as_table(self, df: pd.DataFrame) -> str:
         """将 DataFrame 批次格式化为 Markdown 表格文本。
@@ -109,28 +109,20 @@ class LocalCsvDataSource(BaseDataSource):
 
         try:
             file_sha256 = self._get_file_sha256(file_path)
-            df = self._read_csv(file_path)
+            docs: list[Document] = []
+            total_rows = 0
 
-            if df.empty:
-                self.logger.warning(f"[CsvDataSource] 空文件: {file_name}")
-                return []
-
-            total_rows = len(df)
-
-            # 分批
-            batches: list[pd.DataFrame] = []
-            for i in range(0, total_rows, self._batch_rows):
-                batches.append(df.iloc[i : i + self._batch_rows])
-
-            total_pages = len(batches)
-            docs = []
-            for page_index, batch_df in enumerate(batches):
+            for batch_df in self._iter_csv_chunks(file_path):
+                if batch_df.empty:
+                    continue
                 table_text = self._format_as_table(batch_df)
                 if not table_text:
                     continue
 
-                row_start = page_index * self._batch_rows + 1
-                row_end = row_start + len(batch_df) - 1
+                page_index = len(docs)
+                row_start = total_rows + 1
+                row_end = total_rows + len(batch_df)
+                total_rows += len(batch_df)
 
                 doc = Document(
                     text=table_text,
@@ -142,7 +134,6 @@ class LocalCsvDataSource(BaseDataSource):
                         # 与 PDF/MD 对齐：每个 batch = 一"页"
                         PAGE: page_index + 1,
                         PAGE_INDEX: page_index,
-                        TOTAL_PAGES: total_pages,
                         # CSV 特有：原始行号回溯
                         ROW_START: row_start,
                         ROW_END: row_end,
@@ -150,6 +141,14 @@ class LocalCsvDataSource(BaseDataSource):
                     },
                 )
                 docs.append(doc)
+
+            if not docs:
+                self.logger.warning(f"[CsvDataSource] 空文件: {file_name}")
+                return []
+
+            total_pages = len(docs)
+            for doc in docs:
+                doc.metadata[TOTAL_PAGES] = total_pages
 
             with self._stats_lock:
                 self._stats["success_files"] += 1

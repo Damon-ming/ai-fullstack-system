@@ -4,7 +4,7 @@ Excel (XLSX) 数据源 —— 纯同步实现，线程编排由上层 RagChoreog
 
 与 CSV 数据源的核心差异：
   - 多 sheet 支持：每个 sheet 独立生成一组 Document（page_index 跨 sheet 递增）
-  - 依赖 openpyxl 引擎（pandas read_excel 底层）
+  - 使用 openpyxl read_only 模式流式逐行读取，避免整本工作簿常驻内存
   - 空单元格自动填充为空字符串
   - 公式结果读取缓存值（openpyxl 的 data_only=True）
 
@@ -15,7 +15,6 @@ import os
 import threading
 from pathlib import Path
 
-import pandas as pd
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_NAME,
@@ -75,89 +74,100 @@ class LocalXlsxDataSource(BaseDataSource):
     def _get_file_sha256(file_path: str) -> str:
         return sha256_file(file_path)
 
-    def _read_sheets(self, file_path: str) -> dict[str, pd.DataFrame]:
-        """读取所有 sheet，返回 {sheet_name: DataFrame}。
-
-        data_only=True 读取公式缓存值而非公式字符串。
-        """
-        try:
-            sheets = pd.read_excel(
-                file_path,
-                sheet_name=None,  # 读取全部 sheet
-                engine="openpyxl",
-                dtype=str,  # 全部按字符串处理，避免类型推断破坏数据
-                keep_default_na=False,  # 保留原始字符串（不把 NA/NULL 等识别为缺失值）
-            )
-            return {name: df for name, df in sheets.items() if not df.empty}
-        except Exception:
-            self.logger.exception(f"[XlsxDataSource] 读取 Excel 失败: {file_path}")
-            return {}
-
-    def _format_as_table(self, df: pd.DataFrame) -> str:
-        """DataFrame → Markdown 表格（转义单元格中的 | 和换行）。"""
-        if df.empty:
+    @staticmethod
+    def _cell_to_text(value: object) -> str:
+        if value is None:
             return ""
+        return str(value)
 
-        df_clean = df.fillna("")
-        headers = [str(header) for header in df_clean.columns]
-        rows = [
-            [str(value) for value in row]
-            for row in df_clean.itertuples(index=False, name=None)
-        ]
-        return format_markdown_table(headers, rows)
+    @staticmethod
+    def _trim_trailing_empty(cells: list[str]) -> list[str]:
+        while cells and cells[-1] == "":
+            cells.pop()
+        return cells
 
     def _process_single_file(self, file_path: str) -> list[Document]:
-        """处理单个 XLSX 文件"""
+        """处理单个 XLSX 文件（流式逐 sheet、逐行读取）"""
         file_name = os.path.basename(file_path)
 
         try:
-            file_sha256 = self._get_file_sha256(file_path)
-            sheets = self._read_sheets(file_path)
+            from openpyxl import load_workbook
 
-            if not sheets:
+            file_sha256 = self._get_file_sha256(file_path)
+            docs: list[Document] = []
+            global_page_index = 0
+            total_rows_all = 0
+            total_sheets = 0
+
+            workbook = load_workbook(file_path, read_only=True, data_only=True)
+            try:
+                for sheet_name in workbook.sheetnames:
+                    worksheet = workbook[sheet_name]
+                    rows_iter = worksheet.iter_rows(values_only=True)
+                    header_row = next(rows_iter, None)
+                    if header_row is None:
+                        continue
+
+                    headers = self._trim_trailing_empty(
+                        [self._cell_to_text(cell) for cell in header_row]
+                    )
+                    if not headers:
+                        continue
+
+                    batch_rows: list[list[str]] = []
+                    sheet_row_count = 0
+
+                    def flush_batch() -> None:
+                        nonlocal global_page_index, batch_rows
+                        if not batch_rows:
+                            return
+                        table_text = format_markdown_table(headers, batch_rows)
+                        row_start = sheet_row_count - len(batch_rows) + 1
+                        row_end = sheet_row_count
+                        docs.append(
+                            Document(
+                                text=table_text,
+                                metadata={
+                                    FILE_NAME: file_name,
+                                    FILE_PATH: file_path,
+                                    FILE_SHA256: file_sha256,
+                                    SOURCE_REF_ID: file_sha256,
+                                    PAGE: global_page_index + 1,
+                                    PAGE_INDEX: global_page_index,
+                                    ROW_START: row_start,
+                                    ROW_END: row_end,
+                                    SHEET_NAME: sheet_name,
+                                    SOURCE_CONTEXT: f"工作表 {sheet_name}",
+                                    SECTION_GROUP: f"batch:{global_page_index}",
+                                },
+                            )
+                        )
+                        global_page_index += 1
+                        batch_rows = []
+
+                    for row_values in rows_iter:
+                        row_cells = self._trim_trailing_empty(
+                            [self._cell_to_text(cell) for cell in row_values]
+                        )
+                        if not row_cells:
+                            continue
+                        batch_rows.append(row_cells)
+                        sheet_row_count += 1
+                        if len(batch_rows) >= self._batch_rows:
+                            flush_batch()
+                    flush_batch()
+
+                    if sheet_row_count:
+                        total_sheets += 1
+                    total_rows_all += sheet_row_count
+            finally:
+                workbook.close()
+
+            if not docs:
                 self.logger.warning(
                     f"[XlsxDataSource] 空文件/无有效 sheet: {file_name}"
                 )
                 return []
-
-            docs: list[Document] = []
-            global_page_index = 0
-            total_rows_all = 0
-
-            for sheet_name, df in sheets.items():
-                sheet_rows = len(df)
-                total_rows_all += sheet_rows
-
-                # 分批
-                batches: list[pd.DataFrame] = []
-                for i in range(0, sheet_rows, self._batch_rows):
-                    batches.append(df.iloc[i : i + self._batch_rows])
-
-                for batch_index, batch_df in enumerate(batches):
-                    table_text = self._format_as_table(batch_df)
-                    if not table_text:
-                        continue
-                    row_start = batch_index * self._batch_rows + 1
-                    row_end = row_start + len(batch_df) - 1
-
-                    doc = Document(
-                        text=table_text,
-                        metadata={
-                            FILE_NAME: file_name,
-                            FILE_PATH: file_path,
-                            FILE_SHA256: file_sha256,
-                            SOURCE_REF_ID: file_sha256,
-                            PAGE: global_page_index + 1,
-                            PAGE_INDEX: global_page_index,
-                            ROW_START: row_start,
-                            ROW_END: row_end,
-                            SHEET_NAME: sheet_name,
-                            SOURCE_CONTEXT: f"工作表 {sheet_name}",
-                            SECTION_GROUP: f"batch:{global_page_index}",
-                        },
-                    )
-                    docs.append(doc)
-                    global_page_index += 1
 
             total_pages = global_page_index
             # 回填 total_pages
@@ -167,11 +177,11 @@ class LocalXlsxDataSource(BaseDataSource):
             with self._stats_lock:
                 self._stats["success_files"] += 1
                 self._stats["total_rows"] += total_rows_all
-                self._stats["total_sheets"] += len(sheets)
+                self._stats["total_sheets"] += total_sheets
 
             self.logger.info(
                 f"[XlsxDataSource] 读取成功 | file={file_name} | "
-                f"sheets={len(sheets)} | rows={total_rows_all} | "
+                f"sheets={total_sheets} | rows={total_rows_all} | "
                 f"batches={total_pages} | sha256={file_sha256[:8]}..."
             )
             return docs
