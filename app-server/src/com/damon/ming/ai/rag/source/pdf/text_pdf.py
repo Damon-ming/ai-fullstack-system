@@ -7,7 +7,9 @@
 """
 
 import os
+from contextlib import nullcontext
 
+import pymupdf
 import pymupdf4llm
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
@@ -60,49 +62,65 @@ class TextPdfParser(BasePdfParser):
             total_page_count = len(md_pages)
             docs: list[Document] = []
 
-            for page_item in md_pages:
-                page_idx = page_item.get("page")
-                if page_idx is not None:
-                    page_no = page_idx + 1
-                else:
-                    meta = page_item.get("metadata", {})
-                    page_idx = meta.get("page_number", -1)
-                    page_no = page_idx
-                    if page_idx == -1:
-                        self.logger.warning(f"无法解析页码: {page_item}")
+            pdf_context = (
+                pymupdf.open(file_path)
+                if self.enable_image_extract
+                else nullcontext(None)
+            )
+            with pdf_context as pdf_doc:
+                for fallback_idx, page_item in enumerate(md_pages):
+                    page_idx = page_item.get("page")
+                    if page_idx is not None:
+                        page_no = page_idx + 1
+                    else:
+                        # pymupdf4llm 的 metadata.page_number 为 1-based 页号
+                        meta = page_item.get("metadata", {})
+                        page_no = meta.get("page_number")
+                        if isinstance(page_no, int) and page_no >= 1:
+                            page_idx = page_no - 1
+                        else:
+                            page_idx = fallback_idx
+                            page_no = page_idx + 1
+                            self.logger.warning(
+                                f"无法解析页码，按页序回退为 {page_no}: {page_item}"
+                            )
 
-                page_text = page_item.get("text", "")
+                    page_text = page_item.get("text", "")
 
-                # 图片提取 + OCR
-                image_text = ""
-                image_paths: list[str] = []
-                if self.enable_image_extract:
-                    page_images = extract_images_from_pdf_page(
-                        file_path, page_idx, self.images_dir, file_sha256
+                    # 图片提取 + OCR
+                    image_text = ""
+                    image_paths: list[str] = []
+                    if self.enable_image_extract:
+                        page_images = extract_images_from_pdf_page(
+                            file_path,
+                            page_idx,
+                            self.images_dir,
+                            file_sha256,
+                            doc=pdf_doc,
+                        )
+                        for img_path in page_images:
+                            img_text = extract_image_text(img_path, self.vlm_model)
+                            if img_text:
+                                image_text += f"\n{img_text}"
+                            image_paths.append(img_path)
+
+                    full_text = (page_text + image_text).strip()
+
+                    doc = Document(
+                        text=full_text,
+                        metadata={
+                            FILE_NAME: file_name,
+                            FILE_PATH: file_path,
+                            FILE_SHA256: file_sha256,
+                            SOURCE_REF_ID: file_sha256,
+                            PAGE: page_no,
+                            PAGE_INDEX: page_idx,
+                            TOTAL_PAGES: total_page_count,
+                            "images": image_paths,
+                            "parse_method": "text",
+                        },
                     )
-                    for img_path in page_images:
-                        img_text = extract_image_text(img_path, self.vlm_model)
-                        if img_text:
-                            image_text += f"\n{img_text}"
-                        image_paths.append(img_path)
-
-                full_text = (page_text + image_text).strip()
-
-                doc = Document(
-                    text=full_text,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: page_no,
-                        PAGE_INDEX: page_idx,
-                        TOTAL_PAGES: total_page_count,
-                        "images": image_paths,
-                        "parse_method": "text",
-                    },
-                )
-                docs.append(doc)
+                    docs.append(doc)
 
             self.logger.info(
                 f"[TextPdf] 解析成功 | file={file_name} | "

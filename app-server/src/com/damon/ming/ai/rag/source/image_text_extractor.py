@@ -201,8 +201,57 @@ def _vlm_describe(image_path: str, model_name: str) -> str:
         return ""
 
 
+def _extract_page_images_from_doc(
+    doc: pymupdf.Document,
+    pdf_path: str,
+    page_no: int,
+    output_dir: str,
+    pdf_sha256: str,
+    image_paths: list[str],
+) -> None:
+    """从已打开的 PDF 文档提取指定页图片，结果追加到 image_paths。"""
+    if page_no < 0 or page_no >= doc.page_count:
+        return
+
+    page = doc[page_no]
+    images = page.get_images(full=True)
+    seen_xrefs: set[int] = set()
+
+    for img_info in images:
+        xref = img_info[0]
+        if xref in seen_xrefs:
+            continue
+        seen_xrefs.add(xref)
+
+        base_image = doc.extract_image(xref)
+        if not base_image:
+            continue
+
+        image_bytes = base_image["image"]
+        ext = base_image.get("ext", "png")
+
+        image_path = get_embedded_image_path(
+            source_path=pdf_path,
+            output_dir=output_dir,
+            source_sha256=pdf_sha256,
+            position_name="page",
+            position_number=page_no + 1,
+            image_number=len(image_paths) + 1,
+            extension=ext,
+        )
+
+        with open(image_path, "wb") as f:
+            f.write(image_bytes)
+
+        image_paths.append(image_path)
+
+
 def extract_images_from_pdf_page(
-    pdf_path: str, page_no: int, output_dir: str, pdf_sha256: str
+    pdf_path: str,
+    page_no: int,
+    output_dir: str,
+    pdf_sha256: str,
+    doc: pymupdf.Document | None = None,
 ) -> list[str]:
     """从 PDF 指定页面提取图片，保存到磁盘。
 
@@ -211,42 +260,22 @@ def extract_images_from_pdf_page(
         page_no: 页码（0-based）。
         output_dir: 图片保存目录。
         pdf_sha256: 来源 PDF 的 SHA256。
+        doc: 已打开的 PDF 文档；传入时可复用，避免每页重复打开文件。
 
     Returns:
         保存的图片文件路径列表。
     """
     image_paths: list[str] = []
     try:
-        with pymupdf.open(pdf_path) as doc:
-            if page_no < 0 or page_no >= doc.page_count:
-                return []
-
-            page = doc[page_no]
-            images = page.get_images(full=True)
-
-            for img_idx, img_info in enumerate(images):
-                xref = img_info[0]
-                base_image = doc.extract_image(xref)
-                if not base_image:
-                    continue
-
-                image_bytes = base_image["image"]
-                ext = base_image.get("ext", "png")
-
-                image_path = get_embedded_image_path(
-                    source_path=pdf_path,
-                    output_dir=output_dir,
-                    source_sha256=pdf_sha256,
-                    position_name="page",
-                    position_number=page_no + 1,
-                    image_number=img_idx + 1,
-                    extension=ext,
+        if doc is not None:
+            _extract_page_images_from_doc(
+                doc, pdf_path, page_no, output_dir, pdf_sha256, image_paths
+            )
+        else:
+            with pymupdf.open(pdf_path) as opened_doc:
+                _extract_page_images_from_doc(
+                    opened_doc, pdf_path, page_no, output_dir, pdf_sha256, image_paths
                 )
-
-                with open(image_path, "wb") as f:
-                    f.write(image_bytes)
-
-                image_paths.append(image_path)
 
     except Exception as e:
         logger.exception(
