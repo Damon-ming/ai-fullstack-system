@@ -36,6 +36,9 @@ _ocr_lock = threading.Lock()
 _ocr_instance: PaddleOCR | None = None
 _ocr_device: str | None = None
 
+# PaddleOCR predictor 非线程安全：共享单例的推理必须串行执行
+_ocr_infer_lock = threading.Lock()
+
 # VLM 降级阈值：OCR 文字少于此值时启用 VLM
 VLM_FALLBACK_THRESHOLD = 20
 
@@ -93,14 +96,32 @@ def _get_ocr() -> PaddleOCR:
                     )
 
                 logger.info(f"[ImageTextExtractor] 初始化 PaddleOCR | device={device}")
-                _ocr_instance = PaddleOCR(
-                    use_angle_cls=True,
-                    lang="ch",  # 中英文混合
-                    show_log=False,
-                    use_gpu=use_gpu,
-                )
+                _ocr_instance = _create_ocr(use_gpu)
                 logger.info("[ImageTextExtractor] PaddleOCR 初始化完成")
     return _ocr_instance
+
+
+def _create_ocr(use_gpu: bool) -> PaddleOCR:
+    """按 PaddleOCR 主版本构造 OCR 实例。
+
+    当前依赖锁定 paddleocr 2.x，使用 2.x 初始化参数；
+    检测到 3.x 时提前报出明确错误，避免升级后以参数错误形式静默失效。
+    """
+    import paddleocr
+
+    version = str(getattr(paddleocr, "__version__", ""))
+    major = version.split(".", 1)[0]
+    if major.isdigit() and int(major) >= 3:
+        raise RuntimeError(
+            f"当前代码适配 PaddleOCR 2.x 接口，检测到 paddleocr {version}；"
+            "请锁定 paddleocr<3，或适配 PaddleOCR 3.x 的 device/predict 接口后再升级"
+        )
+    return PaddleOCR(
+        use_angle_cls=True,
+        lang="ch",  # 中英文混合
+        show_log=False,
+        use_gpu=use_gpu,
+    )
 
 
 def extract_image_text(image_path: str, vlm_model: str | None = None) -> str:
@@ -131,7 +152,8 @@ def _ocr_extract(image_path: str) -> str:
     """PaddleOCR 提取图片文字。"""
     ocr = _get_ocr()
     try:
-        result = ocr.ocr(image_path, cls=True)
+        with _ocr_infer_lock:
+            result = ocr.ocr(image_path, cls=True)
 
         if not result or not result[0]:
             return ""
