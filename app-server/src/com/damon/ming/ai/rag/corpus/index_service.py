@@ -25,6 +25,7 @@ from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
 )
 from src.com.damon.ming.ai.rag.index.index_text import node_text_for_search
 from src.com.damon.ming.ai.rag.retriever.bm25_index import BM25Index
+from src.com.damon.ming.ai.rag.source.base import SourceLoadResult
 from src.com.damon.ming.ai.rag.source.manager import DataSourceManager
 from src.com.damon.ming.ai.rag.spliter.spliter import BaseDocumentSplitter
 from src.com.damon.ming.ai.vector_db.base_vector_db import BaseVectorStore
@@ -93,19 +94,28 @@ class KnowledgeIndexService:
         file_name: str = "",
     ) -> dict:
         """增量索引上传文件。向量写入失败时通知上传服务回滚。"""
-        docs_by_path = await self._load_documents(file_paths)
+        load_result = await self._load_documents(file_paths)
+        docs_by_path: dict[str, list[Document]] = {}
+        for doc in load_result.documents:
+            docs_by_path.setdefault(doc.metadata[FILE_PATH], []).append(doc)
+        errors_by_path = {
+            str(Path(error.file_path).resolve()): error
+            for error in load_result.errors
+        }
         parsed: list[tuple[list[TextNode], str]] = []
         skipped: list[dict] = []
         for file_path in file_paths:
             path = Path(file_path).resolve()
             docs = docs_by_path.get(str(path))
             if not docs:
-                logger.error("无法解析文件: %s", path.name)
+                error = errors_by_path.get(str(path))
+                reason = error.reason if error is not None else "parse_failed"
+                logger.error("无法解析文件: %s | reason=%s", path.name, reason)
                 skipped.append(
                     {
                         FILE_SHA256: None,
                         FILE_PATH: str(path),
-                        "reason": "parse_failed",
+                        "reason": reason,
                     }
                 )
                 continue
@@ -223,10 +233,9 @@ class KnowledgeIndexService:
             self._bm25_index.build(list(self._nodes))
         return removed_count
 
-    async def _load_documents(self, file_paths: list[str]) -> dict[str, list[Document]]:
-        docs_by_path: dict[str, list[Document]] = {}
+    async def _load_documents(self, file_paths: list[str]) -> SourceLoadResult:
         try:
-            docs = await run_in_pool(
+            return await run_in_pool(
                 self._document_pool,
                 self._source_manager.load_files,
                 file_paths,
@@ -234,10 +243,6 @@ class KnowledgeIndexService:
         except asyncio.CancelledError:
             logger.warning("索引文件 | 数据源解析阶段被取消")
             raise
-        for doc in docs:
-            # e.g. "E:/knowledge/report.pdf": [doc1, doc2, doc3]
-            docs_by_path.setdefault(doc.metadata[FILE_PATH], []).append(doc)
-        return docs_by_path
 
     def _write_files(
         self,

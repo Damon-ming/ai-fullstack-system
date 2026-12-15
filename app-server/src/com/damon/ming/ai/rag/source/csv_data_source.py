@@ -89,64 +89,53 @@ class LocalCsvDataSource(LocalDirectoryDataSource):
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 CSV 文件"""
         file_name = os.path.basename(file_path)
+        file_sha256 = self._get_file_sha256(file_path)
+        docs: list[Document] = []
+        total_rows = 0
 
-        try:
-            file_sha256 = self._get_file_sha256(file_path)
-            docs: list[Document] = []
-            total_rows = 0
+        for batch_df in self._iter_csv_chunks(file_path):
+            if batch_df.empty:
+                continue
+            table_text = self._format_as_table(batch_df)
+            if not table_text:
+                continue
 
-            for batch_df in self._iter_csv_chunks(file_path):
-                if batch_df.empty:
-                    continue
-                table_text = self._format_as_table(batch_df)
-                if not table_text:
-                    continue
+            page_index = len(docs)
+            row_start = total_rows + 1
+            row_end = total_rows + len(batch_df)
+            total_rows += len(batch_df)
 
-                page_index = len(docs)
-                row_start = total_rows + 1
-                row_end = total_rows + len(batch_df)
-                total_rows += len(batch_df)
-
-                doc = Document(
-                    text=table_text,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        # 与 PDF/MD 对齐：每个 batch = 一"页"
-                        PAGE: page_index + 1,
-                        PAGE_INDEX: page_index,
-                        # CSV 特有：原始行号回溯
-                        ROW_START: row_start,
-                        ROW_END: row_end,
-                        SECTION_GROUP: f"batch:{page_index}",
-                    },
-                )
-                docs.append(doc)
-
-            if not docs:
-                self.logger.warning(f"[CsvDataSource] 空文件: {file_name}")
-                return []
-
-            total_pages = len(docs)
-            for doc in docs:
-                doc.metadata[TOTAL_PAGES] = total_pages
-
-            self._stats["success_files"] += 1
-            self._stats["total_rows"] += total_rows
-
-            self.logger.info(
-                f"[CsvDataSource] 读取成功 | file={file_name} | "
-                f"rows={total_rows} | batches={total_pages} | "
-                f"sha256={file_sha256[:8]}..."
+            doc = Document(
+                text=table_text,
+                metadata={
+                    FILE_NAME: file_name,
+                    FILE_PATH: file_path,
+                    FILE_SHA256: file_sha256,
+                    SOURCE_REF_ID: file_sha256,
+                    # 与 PDF/MD 对齐：每个 batch = 一"页"
+                    PAGE: page_index + 1,
+                    PAGE_INDEX: page_index,
+                    # CSV 特有：原始行号回溯
+                    ROW_START: row_start,
+                    ROW_END: row_end,
+                    SECTION_GROUP: f"batch:{page_index}",
+                },
             )
-            return docs
+            docs.append(doc)
 
-        except Exception as e:
-            self._stats["failed_files"] += 1
-
-            self.logger.exception(
-                f"[CsvDataSource] 读取失败 | file={file_name} | error={e!s}",
-            )
+        if not docs:
+            self.logger.warning(f"[CsvDataSource] 空文件: {file_name}")
             return []
+
+        total_pages = len(docs)
+        for doc in docs:
+            doc.metadata[TOTAL_PAGES] = total_pages
+
+        self._stats["total_rows"] += total_rows
+
+        self.logger.info(
+            f"[CsvDataSource] 读取成功 | file={file_name} | "
+            f"rows={total_rows} | batches={total_pages} | "
+            f"sha256={file_sha256[:8]}..."
+        )
+        return docs

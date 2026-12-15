@@ -40,43 +40,31 @@ class LocalMarkdownDataSource(LocalDirectoryDataSource):
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 Markdown 文件。"""
         file_name = os.path.basename(file_path)
+        file_sha256 = self._get_file_sha256(file_path)
+        text = self._read_text(file_path)
+        text_stripped = text.strip()
 
-        try:
-            file_sha256 = self._get_file_sha256(file_path)
-            text = self._read_text(file_path)
-            text_stripped = text.strip()
-
-            if not text_stripped:
-                self.logger.warning(f"[MarkdownDataSource] 空文件: {file_name}")
-                return []
-
-            docs = [
-                Document(
-                    text=text_stripped,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: 1,
-                        PAGE_INDEX: 0,
-                        TOTAL_PAGES: 1,
-                    },
-                )
-            ]
-
-            self._stats["success_files"] += 1
-
-            self.logger.info(
-                f"[MarkdownDataSource] 读取成功 | file={file_name} | "
-                f"chars={len(text_stripped)} | sha256={file_sha256[:8]}..."
-            )
-            return docs
-
-        except Exception as e:
-            self._stats["failed_files"] += 1
-
-            self.logger.exception(
-                f"[MarkdownDataSource] 读取失败 | file={file_name} | error={e!s}",
-            )
+        if not text_stripped:
+            self.logger.warning(f"[MarkdownDataSource] 空文件: {file_name}")
             return []
+
+        docs = [
+            Document(
+                text=text_stripped,
+                metadata={
+                    FILE_NAME: file_name,
+                    FILE_PATH: file_path,
+                    FILE_SHA256: file_sha256,
+                    SOURCE_REF_ID: file_sha256,
+                    PAGE: 1,
+                    PAGE_INDEX: 0,
+                    TOTAL_PAGES: 1,
+                },
+            )
+        ]
+
+        self.logger.info(
+            f"[MarkdownDataSource] 读取成功 | file={file_name} | "
+            f"chars={len(text_stripped)} | sha256={file_sha256[:8]}..."
+        )
+        return docs

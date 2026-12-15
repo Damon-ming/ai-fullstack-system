@@ -62,48 +62,36 @@ class LocalTextDataSource(LocalDirectoryDataSource):
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个文本文件。"""
         file_name = os.path.basename(file_path)
+        file_sha256 = self._get_file_sha256(file_path)
+        text = self._read_text(file_path)
+        text_stripped = text.strip()
 
-        try:
-            file_sha256 = self._get_file_sha256(file_path)
-            text = self._read_text(file_path)
-            text_stripped = text.strip()
-
-            if not text_stripped:
-                self.logger.warning(f"[TextDataSource] 空文件: {file_name}")
-                return []
-
-            # 去除文件首尾空白前的行数，换算为原文件起始行号。
-            leading_line_count = text[: len(text) - len(text.lstrip())].count("\n")
-            line_start = 1 + leading_line_count
-
-            docs = [
-                Document(
-                    text=text_stripped,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: 1,
-                        PAGE_INDEX: 0,
-                        TOTAL_PAGES: 1,
-                        LINE_START: line_start,
-                    },
-                )
-            ]
-
-            self._stats["success_files"] += 1
-
-            self.logger.info(
-                f"[TextDataSource] 读取成功 | file={file_name} | "
-                f"chars={len(text_stripped)} | sha256={file_sha256[:8]}..."
-            )
-            return docs
-
-        except Exception as e:
-            self._stats["failed_files"] += 1
-
-            self.logger.exception(
-                f"[TextDataSource] 读取失败 | file={file_name} | error={e!s}",
-            )
+        if not text_stripped:
+            self.logger.warning(f"[TextDataSource] 空文件: {file_name}")
             return []
+
+        # 去除文件首尾空白前的行数，换算为原文件起始行号。
+        leading_line_count = text[: len(text) - len(text.lstrip())].count("\n")
+        line_start = 1 + leading_line_count
+
+        docs = [
+            Document(
+                text=text_stripped,
+                metadata={
+                    FILE_NAME: file_name,
+                    FILE_PATH: file_path,
+                    FILE_SHA256: file_sha256,
+                    SOURCE_REF_ID: file_sha256,
+                    PAGE: 1,
+                    PAGE_INDEX: 0,
+                    TOTAL_PAGES: 1,
+                    LINE_START: line_start,
+                },
+            )
+        ]
+
+        self.logger.info(
+            f"[TextDataSource] 读取成功 | file={file_name} | "
+            f"chars={len(text_stripped)} | sha256={file_sha256[:8]}..."
+        )
+        return docs

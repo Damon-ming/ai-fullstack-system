@@ -187,7 +187,7 @@ class PGVectorStore(BaseVectorStore):
     # ── 核心 CRUD ──────────────────────────────────────────────────
 
     def add_documents(
-        self, nodes: list[TextNode], batch_size: int | None = None, **kwargs
+        self, nodes: list[TextNode], _: int | None = None, **__
     ) -> list[str]:
         if not nodes:
             return []

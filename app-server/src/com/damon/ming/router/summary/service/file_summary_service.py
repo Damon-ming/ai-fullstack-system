@@ -5,11 +5,11 @@ from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from llama_index.core import Document
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.router.upload.store.upload_store import UserSummaryUploadRecord
 
 if TYPE_CHECKING:
+    from src.com.damon.ming.ai.rag.source.base import SourceLoadResult
     from src.com.damon.ming.app.app_state import SummaryRuntime
 
 logger = pin("summary.service")
@@ -22,7 +22,7 @@ class FileSummaryService:
     async def summarize_files(
         records: list[UserSummaryUploadRecord],
         corpus_dir: Path,
-        load_files: Callable[[list[str]], Awaitable[list[Document]]],
+        load_files: Callable[[list[str]], Awaitable["SourceLoadResult"]],
         summary_runtime: SummaryRuntime,
     ) -> tuple[str | None, int]:
         """解析用户文件并合并成一段总览，返回（摘要、不同内容文件数）。"""
@@ -37,11 +37,20 @@ class FileSummaryService:
         source_texts: list[str] = []
         for file_path in file_paths:
             try:
-                documents = await load_files([str(file_path)])
+                load_result = await load_files([str(file_path)])
             except Exception:
                 logger.exception("摘要文件解析失败 | file_name=%s", file_path.name)
                 continue
 
+            for error in load_result.errors:
+                logger.warning(
+                    "摘要文件解析失败 | file_name=%s | reason=%s | error=%s",
+                    file_path.name,
+                    error.reason,
+                    error.error,
+                )
+
+            documents = load_result.documents
             document_text = "\n".join(
                 document.text.strip()
                 for document in documents

@@ -13,7 +13,11 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     SOURCE_REF_ID,
 )
 from src.com.damon.ming.ai.rag.source import SourceConfig, resolve_source
-from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.base import (
+    BaseDataSource,
+    SourceLoadError,
+    SourceLoadResult,
+)
 from src.com.damon.ming.ai.rag.source.config import SourceConfigParser
 from src.com.damon.ming.ai.rag.source.image_text_extractor import configure_ocr
 from src.com.damon.ming.ai.rag.source.legacy_office_converter import (
@@ -55,7 +59,7 @@ class DataSourceManager:
         self._corpus_dir.mkdir(parents=True, exist_ok=True)
         self._config = config
 
-    def load_directory(self) -> list[Document]:
+    def load_directory(self) -> SourceLoadResult:
         """扫描目录一次，并将受支持的文件交给对应数据源解析。"""
         self._ensure_initialized()
         root_dir = self._corpus_dir
@@ -75,14 +79,15 @@ class DataSourceManager:
         file_paths.sort()
         return self.load_files(file_paths)
 
-    def load_files(self, file_paths: list[str]) -> list[Document]:
-        """按扩展名分发指定文件，只创建本批次实际需要的数据源。"""
+    def load_files(self, file_paths: list[str]) -> SourceLoadResult:
+        """按扩展名分发指定文件，返回成功文档与逐文件错误。"""
         config = self._ensure_initialized()
         root = self._corpus_dir
         if root is None:
             raise RuntimeError("数据源管理器尚未初始化")
         files_by_engine = self._group_file_paths(file_paths)
         documents: list[Document] = []
+        errors: list[SourceLoadError] = []
 
         for engine, paths in files_by_engine.items():
             paths_by_folder: dict[Path, list[str]] = {}
@@ -104,15 +109,19 @@ class DataSourceManager:
                     if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS
                 ]
                 if modern_paths:
-                    documents.extend(source.load_files(modern_paths))
+                    result = source.load_files(modern_paths)
+                    documents.extend(result.documents)
+                    errors.extend(result.errors)
 
                 for file_path in folder_paths:
                     if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS:
                         continue
                     documents.extend(
-                        self._load_legacy_office_file(engine, file_path, source, config)
+                        self._load_legacy_office_file(
+                            engine, file_path, source, config, errors
+                        )
                     )
-        return documents
+        return SourceLoadResult(documents=documents, errors=errors)
 
     def _source_folder_for_file(self, file_path: str) -> Path:
         """让用户上传文件的解析产物落在其用户目录下。"""
@@ -134,6 +143,7 @@ class DataSourceManager:
         file_path: str,
         source: BaseDataSource,
         config: SourceConfig,
+        errors: list[SourceLoadError],
     ) -> list[Document]:
         """转换并解析旧版 Office，同时把文档身份恢复为原始文件。"""
         original_path = Path(file_path).resolve()
@@ -142,8 +152,20 @@ class DataSourceManager:
                 original_path,
                 config.legacy_office_source.conversion_timeout_seconds,
             ) as converted_path:
-                documents = source.load_files([str(converted_path)])
+                result = source.load_files([str(converted_path)])
 
+            if result.errors:
+                first = result.errors[0]
+                errors.append(
+                    SourceLoadError(
+                        file_path=str(original_path),
+                        reason=first.reason,
+                        error=first.error,
+                    )
+                )
+                return []
+
+            documents = result.documents
             original_sha256 = sha256_file(str(original_path))
             for document in documents:
                 document.metadata.update(
@@ -155,10 +177,17 @@ class DataSourceManager:
                     }
                 )
             return documents
-        except Exception:
+        except Exception as exc:
             logger.exception(
                 f"[DataSourceManager] 旧版 Office 文件转换或解析失败 | "
                 f"engine={engine} | file={original_path}"
+            )
+            errors.append(
+                SourceLoadError(
+                    file_path=str(original_path),
+                    reason="parse_failed",
+                    error=str(exc),
+                )
             )
             return []
 

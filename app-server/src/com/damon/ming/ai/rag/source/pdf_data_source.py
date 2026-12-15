@@ -49,33 +49,24 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         """处理单个 PDF —— 自动路由到对应解析器"""
         file_name = os.path.basename(file_path)
 
-        try:
-            parser = route_pdf_parser(
-                file_path=file_path,
-                images_dir=self._images_dir,
-                enable_image_extract=self.enable_image_extract,
-                vlm_model=self.vlm_model,
-            )
+        parser = route_pdf_parser(
+            file_path=file_path,
+            images_dir=self._images_dir,
+            enable_image_extract=self.enable_image_extract,
+            vlm_model=self.vlm_model,
+        )
 
-            self.logger.debug(
-                f"[PDFDataSource] 路由选择 | file={file_name} | "
-                f"parser={type(parser).__name__}"
-            )
+        self.logger.debug(
+            f"[PDFDataSource] 路由选择 | file={file_name} | "
+            f"parser={type(parser).__name__}"
+        )
 
-            docs = parser.parse(file_path)
+        docs = parser.parse(file_path)
 
-            page_count = max(
-                (d.metadata.get(TOTAL_PAGES, 1) for d in docs),
-                default=0,
-            )
-            self._stats["success_files"] += 1
-            self._stats["total_pages"] += page_count
+        page_count = max(
+            (d.metadata.get(TOTAL_PAGES, 1) for d in docs),
+            default=0,
+        )
+        self._stats["total_pages"] += page_count
 
-            return docs
-
-        except Exception as e:
-            self._stats["failed_files"] += 1
-            self.logger.exception(
-                f"[PDFDataSource] 解析失败 | file={file_name} | error={e!s}"
-            )
-            return []
+        return docs

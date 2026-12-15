@@ -227,110 +227,100 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         file_name = os.path.basename(file_path)
         suffix = Path(file_path).suffix.lower()
 
-        try:
-            file_sha256 = self._get_file_sha256(file_path)
+        file_sha256 = self._get_file_sha256(file_path)
 
-            if suffix in (".ppt",):
-                self.logger.warning(
-                    f"[PptxDataSource] 跳过旧版 .ppt 文件（请先转为 .pptx）: {file_name}"
-                )
-                return []
-
-            prs = Presentation(file_path)
-
-            if not prs.slides:
-                self.logger.warning(f"[PptxDataSource] 空演示文稿: {file_name}")
-                return []
-
-            docs: list[Document] = []
-            global_page_index = 0
-            total_notes_count = 0
-
-            for slide_idx, slide in enumerate(prs.slides):
-                # 提取幻灯片文本
-                shape_texts = self._extract_text_from_shapes(slide.shapes)
-                slide_text = "\n".join(shape_texts)
-
-                # 提取备注
-                notes_text = ""
-                if self._include_notes and slide.has_notes_slide:
-                    notes_slide = slide.notes_slide
-                    notes_texts = self._extract_text_from_shapes(notes_slide.shapes)
-                    notes_text = "\n".join(notes_texts)
-                    if notes_text.strip():
-                        total_notes_count += 1
-
-                # 提取表格
-                table_texts: list[str] = []
-                if self._include_tables:
-                    table_texts = self._extract_tables_from_shapes(slide.shapes)
-
-                # 提取图片 + OCR
-                image_texts: list[str] = []
-                all_image_paths: list[str] = []
-                if self._extract_images:
-                    image_texts, all_image_paths = self._extract_images_from_slide(
-                        slide,
-                        self._images_dir,
-                        slide_idx,
-                        file_path,
-                        file_sha256,
-                    )
-
-                # 合并页面文本
-                full_text = slide_text
-                if notes_text:
-                    full_text += f"\n\n[备注]\n{notes_text}"
-                for tbl in table_texts:
-                    full_text += f"\n\n{tbl}"
-                for img_txt in image_texts:
-                    full_text += f"\n\n{img_txt}"
-
-                full_text = full_text.strip()
-                if not full_text:
-                    continue
-
-                docs.append(
-                    Document(
-                        text=full_text,
-                        metadata={
-                            FILE_NAME: file_name,
-                            FILE_PATH: file_path,
-                            FILE_SHA256: file_sha256,
-                            SOURCE_REF_ID: file_sha256,
-                            PAGE: global_page_index + 1,
-                            PAGE_INDEX: global_page_index,
-                            SLIDE_INDEX: slide_idx,
-                            SOURCE_CONTEXT: f"幻灯片 {slide_idx + 1}",
-                            SECTION_GROUP: f"slide:{slide_idx}",
-                            "images": all_image_paths,
-                            "has_notes": bool(notes_text.strip()),
-                        },
-                    )
-                )
-                global_page_index += 1
-
-            total_pages = global_page_index
-            # 回填 total_pages
-            for doc in docs:
-                doc.metadata[TOTAL_PAGES] = total_pages
-
-            self._stats["success_files"] += 1
-            self._stats["total_pages"] += total_pages
-            self._stats["total_tables"] += 0  # 表格已合并到文本
-            self._stats["total_notes"] += total_notes_count
-
-            self.logger.info(
-                f"[PptxDataSource] 读取成功 | file={file_name} | "
-                f"slides={len(prs.slides)} | pages={total_pages} | "
-                f"notes={total_notes_count} | sha256={file_sha256[:8]}..."
-            )
-            return docs
-
-        except Exception as e:
-            self._stats["failed_files"] += 1
-
-            self.logger.exception(
-                f"[PptxDataSource] 读取失败 | file={file_name} | error={e!s}",
+        if suffix in (".ppt",):
+            self.logger.warning(
+                f"[PptxDataSource] 跳过旧版 .ppt 文件（请先转为 .pptx）: {file_name}"
             )
             return []
+
+        prs = Presentation(file_path)
+
+        if not prs.slides:
+            self.logger.warning(f"[PptxDataSource] 空演示文稿: {file_name}")
+            return []
+
+        docs: list[Document] = []
+        global_page_index = 0
+        total_notes_count = 0
+
+        for slide_idx, slide in enumerate(prs.slides):
+            # 提取幻灯片文本
+            shape_texts = self._extract_text_from_shapes(slide.shapes)
+            slide_text = "\n".join(shape_texts)
+
+            # 提取备注
+            notes_text = ""
+            if self._include_notes and slide.has_notes_slide:
+                notes_slide = slide.notes_slide
+                notes_texts = self._extract_text_from_shapes(notes_slide.shapes)
+                notes_text = "\n".join(notes_texts)
+                if notes_text.strip():
+                    total_notes_count += 1
+
+            # 提取表格
+            table_texts: list[str] = []
+            if self._include_tables:
+                table_texts = self._extract_tables_from_shapes(slide.shapes)
+
+            # 提取图片 + OCR
+            image_texts: list[str] = []
+            all_image_paths: list[str] = []
+            if self._extract_images:
+                image_texts, all_image_paths = self._extract_images_from_slide(
+                    slide,
+                    self._images_dir,
+                    slide_idx,
+                    file_path,
+                    file_sha256,
+                )
+
+            # 合并页面文本
+            full_text = slide_text
+            if notes_text:
+                full_text += f"\n\n[备注]\n{notes_text}"
+            for tbl in table_texts:
+                full_text += f"\n\n{tbl}"
+            for img_txt in image_texts:
+                full_text += f"\n\n{img_txt}"
+
+            full_text = full_text.strip()
+            if not full_text:
+                continue
+
+            docs.append(
+                Document(
+                    text=full_text,
+                    metadata={
+                        FILE_NAME: file_name,
+                        FILE_PATH: file_path,
+                        FILE_SHA256: file_sha256,
+                        SOURCE_REF_ID: file_sha256,
+                        PAGE: global_page_index + 1,
+                        PAGE_INDEX: global_page_index,
+                        SLIDE_INDEX: slide_idx,
+                        SOURCE_CONTEXT: f"幻灯片 {slide_idx + 1}",
+                        SECTION_GROUP: f"slide:{slide_idx}",
+                        "images": all_image_paths,
+                        "has_notes": bool(notes_text.strip()),
+                    },
+                )
+            )
+            global_page_index += 1
+
+        total_pages = global_page_index
+        # 回填 total_pages
+        for doc in docs:
+            doc.metadata[TOTAL_PAGES] = total_pages
+
+        self._stats["total_pages"] += total_pages
+        self._stats["total_tables"] += 0  # 表格已合并到文本
+        self._stats["total_notes"] += total_notes_count
+
+        self.logger.info(
+            f"[PptxDataSource] 读取成功 | file={file_name} | "
+            f"slides={len(prs.slides)} | pages={total_pages} | "
+            f"notes={total_notes_count} | sha256={file_sha256[:8]}..."
+        )
+        return docs

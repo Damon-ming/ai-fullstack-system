@@ -12,6 +12,7 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import FILE_PATH, FILE_SHA25
 from src.com.damon.ming.ai.rag.index.index_text import node_text_for_search
 from src.com.damon.ming.ai.rag.source.manager import DataSourceManager
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.security.digest import sha256_file
 
 if TYPE_CHECKING:
     from llama_index.core.schema import Document, TextNode
@@ -54,7 +55,27 @@ def bootstrap_knowledge_index(
     vector_store: BaseVectorStore,
 ) -> KnowledgeBootstrapResult:
     """扫描数据源，重建 BM25 并对账 vector_db。"""
-    documents: list[Document] = source_manager.load_directory()
+    load_result = source_manager.load_directory()
+    documents: list[Document] = load_result.documents
+    if load_result.errors:
+        logger.warning(
+            "启动扫描存在解析失败文件 | count=%d | files=%s",
+            len(load_result.errors),
+            [error.file_path for error in load_result.errors],
+        )
+    # 解析失败的文件仍存在于磁盘：保留其 SHA，避免对账清理误删已有向量。
+    parse_failed_shas: set[str] = set()
+    for error in load_result.errors:
+        failed_path = Path(error.file_path)
+        if not failed_path.is_file():
+            continue
+        try:
+            parse_failed_shas.add(sha256_file(str(failed_path)))
+        except OSError:
+            logger.warning(
+                "启动扫描：解析失败文件计算 SHA 失败，无法保护其已有向量 | path=%s",
+                failed_path,
+            )
 
     discovered_file_paths = {
         str(Path(doc.metadata[FILE_PATH]).resolve())
@@ -95,7 +116,12 @@ def bootstrap_knowledge_index(
             logger.exception("启动文档分块失败，保留已有向量 | sha=%s", file_sha[:16])
 
     failures.extend(
-        _sync_vector_index(nodes, set(documents_by_sha), embedder, vector_store)
+        _sync_vector_index(
+            nodes,
+            set(documents_by_sha) | parse_failed_shas,
+            embedder,
+            vector_store,
+        )
     )
     if nodes:
         bm25_index.build(nodes)

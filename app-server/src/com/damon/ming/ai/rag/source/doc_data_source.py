@@ -130,139 +130,102 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         file_name = os.path.basename(file_path)
         suffix = Path(file_path).suffix.lower()
 
-        try:
-            file_sha256 = self._get_file_sha256(file_path)
+        file_sha256 = self._get_file_sha256(file_path)
 
-            if suffix == ".doc":
-                self.logger.warning(
-                    f"[DocDataSource] 跳过旧版 .doc 文件（请先转为 .docx）: {file_name}"
-                )
-                return []
+        if suffix == ".doc":
+            self.logger.warning(
+                f"[DocDataSource] 跳过旧版 .doc 文件（请先转为 .docx）: {file_name}"
+            )
+            return []
 
-            doc = DocxDocument(file_path)
-            paragraphs = self._extract_paragraphs(doc)
-            page_break_indices = self._find_page_break_runs(doc)
+        doc = DocxDocument(file_path)
+        paragraphs = self._extract_paragraphs(doc)
+        page_break_indices = self._find_page_break_runs(doc)
 
-            if (
-                not any(text for text, _ in paragraphs)
-                and not self.enable_image_extract
-                and not self._include_tables
-            ):
-                self.logger.warning(f"[DocDataSource] 空文档: {file_name}")
-                return []
+        if (
+            not any(text for text, _ in paragraphs)
+            and not self.enable_image_extract
+            and not self._include_tables
+        ):
+            self.logger.warning(f"[DocDataSource] 空文档: {file_name}")
+            return []
 
-            # ── 按 page break 分组 ──────────────────────────────────
-            pages: list[list[tuple[str, int | None]]] = []
-            current_page: list[tuple[str, int | None]] = []
+        # ── 按 page break 分组 ──────────────────────────────────
+        pages: list[list[tuple[str, int | None]]] = []
+        current_page: list[tuple[str, int | None]] = []
 
-            for idx, (text, level) in enumerate(paragraphs):
-                current_page.append((text, level))
-                if idx in page_break_indices:
-                    pages.append(current_page)
-                    current_page = []
-
-            if current_page:
+        for idx, (text, level) in enumerate(paragraphs):
+            current_page.append((text, level))
+            if idx in page_break_indices:
                 pages.append(current_page)
+                current_page = []
 
-            # 无 page break 时整文档为一页
-            if not pages:
-                pages = [paragraphs]
+        if current_page:
+            pages.append(current_page)
 
-            # ── 提取表格 ────────────────────────────────────────────
-            table_texts: list[str] = []
-            if self._include_tables:
-                table_texts = self._extract_tables(doc)
+        # 无 page break 时整文档为一页
+        if not pages:
+            pages = [paragraphs]
 
-            # ── 图片提取 + OCR ─────────────────────────────────────
-            image_texts: list[str] = []
-            image_documents: list[tuple[str, str, int]] = []
-            if self.enable_image_extract:
-                from src.com.damon.ming.ai.rag.source.image_text_extractor import (
-                    extract_image_text,
-                    extract_images_from_docx,
-                )
+        # ── 提取表格 ────────────────────────────────────────────
+        table_texts: list[str] = []
+        if self._include_tables:
+            table_texts = self._extract_tables(doc)
 
-                docx_images = extract_images_from_docx(
-                    doc, self._images_dir, file_path, file_sha256
-                )
-                from docx.oxml.ns import qn
+        # ── 图片提取 + OCR ─────────────────────────────────────
+        image_texts: list[str] = []
+        image_documents: list[tuple[str, str, int]] = []
+        if self.enable_image_extract:
+            from src.com.damon.ming.ai.rag.source.image_text_extractor import (
+                extract_image_text,
+                extract_images_from_docx,
+            )
 
-                body_paragraphs = list(doc.element.body.iter(qn("w:p")))
-                page_by_paragraph: dict[int, int] = {}
-                page_no = 1
-                for paragraph_index, paragraph in enumerate(body_paragraphs):
-                    page_by_paragraph[paragraph_index] = page_no
-                    if 'w:type="page"' in paragraph.xml:
-                        page_no += 1
+            docx_images = extract_images_from_docx(
+                doc, self._images_dir, file_path, file_sha256
+            )
+            from docx.oxml.ns import qn
 
-                for img_path, paragraph_index in docx_images:
-                    img_text = extract_image_text(img_path, self.vlm_model)
-                    if img_text:
-                        image_texts.append(img_text)
-                        image_documents.append(
-                            (
-                                img_text,
-                                img_path,
-                                page_by_paragraph.get(paragraph_index, 1),
-                            )
+            body_paragraphs = list(doc.element.body.iter(qn("w:p")))
+            page_by_paragraph: dict[int, int] = {}
+            page_no = 1
+            for paragraph_index, paragraph in enumerate(body_paragraphs):
+                page_by_paragraph[paragraph_index] = page_no
+                if 'w:type="page"' in paragraph.xml:
+                    page_no += 1
+
+            for img_path, paragraph_index in docx_images:
+                img_text = extract_image_text(img_path, self.vlm_model)
+                if img_text:
+                    image_texts.append(img_text)
+                    image_documents.append(
+                        (
+                            img_text,
+                            img_path,
+                            page_by_paragraph.get(paragraph_index, 1),
                         )
-
-            # ── 构建 Document 列表 ──────────────────────────────────
-            docs: list[Document] = []
-            global_page_index = 0
-
-            for page_no, page_paras in enumerate(pages, start=1):
-                # 合并页面内所有段落
-                page_text = "\n".join(
-                    f"{'#' * min(level, 6)} {text}" if level else text
-                    for text, level in page_paras
-                )
-                if not page_text.strip():
-                    continue
-
-                # 检测页面内最高标题层级
-                heading_levels = [l for _, l in page_paras if l is not None]
-                min_heading = min(heading_levels) if heading_levels else None
-
-                docs.append(
-                    Document(
-                        text=page_text.strip(),
-                        metadata={
-                            FILE_NAME: file_name,
-                            FILE_PATH: file_path,
-                            FILE_SHA256: file_sha256,
-                            SOURCE_REF_ID: file_sha256,
-                            PAGE: page_no,
-                            PAGE_INDEX: page_no - 1,
-                            "heading_level": min_heading,
-                        },
                     )
-                )
-                global_page_index += 1
 
-            # 表格作为独立 Document
-            for table_text in table_texts:
-                doc = Document(
-                    text=table_text,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: global_page_index + 1,
-                        PAGE_INDEX: global_page_index,
-                        CONTENT_TYPE: "table",
-                    },
-                )
-                docs.append(doc)
-                global_page_index += 1
+        # ── 构建 Document 列表 ──────────────────────────────────
+        docs: list[Document] = []
+        global_page_index = 0
 
-            # 图片 OCR 文本作为独立 Document，并保留其所在的原始页段。
-            for image_index, (img_text, img_path, page_no) in enumerate(
-                image_documents
-            ):
-                doc = Document(
-                    text=img_text,
+        for page_no, page_paras in enumerate(pages, start=1):
+            # 合并页面内所有段落
+            page_text = "\n".join(
+                f"{'#' * min(level, 6)} {text}" if level else text
+                for text, level in page_paras
+            )
+            if not page_text.strip():
+                continue
+
+            # 检测页面内最高标题层级
+            heading_levels = [l for _, l in page_paras if l is not None]
+            min_heading = min(heading_levels) if heading_levels else None
+
+            docs.append(
+                Document(
+                    text=page_text.strip(),
                     metadata={
                         FILE_NAME: file_name,
                         FILE_PATH: file_path,
@@ -270,35 +233,62 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                         SOURCE_REF_ID: file_sha256,
                         PAGE: page_no,
                         PAGE_INDEX: page_no - 1,
-                        TOTAL_PAGES: len(pages),
-                        SECTION_GROUP: f"docx_image:{page_no}:{image_index}",
-                        CONTENT_TYPE: "image_text",
-                        "images": [img_path],
+                        "heading_level": min_heading,
                     },
                 )
-                docs.append(doc)
-                global_page_index += 1
-
-            total_pages = global_page_index
-            # 回填 total_pages
-            for doc in docs:
-                doc.metadata[TOTAL_PAGES] = total_pages
-
-            self._stats["success_files"] += 1
-            self._stats["total_pages"] += total_pages
-            self._stats["total_tables"] += len(table_texts)
-
-            self.logger.info(
-                f"[DocDataSource] 读取成功 | file={file_name} | "
-                f"pages={total_pages} | tables={len(table_texts)} | "
-                f"images={len(image_texts)} | sha256={file_sha256[:8]}..."
             )
-            return docs
+            global_page_index += 1
 
-        except Exception as e:
-            self._stats["failed_files"] += 1
-
-            self.logger.exception(
-                f"[DocDataSource] 读取失败 | file={file_name} | error={e!s}",
+        # 表格作为独立 Document
+        for table_text in table_texts:
+            doc = Document(
+                text=table_text,
+                metadata={
+                    FILE_NAME: file_name,
+                    FILE_PATH: file_path,
+                    FILE_SHA256: file_sha256,
+                    SOURCE_REF_ID: file_sha256,
+                    PAGE: global_page_index + 1,
+                    PAGE_INDEX: global_page_index,
+                    CONTENT_TYPE: "table",
+                },
             )
-            return []
+            docs.append(doc)
+            global_page_index += 1
+
+        # 图片 OCR 文本作为独立 Document，并保留其所在的原始页段。
+        for image_index, (img_text, img_path, page_no) in enumerate(
+            image_documents
+        ):
+            doc = Document(
+                text=img_text,
+                metadata={
+                    FILE_NAME: file_name,
+                    FILE_PATH: file_path,
+                    FILE_SHA256: file_sha256,
+                    SOURCE_REF_ID: file_sha256,
+                    PAGE: page_no,
+                    PAGE_INDEX: page_no - 1,
+                    TOTAL_PAGES: len(pages),
+                    SECTION_GROUP: f"docx_image:{page_no}:{image_index}",
+                    CONTENT_TYPE: "image_text",
+                    "images": [img_path],
+                },
+            )
+            docs.append(doc)
+            global_page_index += 1
+
+        total_pages = global_page_index
+        # 回填 total_pages
+        for doc in docs:
+            doc.metadata[TOTAL_PAGES] = total_pages
+
+        self._stats["total_pages"] += total_pages
+        self._stats["total_tables"] += len(table_texts)
+
+        self.logger.info(
+            f"[DocDataSource] 读取成功 | file={file_name} | "
+            f"pages={total_pages} | tables={len(table_texts)} | "
+            f"images={len(image_texts)} | sha256={file_sha256[:8]}..."
+        )
+        return docs

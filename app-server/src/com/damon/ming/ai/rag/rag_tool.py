@@ -26,7 +26,6 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from llama_index.core import Document
 from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
 from src.com.damon.ming.ai.rag.config import RagModuleConfig
 from src.com.damon.ming.ai.rag.constructor.constructor import SectionReconstructor
@@ -43,6 +42,7 @@ from src.com.damon.ming.ai.rag.rerank import create_rerankers
 from src.com.damon.ming.ai.rag.rerank.base_reranker import BaseReranker
 from src.com.damon.ming.ai.rag.retriever import create_retrievers
 from src.com.damon.ming.ai.rag.retriever.bm25_index import BM25Index
+from src.com.damon.ming.ai.rag.source.base import SourceLoadResult
 from src.com.damon.ming.ai.rag.source.manager import DataSourceManager
 from src.com.damon.ming.ai.rag.spliter import create_splitters
 from src.com.damon.ming.ai.rag.thread_pools import RagThreadPools
@@ -261,7 +261,7 @@ class RagChoreographer:
         """从内存节点和 BM25 语料中移除指定来源路径。"""
         return self._knowledge_index_service.remove_source_paths(file_paths)
 
-    async def load_source_files(self, file_paths: list[str]) -> list[Document]:
+    async def load_source_files(self, file_paths: list[str]) -> SourceLoadResult:
         """在 RAG 文档线程池中按数据源配置解析指定文件。"""
         return await run_in_pool(
             self.thread_pools.get_document_pool(),

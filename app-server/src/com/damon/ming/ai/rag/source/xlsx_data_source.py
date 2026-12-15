@@ -68,105 +68,95 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         """处理单个 XLSX 文件（流式逐 sheet、逐行读取）"""
         file_name = os.path.basename(file_path)
 
+        from openpyxl import load_workbook
+
+        file_sha256 = self._get_file_sha256(file_path)
+        docs: list[Document] = []
+        global_page_index = 0
+        total_rows_all = 0
+        total_sheets = 0
+
+        workbook = load_workbook(file_path, read_only=True, data_only=True)
         try:
-            from openpyxl import load_workbook
+            for sheet_name in workbook.sheetnames:
+                worksheet = workbook[sheet_name]
+                rows_iter = worksheet.iter_rows(values_only=True)
+                header_row = next(rows_iter, None)
+                if header_row is None:
+                    continue
 
-            file_sha256 = self._get_file_sha256(file_path)
-            docs: list[Document] = []
-            global_page_index = 0
-            total_rows_all = 0
-            total_sheets = 0
-
-            workbook = load_workbook(file_path, read_only=True, data_only=True)
-            try:
-                for sheet_name in workbook.sheetnames:
-                    worksheet = workbook[sheet_name]
-                    rows_iter = worksheet.iter_rows(values_only=True)
-                    header_row = next(rows_iter, None)
-                    if header_row is None:
-                        continue
-
-                    headers = self._trim_trailing_empty(
-                        [self._cell_to_text(cell) for cell in header_row]
-                    )
-                    if not headers:
-                        continue
-
-                    batch_rows: list[list[str]] = []
-                    sheet_row_count = 0
-
-                    def flush_batch() -> None:
-                        nonlocal global_page_index, batch_rows
-                        if not batch_rows:
-                            return
-                        table_text = format_markdown_table(headers, batch_rows)
-                        row_start = sheet_row_count - len(batch_rows) + 1
-                        row_end = sheet_row_count
-                        docs.append(
-                            Document(
-                                text=table_text,
-                                metadata={
-                                    FILE_NAME: file_name,
-                                    FILE_PATH: file_path,
-                                    FILE_SHA256: file_sha256,
-                                    SOURCE_REF_ID: file_sha256,
-                                    PAGE: global_page_index + 1,
-                                    PAGE_INDEX: global_page_index,
-                                    ROW_START: row_start,
-                                    ROW_END: row_end,
-                                    SHEET_NAME: sheet_name,
-                                    SOURCE_CONTEXT: f"工作表 {sheet_name}",
-                                    SECTION_GROUP: f"batch:{global_page_index}",
-                                },
-                            )
-                        )
-                        global_page_index += 1
-                        batch_rows = []
-
-                    for row_values in rows_iter:
-                        row_cells = self._trim_trailing_empty(
-                            [self._cell_to_text(cell) for cell in row_values]
-                        )
-                        if not row_cells:
-                            continue
-                        batch_rows.append(row_cells)
-                        sheet_row_count += 1
-                        if len(batch_rows) >= self._batch_rows:
-                            flush_batch()
-                    flush_batch()
-
-                    if sheet_row_count:
-                        total_sheets += 1
-                    total_rows_all += sheet_row_count
-            finally:
-                workbook.close()
-
-            if not docs:
-                self.logger.warning(
-                    f"[XlsxDataSource] 空文件/无有效 sheet: {file_name}"
+                headers = self._trim_trailing_empty(
+                    [self._cell_to_text(cell) for cell in header_row]
                 )
-                return []
+                if not headers:
+                    continue
 
-            total_pages = global_page_index
-            # 回填 total_pages
-            for doc in docs:
-                doc.metadata[TOTAL_PAGES] = total_pages
+                batch_rows: list[list[str]] = []
+                sheet_row_count = 0
 
-            self._stats["success_files"] += 1
-            self._stats["total_rows"] += total_rows_all
-            self._stats["total_sheets"] += total_sheets
+                def flush_batch() -> None:
+                    nonlocal global_page_index, batch_rows
+                    if not batch_rows:
+                        return
+                    table_text = format_markdown_table(headers, batch_rows)
+                    row_start = sheet_row_count - len(batch_rows) + 1
+                    row_end = sheet_row_count
+                    docs.append(
+                        Document(
+                            text=table_text,
+                            metadata={
+                                FILE_NAME: file_name,
+                                FILE_PATH: file_path,
+                                FILE_SHA256: file_sha256,
+                                SOURCE_REF_ID: file_sha256,
+                                PAGE: global_page_index + 1,
+                                PAGE_INDEX: global_page_index,
+                                ROW_START: row_start,
+                                ROW_END: row_end,
+                                SHEET_NAME: sheet_name,
+                                SOURCE_CONTEXT: f"工作表 {sheet_name}",
+                                SECTION_GROUP: f"batch:{global_page_index}",
+                            },
+                        )
+                    )
+                    global_page_index += 1
+                    batch_rows = []
 
-            self.logger.info(
-                f"[XlsxDataSource] 读取成功 | file={file_name} | "
-                f"sheets={total_sheets} | rows={total_rows_all} | "
-                f"batches={total_pages} | sha256={file_sha256[:8]}..."
-            )
-            return docs
+                for row_values in rows_iter:
+                    row_cells = self._trim_trailing_empty(
+                        [self._cell_to_text(cell) for cell in row_values]
+                    )
+                    if not row_cells:
+                        continue
+                    batch_rows.append(row_cells)
+                    sheet_row_count += 1
+                    if len(batch_rows) >= self._batch_rows:
+                        flush_batch()
+                flush_batch()
 
-        except Exception as e:
-            self._stats["failed_files"] += 1
+                if sheet_row_count:
+                    total_sheets += 1
+                total_rows_all += sheet_row_count
+        finally:
+            workbook.close()
 
-            self.logger.exception(
-                f"[XlsxDataSource] 读取失败 | file={file_name} | error={e!s}",
+        if not docs:
+            self.logger.warning(
+                f"[XlsxDataSource] 空文件/无有效 sheet: {file_name}"
             )
             return []
+
+        total_pages = global_page_index
+        # 回填 total_pages
+        for doc in docs:
+            doc.metadata[TOTAL_PAGES] = total_pages
+
+        self._stats["total_rows"] += total_rows_all
+        self._stats["total_sheets"] += total_sheets
+
+        self.logger.info(
+            f"[XlsxDataSource] 读取成功 | file={file_name} | "
+            f"sheets={total_sheets} | rows={total_rows_all} | "
+            f"batches={total_pages} | sha256={file_sha256[:8]}..."
+        )
+        return docs

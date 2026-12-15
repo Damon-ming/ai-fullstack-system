@@ -8,11 +8,29 @@ LocalDirectoryDataSource 收拢各本地数据源重复的初始化、文件校�
 
 import os
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from llama_index.core import Document
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
+
+
+@dataclass(frozen=True, kw_only=True)
+class SourceLoadError:
+    """单个文件加载失败的记录，区分空文件与解析异常。"""
+
+    file_path: str
+    reason: str  # "empty" | "parse_failed"
+    error: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class SourceLoadResult:
+    """数据源加载结果：成功文档 + 逐文件错误。"""
+
+    documents: list[Document] = field(default_factory=list)
+    errors: list[SourceLoadError] = field(default_factory=list)
 
 
 class BaseDataSource(ABC):
@@ -23,7 +41,7 @@ class BaseDataSource(ABC):
         self.folder_path = folder_path
 
     @abstractmethod
-    def load_files(self, file_paths: list[str]) -> list[Document]:
+    def load_files(self, file_paths: list[str]) -> SourceLoadResult:
         pass
 
 
@@ -67,8 +85,8 @@ class LocalDirectoryDataSource(BaseDataSource):
         stats.update(self._extra_stats)
         return stats
 
-    def load_files(self, file_paths: list[str]) -> list[Document]:
-        """加载指定的文件列表：校验扩展名 → 重置统计 → 逐个解析 → 输出汇总日志。"""
+    def load_files(self, file_paths: list[str]) -> SourceLoadResult:
+        """加载指定文件：校验扩展名 → 重置统计 → 逐个解析 → 汇总结果与错误。"""
         self.logger.info(f"[{self._log_tag}] 加载指定文件 count={len(file_paths)}")
         files: list[str] = []
         for fp in file_paths:
@@ -79,13 +97,35 @@ class LocalDirectoryDataSource(BaseDataSource):
                 self.logger.warning(f"[{self._log_tag}] {self._skip_warning}: {fp}")
 
         if not files:
-            return []
+            return SourceLoadResult()
 
         self._stats = self._build_stats(len(files))
 
         all_docs: list[Document] = []
+        errors: list[SourceLoadError] = []
         for file_path in files:
-            docs = self._process_single_file(file_path)
+            try:
+                docs = self._process_single_file(file_path)
+            except Exception as exc:
+                self._stats["failed_files"] += 1
+                self.logger.exception(
+                    f"[{self._log_tag}] 读取失败 | file={Path(file_path).name} | "
+                    f"error={exc!s}"
+                )
+                errors.append(
+                    SourceLoadError(
+                        file_path=file_path,
+                        reason="parse_failed",
+                        error=str(exc),
+                    )
+                )
+                continue
+
+            if not docs:
+                errors.append(SourceLoadError(file_path=file_path, reason="empty"))
+                continue
+
+            self._stats["success_files"] += 1
             all_docs.extend(docs)
 
         fields = " | ".join(
@@ -99,7 +139,7 @@ class LocalDirectoryDataSource(BaseDataSource):
             f"失败={self._stats['failed_files']}{extra} | "
             f"总Document={len(all_docs)}"
         )
-        return all_docs
+        return SourceLoadResult(documents=all_docs, errors=errors)
 
     @abstractmethod
     def _process_single_file(self, file_path: str) -> list[Document]:

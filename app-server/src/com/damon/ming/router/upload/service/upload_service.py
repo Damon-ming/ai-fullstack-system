@@ -327,6 +327,10 @@ async def _process_single_file(
             item
             for item in index_result["skipped"]
             if item.get("file_sha256") == file_sha256
+            or (
+                item.get("file_sha256") is None
+                and item.get("file_path") == resolved_path
+            )
         ]
 
         if file_sha256 in indexed_shas:
@@ -341,6 +345,37 @@ async def _process_single_file(
 
         if skipped_items:
             skipped = skipped_items[0]
+            reason = skipped.get("reason")
+            if reason in {"empty", "parse_failed"}:
+                message = t(I18nKey.UPLOAD_PARSE_FAILED, filename=file_name)
+                if _rollback_file(file_path, file_id, None, delete_vectors=False):
+                    try:
+                        await _finish_audit(
+                            file_id,
+                            "failed",
+                            "parse",
+                            message,
+                            file_sha256=file_sha256,
+                            file_path=resolved_path,
+                        )
+                    except Exception:
+                        logger.exception(
+                            "解析失败后更新审计状态失败，保留 processing 状态 | id=%s",
+                            file_id[:16],
+                        )
+                else:
+                    logger.error(
+                        "解析失败后清理磁盘文件未完成 | id=%s | filename=%s",
+                        file_id[:16],
+                        file_name,
+                    )
+                return "failed", {
+                    "filename": file_name,
+                    "file_size": file_size or 0,
+                    "file_sha256": file_sha256,
+                    "error": message,
+                }
+
             existing_path = skipped.get("existing_file_path")
             stored_path = skipped.get("stored_file_path")
             if existing_path and Path(existing_path).is_file():
@@ -374,7 +409,7 @@ async def _process_single_file(
                 "uploader_folder": Path(audit_path).parent.parent.name,
             }
 
-        # 文件解析失败，返回结果里既没有 indexed 项，也没有对应 SHA 的 skipped 项，让外层执行失败处理和磁盘回滚
+        # 返回结果里既没有 indexed 项，也没有可识别的 skipped 项，让外层执行失败处理和磁盘回滚
         raise RuntimeError(t(I18nKey.UPLOAD_VECTOR_DB_ERROR))
 
     except asyncio.CancelledError:

@@ -14,7 +14,11 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.base import (
+    BaseDataSource,
+    SourceLoadError,
+    SourceLoadResult,
+)
 from src.com.damon.ming.ai.rag.source.image_text_extractor import extract_image_text
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
@@ -30,9 +34,10 @@ class LocalImageDataSource(BaseDataSource):
         super().__init__(folder_path)
         self._supported_extensions = supported_extensions
 
-    def load_files(self, file_paths: list[str]) -> list[Document]:
+    def load_files(self, file_paths: list[str]) -> SourceLoadResult:
         """解析指定图片；没有识别出文字的图片不创建空文档。"""
         documents: list[Document] = []
+        errors: list[SourceLoadError] = []
         for file_path in file_paths:
             path = Path(file_path).resolve()
             if (
@@ -44,30 +49,38 @@ class LocalImageDataSource(BaseDataSource):
 
             try:
                 extracted_text = extract_image_text(str(path)).strip()
-                if not extracted_text:
-                    logger.warning(
-                        f"[ImageDataSource] 图片未识别出文字，跳过: {path.name}"
-                    )
-                    continue
-
-                file_sha256 = sha256_file(str(path))
-                documents.append(
-                    Document(
-                        text=extracted_text,
-                        metadata={
-                            FILE_NAME: path.name,
-                            FILE_PATH: str(path),
-                            FILE_SHA256: file_sha256,
-                            SOURCE_REF_ID: file_sha256,
-                            PAGE: 1,
-                            PAGE_INDEX: 0,
-                            TOTAL_PAGES: 1,
-                            CONTENT_TYPE: "image_text",
-                        },
+            except Exception as exc:
+                logger.exception(f"[ImageDataSource] 图片解析失败: {path}")
+                errors.append(
+                    SourceLoadError(
+                        file_path=str(path),
+                        reason="parse_failed",
+                        error=str(exc),
                     )
                 )
-                logger.info(f"[ImageDataSource] 图片 OCR 完成: {path.name}")
-            except Exception:
-                logger.exception(f"[ImageDataSource] 图片解析失败: {path}")
+                continue
 
-        return documents
+            if not extracted_text:
+                logger.warning(f"[ImageDataSource] 图片未识别出文字，跳过: {path.name}")
+                errors.append(SourceLoadError(file_path=str(path), reason="empty"))
+                continue
+
+            file_sha256 = sha256_file(str(path))
+            documents.append(
+                Document(
+                    text=extracted_text,
+                    metadata={
+                        FILE_NAME: path.name,
+                        FILE_PATH: str(path),
+                        FILE_SHA256: file_sha256,
+                        SOURCE_REF_ID: file_sha256,
+                        PAGE: 1,
+                        PAGE_INDEX: 0,
+                        TOTAL_PAGES: 1,
+                        CONTENT_TYPE: "image_text",
+                    },
+                )
+            )
+            logger.info(f"[ImageDataSource] 图片 OCR 完成: {path.name}")
+
+        return SourceLoadResult(documents=documents, errors=errors)

@@ -351,76 +351,65 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 HTML 文件"""
         file_name = os.path.basename(file_path)
+        file_sha256 = self._get_file_sha256(file_path)
+        html_content = self._read_html_file(file_path)
 
-        try:
-            file_sha256 = self._get_file_sha256(file_path)
-            html_content = self._read_html_file(file_path)
-
-            if not html_content.strip():
-                self.logger.warning(f"[HtmlDataSource] 空文件: {file_name}")
-                return []
-
-            # 解析 HTML
-            soup = BeautifulSoup(html_content, "lxml")
-
-            # 移除非内容元素
-            self._remove_non_content_elements(soup)
-
-            # 提取正文容器
-            content_elem = self._extract_main_content(soup)
-
-            # 提取正文文本
-            main_text, heading_level = self._element_to_text(content_elem)
-
-            if not main_text:
-                self.logger.warning(f"[HtmlDataSource] 无正文内容: {file_name}")
-                return []
-
-            # 提取表格
-            table_texts: list[str] = []
-            if self._include_tables:
-                table_texts = self._extract_tables_from_soup(content_elem)
-
-            # 合并文本
-            full_text = main_text
-            for tbl in table_texts:
-                full_text += f"\n\n{tbl}"
-
-            full_text = full_text.strip()
-            if not full_text:
-                return []
-
-            docs = [
-                Document(
-                    text=full_text,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: 1,
-                        PAGE_INDEX: 0,
-                        TOTAL_PAGES: 1,
-                        "heading_level": heading_level,
-                    },
-                )
-            ]
-
-            self._stats["success_files"] += 1
-            self._stats["total_pages"] += 1
-            self._stats["total_tables"] += len(table_texts)
-
-            self.logger.info(
-                f"[HtmlDataSource] 读取成功 | file={file_name} | "
-                f"pages=1 | tables={len(table_texts)} | "
-                f"sha256={file_sha256[:8]}..."
-            )
-            return docs
-
-        except Exception as e:
-            self._stats["failed_files"] += 1
-
-            self.logger.exception(
-                f"[HtmlDataSource] 读取失败 | file={file_name} | error={e!s}",
-            )
+        if not html_content.strip():
+            self.logger.warning(f"[HtmlDataSource] 空文件: {file_name}")
             return []
+
+        # 解析 HTML
+        soup = BeautifulSoup(html_content, "lxml")
+
+        # 移除非内容元素
+        self._remove_non_content_elements(soup)
+
+        # 提取正文容器
+        content_elem = self._extract_main_content(soup)
+
+        # 提取正文文本
+        main_text, heading_level = self._element_to_text(content_elem)
+
+        if not main_text:
+            self.logger.warning(f"[HtmlDataSource] 无正文内容: {file_name}")
+            return []
+
+        # 提取表格
+        table_texts: list[str] = []
+        if self._include_tables:
+            table_texts = self._extract_tables_from_soup(content_elem)
+
+        # 合并文本
+        full_text = main_text
+        for tbl in table_texts:
+            full_text += f"\n\n{tbl}"
+
+        full_text = full_text.strip()
+        if not full_text:
+            return []
+
+        docs = [
+            Document(
+                text=full_text,
+                metadata={
+                    FILE_NAME: file_name,
+                    FILE_PATH: file_path,
+                    FILE_SHA256: file_sha256,
+                    SOURCE_REF_ID: file_sha256,
+                    PAGE: 1,
+                    PAGE_INDEX: 0,
+                    TOTAL_PAGES: 1,
+                    "heading_level": heading_level,
+                },
+            )
+        ]
+
+        self._stats["total_pages"] += 1
+        self._stats["total_tables"] += len(table_texts)
+
+        self.logger.info(
+            f"[HtmlDataSource] 读取成功 | file={file_name} | "
+            f"pages=1 | tables={len(table_texts)} | "
+            f"sha256={file_sha256[:8]}..."
+        )
+        return docs
