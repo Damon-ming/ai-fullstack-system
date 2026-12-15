@@ -86,7 +86,7 @@ class LocalXlsxDataSource(BaseDataSource):
                 sheet_name=None,  # 读取全部 sheet
                 engine="openpyxl",
                 dtype=str,  # 全部按字符串处理，避免类型推断破坏数据
-                na_values=[],  # 不自动转换空值为 NaN
+                keep_default_na=False,  # 保留原始字符串（不把 NA/NULL 等识别为缺失值）
             )
             return {name: df for name, df in sheets.items() if not df.empty}
         except Exception:

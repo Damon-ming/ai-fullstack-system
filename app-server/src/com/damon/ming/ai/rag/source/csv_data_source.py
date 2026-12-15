@@ -76,8 +76,13 @@ class LocalCsvDataSource(BaseDataSource):
         return sha256_file(file_path)
 
     def _read_csv(self, file_path: str) -> pd.DataFrame:
-        """按 UTF-8 读取 CSV；解码失败由单文件处理逻辑记录为失败。"""
-        df = pd.read_csv(file_path, dtype=str, encoding="utf-8-sig")
+        """按 UTF-8 读取 CSV，保留原始字符串（不把 NA/NULL 等识别为缺失值）。"""
+        df = pd.read_csv(
+            file_path,
+            dtype=str,
+            encoding="utf-8-sig",
+            keep_default_na=False,
+        )
         return df if not df.empty else pd.DataFrame()
 
     def _format_as_table(self, df: pd.DataFrame) -> str:

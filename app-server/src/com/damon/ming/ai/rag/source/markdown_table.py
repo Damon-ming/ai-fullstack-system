@@ -5,7 +5,7 @@ def escape_markdown_cell(value: object) -> str:
     """转义单元格文本，避免 | 和换行破坏 Markdown 表格结构。"""
     if value is None:
         return ""
-    text = str(value).strip()
+    text = str(value)
     text = text.replace("|", "\\|")
     return text.replace("\r\n", "<br>").replace("\n", "<br>").replace("\r", "<br>")
 
