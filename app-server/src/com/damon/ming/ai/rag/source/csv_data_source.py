@@ -34,6 +34,7 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
 
@@ -82,7 +83,7 @@ class LocalCsvDataSource(BaseDataSource):
     def _format_as_table(self, df: pd.DataFrame) -> str:
         """将 DataFrame 批次格式化为 Markdown 表格文本。
 
-        pandas to_markdown 自动处理列对齐、缺失值。
+        单元格内容会转义 | 和换行，避免破坏表格结构。
         下游检索时能利用列头信息提升匹配精度。
         """
         if df.empty:
@@ -90,17 +91,12 @@ class LocalCsvDataSource(BaseDataSource):
 
         # 将 NaN 替换为空字符串，确保文本干净
         df_clean = df.fillna("")
-
-        lines = []
-        headers = list(df_clean.columns)
-        col_count = len(headers)
-
-        lines.append("| " + " | ".join(str(h) for h in headers) + " |")
-        lines.append("| " + " | ".join(["---"] * col_count) + " |")
-        for _, row in df_clean.iterrows():
-            lines.append("| " + " | ".join(str(v) for v in row) + " |")
-
-        return "\n".join(lines)
+        headers = [str(header) for header in df_clean.columns]
+        rows = [
+            [str(value) for value in row]
+            for row in df_clean.itertuples(index=False, name=None)
+        ]
+        return format_markdown_table(headers, rows)
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 CSV 文件"""

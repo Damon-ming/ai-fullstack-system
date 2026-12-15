@@ -37,6 +37,7 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
 
@@ -164,7 +165,7 @@ class LocalHtmlDataSource(BaseDataSource):
             if thead:
                 for tr in thead.find_all("tr"):
                     cells = [
-                        td.get_text(strip=True).replace("|", "\\|")
+                        td.get_text(strip=True)
                         for td in tr.find_all(["th", "td"])
                     ]
                     if cells:
@@ -174,7 +175,7 @@ class LocalHtmlDataSource(BaseDataSource):
             tbody = table_elem.find("tbody") or table_elem
             for tr in tbody.find_all("tr"):
                 cells = [
-                    td.get_text(strip=True).replace("|", "\\|")
+                    td.get_text(strip=True)
                     for td in tr.find_all(["th", "td"])
                 ]
                 if cells:
@@ -183,18 +184,7 @@ class LocalHtmlDataSource(BaseDataSource):
             if not rows:
                 continue
 
-            col_count = max(len(r) for r in rows)
-            for r in rows:
-                while len(r) < col_count:
-                    r.append("")
-
-            lines = []
-            lines.append("| " + " | ".join(rows[0]) + " |")
-            lines.append("| " + " | ".join(["---"] * col_count) + " |")
-            for row in rows[1:]:
-                lines.append("| " + " | ".join(row) + " |")
-
-            tables.append("\n".join(lines))
+            tables.append(format_markdown_table(rows[0], rows[1:]))
 
         return tables
 

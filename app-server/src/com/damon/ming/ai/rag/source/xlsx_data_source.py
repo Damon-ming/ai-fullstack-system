@@ -33,6 +33,7 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
 
@@ -93,21 +94,17 @@ class LocalXlsxDataSource(BaseDataSource):
             return {}
 
     def _format_as_table(self, df: pd.DataFrame) -> str:
-        """DataFrame → Markdown 表格。"""
+        """DataFrame → Markdown 表格（转义单元格中的 | 和换行）。"""
         if df.empty:
             return ""
 
         df_clean = df.fillna("")
-        headers = [str(h) for h in df_clean.columns]
-        col_count = len(headers)
-
-        lines = []
-        lines.append("| " + " | ".join(headers) + " |")
-        lines.append("| " + " | ".join(["---"] * col_count) + " |")
-        for _, row in df_clean.iterrows():
-            lines.append("| " + " | ".join(str(v) for v in row) + " |")
-
-        return "\n".join(lines)
+        headers = [str(header) for header in df_clean.columns]
+        rows = [
+            [str(value) for value in row]
+            for row in df_clean.itertuples(index=False, name=None)
+        ]
+        return format_markdown_table(headers, rows)
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 XLSX 文件"""

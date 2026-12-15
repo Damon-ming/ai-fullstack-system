@@ -39,6 +39,7 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
 
@@ -127,29 +128,13 @@ class LocalDocDataSource(BaseDataSource):
             if not table.rows:
                 continue
 
-            rows: list[list[str]] = []
-            for row in table.rows:
-                cells = [cell.text.strip().replace("|", "\\|") for cell in row.cells]
-                rows.append(cells)
-
+            rows: list[list[str]] = [
+                [cell.text for cell in row.cells] for row in table.rows
+            ]
             if not rows:
                 continue
 
-            col_count = max(len(r) for r in rows)
-            # 补齐列数
-            for r in rows:
-                while len(r) < col_count:
-                    r.append("")
-
-            lines = []
-            # 表头
-            lines.append("| " + " | ".join(rows[0]) + " |")
-            lines.append("| " + " | ".join(["---"] * col_count) + " |")
-            # 数据行
-            for row in rows[1:]:
-                lines.append("| " + " | ".join(row) + " |")
-
-            tables.append("\n".join(lines))
+            tables.append(format_markdown_table(rows[0], rows[1:]))
 
         return tables
 
