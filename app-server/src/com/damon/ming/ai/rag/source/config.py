@@ -75,53 +75,12 @@ class SourceConfigParser:
         pptx_section = cls._required_section(raw, "pptx_source")
         html_section = cls._required_section(raw, "html_source")
 
-        extensions_raw = cls._required_value(text_section, "extensions", "text_source")
-        if not isinstance(extensions_raw, list) or not all(
-            isinstance(extension, str) for extension in extensions_raw
-        ):
-            raise TypeError("text_source.extensions 必须是字符串列表")
-        image_extensions_raw = cls._required_value(
-            image_section, "extensions", "image_source"
-        )
-        if not isinstance(image_extensions_raw, list) or not all(
-            isinstance(extension, str) for extension in image_extensions_raw
-        ):
-            raise TypeError("image_source.extensions 必须是字符串列表")
-        if not image_extensions_raw:
-            raise ValueError("image_source.extensions 不能为空")
+        text_extensions = cls._parse_extensions(text_section, "text_source")
+        image_extensions = cls._parse_extensions(image_section, "image_source")
+
         ocr_device = cls._required_value(ocr_section, "device", "ocr")
         if not isinstance(ocr_device, str) or ocr_device not in {"cpu", "gpu"}:
             raise ValueError("ocr.device 只支持 'cpu' 或 'gpu'")
-
-        pdf_enable_image_extract = cls._required_value(
-            pdf_section, "enable_image_extract", "pdf_source"
-        )
-        doc_include_tables = cls._required_value(
-            doc_section, "include_tables", "doc_source"
-        )
-        pptx_include_tables = cls._required_value(
-            pptx_section, "include_tables", "pptx_source"
-        )
-        pptx_include_notes = cls._required_value(
-            pptx_section, "include_notes", "pptx_source"
-        )
-        pptx_extract_images = cls._required_value(
-            pptx_section, "extract_images", "pptx_source"
-        )
-        html_include_links = cls._required_value(
-            html_section, "include_links", "html_source"
-        )
-        html_include_tables = cls._required_value(
-            html_section, "include_tables", "html_source"
-        )
-
-        cls._validate_bool(pdf_enable_image_extract, "pdf_source.enable_image_extract")
-        cls._validate_bool(doc_include_tables, "doc_source.include_tables")
-        cls._validate_bool(pptx_include_tables, "pptx_source.include_tables")
-        cls._validate_bool(pptx_include_notes, "pptx_source.include_notes")
-        cls._validate_bool(pptx_extract_images, "pptx_source.extract_images")
-        cls._validate_bool(html_include_links, "html_source.include_links")
-        cls._validate_bool(html_include_tables, "html_source.include_tables")
 
         config = SourceConfig(
             csv_source=CsvSourceParams(
@@ -134,7 +93,7 @@ class SourceConfigParser:
                     xlsx_section, "batch_rows", "xlsx_source"
                 ),
             ),
-            image_source=ImageSourceParams(extensions=set(image_extensions_raw)),
+            image_source=ImageSourceParams(extensions=image_extensions),
             ocr=OcrParams(device=ocr_device),
             legacy_office_source=LegacyOfficeSourceParams(
                 conversion_timeout_seconds=cls._required_positive_int(
@@ -144,32 +103,70 @@ class SourceConfigParser:
                 ),
             ),
             text_source=TextSourceParams(
-                extensions=set(extensions_raw),
+                extensions=text_extensions,
                 pre_chunk=cls._parse_pre_chunk(text_section, "text_source"),
             ),
             markdown_source=MarkdownSourceParams(
                 pre_chunk=cls._parse_pre_chunk(markdown_section, "markdown_source"),
             ),
             pdf_source=PdfSourceParams(
-                enable_image_extract=pdf_enable_image_extract,
+                enable_image_extract=cls._required_bool(
+                    pdf_section, "enable_image_extract", "pdf_source"
+                ),
             ),
             doc_source=DocSourceParams(
                 pre_chunk=cls._parse_pre_chunk(doc_section, "doc_source"),
-                include_tables=doc_include_tables,
+                include_tables=cls._required_bool(
+                    doc_section, "include_tables", "doc_source"
+                ),
+                enable_image_extract=cls._required_bool(
+                    doc_section, "enable_image_extract", "doc_source"
+                ),
             ),
             pptx_source=PptxSourceParams(
                 pre_chunk=cls._parse_pre_chunk(pptx_section, "pptx_source"),
-                include_tables=pptx_include_tables,
-                include_notes=pptx_include_notes,
-                extract_images=pptx_extract_images,
+                include_tables=cls._required_bool(
+                    pptx_section, "include_tables", "pptx_source"
+                ),
+                include_notes=cls._required_bool(
+                    pptx_section, "include_notes", "pptx_source"
+                ),
+                extract_images=cls._required_bool(
+                    pptx_section, "extract_images", "pptx_source"
+                ),
             ),
             html_source=HtmlSourceParams(
                 pre_chunk=cls._parse_pre_chunk(html_section, "html_source"),
-                include_links=html_include_links,
-                include_tables=html_include_tables,
+                include_links=cls._required_bool(
+                    html_section, "include_links", "html_source"
+                ),
+                include_tables=cls._required_bool(
+                    html_section, "include_tables", "html_source"
+                ),
             ),
         )
         return config
+
+    @classmethod
+    def _parse_extensions(
+        cls, section: dict, section_name: str, *, allow_empty: bool = False
+    ) -> set[str]:
+        raw = cls._required_value(section, "extensions", section_name)
+        if not isinstance(raw, list) or not all(
+            isinstance(extension, str) for extension in raw
+        ):
+            raise TypeError(f"{section_name}.extensions 必须是字符串列表")
+        extensions: set[str] = set()
+        for item in raw:
+            extension = item.strip().lower()
+            if len(extension) < 2 or not extension.startswith("."):
+                raise ValueError(
+                    f"{section_name}.extensions 必须是带点号的扩展名: {item!r}"
+                )
+            extensions.add(extension)
+        if not extensions and not allow_empty:
+            raise ValueError(f"{section_name}.extensions 不能为空")
+        return extensions
 
     @staticmethod
     def _required_section(parent: dict, key: str) -> dict:
@@ -187,16 +184,13 @@ class SourceConfigParser:
     @classmethod
     def _parse_pre_chunk(cls, source_section: dict, source_name: str) -> PreChunkParams:
         section = cls._required_section(source_section, "pre_chunk")
-        enabled = cls._required_value(section, "enabled", f"{source_name}.pre_chunk")
-        chunk_chars = cls._required_value(
+        enabled = cls._required_bool(section, "enabled", f"{source_name}.pre_chunk")
+        chunk_chars = cls._required_positive_int(
             section, "chunk_chars", f"{source_name}.pre_chunk"
         )
         boundaries_raw = cls._required_value(
             section, "boundaries", f"{source_name}.pre_chunk"
         )
-        cls._validate_bool(enabled, f"{source_name}.pre_chunk.enabled")
-        if type(chunk_chars) is not int or chunk_chars <= 0:
-            raise ValueError(f"{source_name}.pre_chunk.chunk_chars 必须是正整数")
         if not isinstance(boundaries_raw, list) or not all(
             isinstance(boundary, str) for boundary in boundaries_raw
         ):
@@ -217,7 +211,9 @@ class SourceConfigParser:
             raise ValueError(f"{section_name}.{key} 必须是正整数")
         return value
 
-    @staticmethod
-    def _validate_bool(value, config_path: str) -> None:
+    @classmethod
+    def _required_bool(cls, section: dict, key: str, section_name: str) -> bool:
+        value = cls._required_value(section, key, section_name)
         if not isinstance(value, bool):
-            raise TypeError(f"{config_path} 必须是布尔值")
+            raise TypeError(f"{section_name}.{key} 必须是布尔值")
+        return value

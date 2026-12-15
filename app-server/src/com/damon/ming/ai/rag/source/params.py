@@ -107,6 +107,9 @@ class DocSourceParams:
     # 是否提取表格为 Markdown 表格
     include_tables: bool
 
+    # 是否提取 Word 内嵌图片并 OCR 提取文字
+    enable_image_extract: bool
+
 
 @dataclass(frozen=True, kw_only=True)
 class PptxSourceParams:

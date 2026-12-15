@@ -49,6 +49,7 @@ class DataSourceManager:
         if self._config is not None:
             raise RuntimeError("数据源管理器已经初始化")
         config = SourceConfigParser.parse(config)
+        self._check_extension_conflicts(config)
         configure_ocr(config.ocr.device)
         self._corpus_dir = Path(corpus_dir)
         self._corpus_dir.mkdir(parents=True, exist_ok=True)
@@ -161,6 +162,40 @@ class DataSourceManager:
             )
             return []
 
+    def _check_extension_conflicts(self, config: SourceConfig) -> None:
+        """检测配置扩展名与固定扩展名冲突或配置间重复，输出告警而非静默忽略。"""
+        fixed_owner = {
+            extension: engine
+            for engine, extensions in self._FIXED_EXTENSIONS.items()
+            for extension in extensions
+        }
+        configured_owner: dict[str, str] = {}
+        for engine, extensions in (
+            ("image", config.image_source.extensions),
+            ("text", config.text_source.extensions),
+        ):
+            for extension in sorted(extensions):
+                if extension in fixed_owner:
+                    logger.warning(
+                        "[DataSourceManager] 扩展名与固定扩展名冲突，配置项被忽略 | "
+                        "engine=%s | extension=%s | fixed_engine=%s",
+                        engine,
+                        extension,
+                        fixed_owner[extension],
+                    )
+                    continue
+                owner = configured_owner.get(extension)
+                if owner is not None:
+                    logger.warning(
+                        "[DataSourceManager] 扩展名重复配置，后者被忽略 | "
+                        "extension=%s | kept_engine=%s | ignored_engine=%s",
+                        extension,
+                        owner,
+                        engine,
+                    )
+                    continue
+                configured_owner[extension] = engine
+
     def get_extension_engine_map(self) -> dict[str, str]:
         """返回当前 source 配置使用的扩展名到数据源类型映射。"""
         config = self._ensure_initialized()
@@ -195,6 +230,7 @@ class DataSourceManager:
             "doc": {
                 "pre_chunk_config": config.doc_source.pre_chunk,
                 "include_tables": config.doc_source.include_tables,
+                "enable_image_extract": config.doc_source.enable_image_extract,
             },
             "html": {
                 "pre_chunk_config": config.html_source.pre_chunk,
