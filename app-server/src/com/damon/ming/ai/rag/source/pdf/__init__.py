@@ -53,19 +53,17 @@ def _has_selectable_text(file_path: str) -> bool:
     采样前 5 页，检查每页提取的文字是否超过阈值。
     """
     try:
-        doc = pymupdf.open(file_path)
-        sample_pages = min(5, doc.page_count)
-        if sample_pages == 0:
-            doc.close()
-            return False
+        with pymupdf.open(file_path) as doc:
+            sample_pages = min(5, doc.page_count)
+            if sample_pages == 0:
+                return False
 
-        text_chars = 0
-        for i in range(sample_pages):
-            page = doc[i]
-            text = page.get_text()
-            text_chars += len(text.strip())
+            text_chars = 0
+            for i in range(sample_pages):
+                page = doc[i]
+                text = page.get_text()
+                text_chars += len(text.strip())
 
-        doc.close()
         # 平均每页至少 50 个字符才算有可选中文字
         avg_chars_per_page = text_chars / sample_pages
         return avg_chars_per_page > 50

@@ -195,39 +195,36 @@ def extract_images_from_pdf_page(
     """
     image_paths: list[str] = []
     try:
-        doc = pymupdf.open(pdf_path)
-        if page_no >= doc.page_count:
-            doc.close()
-            return []
+        with pymupdf.open(pdf_path) as doc:
+            if page_no < 0 or page_no >= doc.page_count:
+                return []
 
-        page = doc[page_no]
-        images = page.get_images(full=True)
+            page = doc[page_no]
+            images = page.get_images(full=True)
 
-        for img_idx, img_info in enumerate(images):
-            xref = img_info[0]
-            base_image = doc.extract_image(xref)
-            if not base_image:
-                continue
+            for img_idx, img_info in enumerate(images):
+                xref = img_info[0]
+                base_image = doc.extract_image(xref)
+                if not base_image:
+                    continue
 
-            image_bytes = base_image["image"]
-            ext = base_image.get("ext", "png")
+                image_bytes = base_image["image"]
+                ext = base_image.get("ext", "png")
 
-            image_path = get_embedded_image_path(
-                source_path=pdf_path,
-                output_dir=output_dir,
-                source_sha256=pdf_sha256,
-                position_name="page",
-                position_number=page_no + 1,
-                image_number=img_idx + 1,
-                extension=ext,
-            )
+                image_path = get_embedded_image_path(
+                    source_path=pdf_path,
+                    output_dir=output_dir,
+                    source_sha256=pdf_sha256,
+                    position_name="page",
+                    position_number=page_no + 1,
+                    image_number=img_idx + 1,
+                    extension=ext,
+                )
 
-            with open(image_path, "wb") as f:
-                f.write(image_bytes)
+                with open(image_path, "wb") as f:
+                    f.write(image_bytes)
 
-            image_paths.append(image_path)
-
-        doc.close()
+                image_paths.append(image_path)
 
     except Exception as e:
         logger.exception(

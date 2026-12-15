@@ -49,66 +49,71 @@ class ScannedPdfParser(BasePdfParser):
         file_name = os.path.basename(file_path)
         try:
             file_sha256 = self._get_file_sha256(file_path)
-            doc = pymupdf.open(file_path)
-            total_page_count = doc.page_count
             docs: list[Document] = []
 
-            for page_idx in range(total_page_count):
-                page = doc[page_idx]
-                page_no = page_idx + 1
-                image_paths: list[str] = []
-                page_text_parts: list[str] = []
+            with pymupdf.open(file_path) as doc:
+                total_page_count = doc.page_count
 
-                images = page.get_images(full=True)
-                for img_idx, img_info in enumerate(images):
-                    xref = img_info[0]
-                    base_image = doc.extract_image(xref)
-                    if not base_image:
+                for page_idx in range(total_page_count):
+                    page = doc[page_idx]
+                    page_no = page_idx + 1
+                    image_paths: list[str] = []
+                    page_text_parts: list[str] = []
+
+                    images = page.get_images(full=True)
+                    for img_idx, img_info in enumerate(images):
+                        xref = img_info[0]
+                        base_image = doc.extract_image(xref)
+                        if not base_image:
+                            continue
+
+                        image_bytes = base_image["image"]
+                        ext = base_image.get("ext", "png")
+                        image_path = get_embedded_image_path(
+                            source_path=file_path,
+                            output_dir=self.images_dir,
+                            source_sha256=file_sha256,
+                            position_name="page",
+                            position_number=page_no,
+                            image_number=img_idx + 1,
+                            extension=ext,
+                        )
+
+                        with open(image_path, "wb") as f:
+                            f.write(image_bytes)
+
+                        img_text = extract_image_text(image_path, self.vlm_model)
+                        if img_text:
+                            page_text_parts.append(img_text)
+                        image_paths.append(image_path)
+
+                    full_text = "\n".join(page_text_parts).strip()
+                    if not full_text:
+                        self.logger.debug(
+                            f"[ScannedPdf] 跳过无文字页面 | file={file_name} | page={page_no}"
+                        )
                         continue
 
-                    image_bytes = base_image["image"]
-                    ext = base_image.get("ext", "png")
-                    image_path = get_embedded_image_path(
-                        source_path=file_path,
-                        output_dir=self.images_dir,
-                        source_sha256=file_sha256,
-                        position_name="page",
-                        position_number=page_no,
-                        image_number=img_idx + 1,
-                        extension=ext,
+                    page_doc = Document(
+                        text=full_text,
+                        metadata={
+                            FILE_NAME: file_name,
+                            FILE_PATH: file_path,
+                            FILE_SHA256: file_sha256,
+                            SOURCE_REF_ID: file_sha256,
+                            PAGE: page_no,
+                            PAGE_INDEX: page_idx,
+                            TOTAL_PAGES: total_page_count,
+                            "images": image_paths,
+                            "parse_method": "ocr",
+                        },
                     )
-
-                    with open(image_path, "wb") as f:
-                        f.write(image_bytes)
-
-                    img_text = extract_image_text(image_path, self.vlm_model)
-                    if img_text:
-                        page_text_parts.append(img_text)
-                    image_paths.append(image_path)
-
-                full_text = "\n".join(page_text_parts).strip()
-
-                page_doc = Document(
-                    text=full_text,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: page_no,
-                        PAGE_INDEX: page_idx,
-                        TOTAL_PAGES: total_page_count,
-                        "images": image_paths,
-                        "parse_method": "ocr",
-                    },
-                )
-                docs.append(page_doc)
-
-            doc.close()
+                    docs.append(page_doc)
 
             self.logger.info(
                 f"[ScannedPdf] 解析成功 | file={file_name} | "
-                f"pages={total_page_count} | sha256={file_sha256[:8]}..."
+                f"pages={total_page_count} | text_pages={len(docs)} | "
+                f"sha256={file_sha256[:8]}..."
             )
             return docs
 
