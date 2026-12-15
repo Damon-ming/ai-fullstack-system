@@ -75,11 +75,13 @@ class LocalPDFDataSource(BaseDataSource):
 
             docs = parser.parse(file_path)
 
+            page_count = max(
+                (d.metadata.get(TOTAL_PAGES, 1) for d in docs),
+                default=0,
+            )
             with self._stats_lock:
                 self._stats["success_files"] += 1
-                self._stats["total_pages"] += sum(
-                    d.metadata.get(TOTAL_PAGES, 1) for d in docs
-                )
+                self._stats["total_pages"] += page_count
 
             return docs
 
