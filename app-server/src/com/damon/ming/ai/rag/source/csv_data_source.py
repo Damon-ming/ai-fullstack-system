@@ -37,6 +37,7 @@ from src.com.damon.ming.ai.rag.source.base import BaseDataSource
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
+from src.com.damon.ming.utils.text_decode import detect_text_encoding
 
 logger = pin("LocalCsvDataSource")
 
@@ -77,10 +78,13 @@ class LocalCsvDataSource(BaseDataSource):
 
     def _iter_csv_chunks(self, file_path: str):
         """按 batch_rows 流式读取 CSV，保留原始字符串（不把 NA/NULL 等识别为缺失值）。"""
+        with open(file_path, "rb") as f:
+            sample = f.read(65536)
+        encoding = detect_text_encoding(sample)
         return pd.read_csv(
             file_path,
             dtype=str,
-            encoding="utf-8-sig",
+            encoding=encoding,
             keep_default_na=False,
             chunksize=self._batch_rows,
         )

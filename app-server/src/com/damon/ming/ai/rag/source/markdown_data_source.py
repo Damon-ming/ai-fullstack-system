@@ -32,6 +32,7 @@ from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import BaseDataSource
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
+from src.com.damon.ming.utils.text_decode import decode_text
 
 logger = pin("LocalMarkdownDataSource")
 
@@ -74,9 +75,9 @@ class LocalMarkdownDataSource(BaseDataSource):
         return sha256_file(file_path)
 
     def _read_text(self, file_path: str) -> str:
-        """按 UTF-8 读取 Markdown；解码失败由单文件处理逻辑记录为失败。"""
-        with open(file_path, "r", encoding="utf-8-sig") as f:
-            return f.read()
+        """按 UTF-8 → GB18030 解码 Markdown；解码失败由单文件处理逻辑记录为失败。"""
+        with open(file_path, "rb") as f:
+            return decode_text(f.read())
 
     def _pre_chunk_text(self, text: str) -> list[tuple[str, dict]]:
         """基于 AST 按标题层级预分块。

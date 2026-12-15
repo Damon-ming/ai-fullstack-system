@@ -70,6 +70,8 @@ class DataSourceManager:
                 if directory_name.lower() != "images"
             ]
             file_paths.extend(str(Path(root) / file_name) for file_name in file_names)
+        # os.walk 顺序依赖文件系统；排序保证扫描、分块和向量顺序可复现。
+        file_paths.sort()
         return self.load_files(file_paths)
 
     def load_files(self, file_paths: list[str]) -> list[Document]:

@@ -41,6 +41,7 @@ from src.com.damon.ming.ai.rag.source.base import BaseDataSource
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
+from src.com.damon.ming.utils.text_decode import decode_text
 
 logger = pin("LocalHtmlDataSource")
 
@@ -160,9 +161,9 @@ class LocalHtmlDataSource(BaseDataSource):
         return sha256_file(file_path)
 
     def _read_html_file(self, file_path: str) -> str:
-        """按 UTF-8 读取 HTML；解码失败由单文件处理逻辑记录为失败。"""
-        with open(file_path, "r", encoding="utf-8-sig") as f:
-            return f.read()
+        """按 UTF-8 → GB18030 解码 HTML；解码失败由单文件处理逻辑记录为失败。"""
+        with open(file_path, "rb") as f:
+            return decode_text(f.read())
 
     @staticmethod
     def _is_within_main_content(elem: Tag) -> bool:

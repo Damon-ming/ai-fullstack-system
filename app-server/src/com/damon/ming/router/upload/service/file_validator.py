@@ -4,6 +4,8 @@
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
+from src.com.damon.ming.utils.text_decode import decode_text
+
 _OFFICE_REQUIRED_ENTRIES = {
     ".docx": "word/document.xml",
     ".xlsx": "xl/workbook.xml",
@@ -70,10 +72,8 @@ def validate_upload_content(suffix: str, content: bytes) -> None:
     if suffix in _TEXT_EXTENSIONS:
         if b"\x00" in content:
             raise ValueError("文本文件包含 NUL 字节")
-        for encoding in ("utf-8-sig", "gbk"):
-            try:
-                content.decode(encoding)
-                return
-            except UnicodeDecodeError:
-                continue
-        raise ValueError("文本文件编码无效")
+        try:
+            decode_text(content)
+        except ValueError:
+            raise ValueError("文本文件编码无效") from None
+        return
