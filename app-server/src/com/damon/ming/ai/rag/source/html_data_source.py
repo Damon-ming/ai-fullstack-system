@@ -21,10 +21,11 @@ page 语义：整个 HTML 文件为一页，超大正文按 pre_chunk 切分后 
 """
 
 import os
+import re
 import threading
 from pathlib import Path
 
-from bs4 import BeautifulSoup, Comment, Tag
+from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_NAME,
@@ -60,6 +61,9 @@ _NON_CONTENT_TAGS = frozenset(
     ]
 )
 
+# 渲染阶段跳过的标签（header 已由移除阶段按正文容器判断，渲染时不再跳过）
+_RENDER_SKIP_TAGS = _NON_CONTENT_TAGS - {"header"}
+
 # 正文容器选择器（按优先级）
 _CONTENT_SELECTORS = [
     "article",
@@ -75,6 +79,40 @@ _CONTENT_SELECTORS = [
 
 # 标题标签
 _HEADING_TAGS = frozenset(["h1", "h2", "h3", "h4", "h5", "h6"])
+
+# 块级标签：决定按块递归还是整体作为内联文本处理
+_BLOCK_TAGS = _HEADING_TAGS | frozenset(
+    [
+        "html",
+        "body",
+        "main",
+        "article",
+        "section",
+        "div",
+        "header",
+        "footer",
+        "aside",
+        "nav",
+        "p",
+        "ul",
+        "ol",
+        "li",
+        "pre",
+        "blockquote",
+        "figure",
+        "figcaption",
+        "dl",
+        "dt",
+        "dd",
+        "form",
+        "fieldset",
+        "address",
+        "details",
+        "summary",
+        "table",
+        "hr",
+    ]
+)
 
 
 @register_engine("html")
@@ -127,10 +165,32 @@ class LocalHtmlDataSource(BaseDataSource):
             return f.read()
 
     @staticmethod
-    def _remove_non_content_elements(soup: BeautifulSoup) -> None:
-        """移除非内容元素（script, style, nav, footer 等）。"""
+    def _is_within_main_content(elem: Tag) -> bool:
+        """判断元素是否位于正文容器内（用于保留 article 内部的 header）。"""
+        for parent in elem.parents:
+            if not isinstance(parent, Tag):
+                continue
+            if parent.name in ("article", "main") or parent.get("role") == "main":
+                return True
+            classes = parent.get("class") or []
+            if any(name in {"content", "article", "post"} for name in classes):
+                return True
+            if parent.get("id") in {"content", "article", "post"}:
+                return True
+        return False
+
+    @classmethod
+    def _remove_non_content_elements(cls, soup: BeautifulSoup) -> None:
+        """移除非内容元素（script, style, nav, footer 等）。
+
+        正文容器内的 header 保留（常见于 article > header > h1）。
+        """
         for tag_name in _NON_CONTENT_TAGS:
             for elem in soup.find_all(tag_name):
+                if getattr(elem, "decomposed", False):
+                    continue
+                if tag_name == "header" and cls._is_within_main_content(elem):
+                    continue
                 elem.decompose()
 
         # 移除 HTML 注释
@@ -158,25 +218,18 @@ class LocalHtmlDataSource(BaseDataSource):
         """从 HTML 元素中提取表格，格式化为 Markdown 表格。"""
         tables: list[str] = []
         for table_elem in content_elem.find_all("table"):
+            # 嵌套表格由子表自身处理，避免子表行混入父表
+            if table_elem.find_parent("table") is not None:
+                continue
+
             rows: list[list[str]] = []
-
-            # 处理 thead
-            thead = table_elem.find("thead")
-            if thead:
-                for tr in thead.find_all("tr"):
-                    cells = [
-                        td.get_text(strip=True)
-                        for td in tr.find_all(["th", "td"])
-                    ]
-                    if cells:
-                        rows.append(cells)
-
-            # 处理 tbody 或直接 tr
-            tbody = table_elem.find("tbody") or table_elem
-            for tr in tbody.find_all("tr"):
+            for tr in table_elem.find_all("tr"):
+                # 只收集属于当前表格的行（排除嵌套表格内的行）
+                if tr.find_parent("table") is not table_elem:
+                    continue
                 cells = [
-                    td.get_text(strip=True)
-                    for td in tr.find_all(["th", "td"])
+                    cell.get_text(strip=True)
+                    for cell in tr.find_all(["th", "td"], recursive=False)
                 ]
                 if cells:
                     rows.append(cells)
@@ -189,116 +242,136 @@ class LocalHtmlDataSource(BaseDataSource):
         return tables
 
     def _element_to_text(self, elem: Tag) -> tuple[str, int | None]:
-        """将 HTML 元素转为结构化文本。
+        """将 HTML 元素转为结构化文本（按 DOM 树递归，每个节点只处理一次）。
 
         Returns:
             (text, heading_level)
             heading_level 为 None 表示非标题，1-6 表示 h1~h6。
         """
         lines: list[str] = []
-        min_heading: int | None = None
+        heading_levels: list[int] = []
+        self._render_block(elem, lines, heading_levels)
+        text = "\n".join(lines).strip()
+        min_heading = min(heading_levels) if heading_levels else None
+        return text, min_heading
 
-        for child in elem.descendants:
-            if not isinstance(child, Tag):
-                continue
+    @staticmethod
+    def _normalize_inline_text(text: str) -> str:
+        return re.sub(r"\s+", " ", text.replace("\xa0", " "))
 
-            # 跳过已处理的子元素
-            if child.name in _NON_CONTENT_TAGS:
-                continue
+    def _inline_text(self, elem: Tag) -> str:
+        """提取元素的内联文本，处理链接、图片和换行。"""
+        text = "".join(self._render_inline(child) for child in elem.children)
+        text = re.sub(r"[ \t]+", " ", text)
+        text = re.sub(r" *\n *", "\n", text)
+        return text.strip()
 
-            # 标题
-            if child.name in _HEADING_TAGS:
-                level = int(child.name[1])
-                text = child.get_text(strip=True)
-                if text:
-                    lines.append(f"\n{'#' * level} {text}\n")
-                    if min_heading is None or level < min_heading:
-                        min_heading = level
-                continue
+    def _render_inline(self, node) -> str:
+        """递归渲染内联节点，避免父子节点重复收集文本。"""
+        if isinstance(node, Comment):
+            return ""
+        if isinstance(node, NavigableString):
+            return self._normalize_inline_text(str(node))
+        if not isinstance(node, Tag):
+            return ""
 
-            # 段落
-            if child.name == "p":
-                text = self._extract_paragraph_text(child)
-                if text:
-                    lines.append(text)
-                continue
+        name = node.name
+        if name in _RENDER_SKIP_TAGS or name == "table":
+            return ""
+        if name == "br":
+            return "\n"
+        if name == "img":
+            alt = (node.get("alt") or "").strip()
+            return f"[图片: {alt}]" if alt else ""
+        if name == "a":
+            inner = self._inline_text(node)
+            if not inner:
+                return ""
+            if self._include_links:
+                href = (node.get("href") or "").strip()
+                if href and href not in ("#", "javascript:void(0)"):
+                    return f"{inner} ({href})"
+            return inner
+        return "".join(self._render_inline(child) for child in node.children)
 
-            # 列表
-            if child.name in ("ul", "ol"):
-                list_text = self._extract_list_text(child)
-                if list_text:
-                    lines.append(list_text)
-                continue
-
-            # div/section 等块级元素 — 只取其直接文本（避免重复）
-            if child.name in ("div", "section", "span"):
-                # 如果该元素没有块级子元素，取其文本
-                has_block_child = any(
-                    isinstance(c, Tag)
-                    and c.name
-                    in (
-                        "p",
-                        "div",
-                        "section",
-                        "ul",
-                        "ol",
-                        "table",
-                        "h1",
-                        "h2",
-                        "h3",
-                        "h4",
-                        "h5",
-                        "h6",
-                        "article",
-                        "main",
-                    )
-                    for c in child.children
-                )
-                if not has_block_child:
-                    text = child.get_text(strip=True)
-                    if text:
-                        lines.append(text)
-
-        return "\n".join(lines).strip(), min_heading
-
-    def _extract_paragraph_text(self, para: Tag) -> str:
-        """提取段落文本，处理内联链接。"""
-        parts: list[str] = []
-        for child in para.descendants:
-            if isinstance(child, str):
-                text = child.strip()
-                if text:
-                    parts.append(text)
-            elif isinstance(child, Tag):
-                if child.name == "a" and self._include_links:
-                    href = child.get("href", "")
-                    text = child.get_text(strip=True)
-                    if text:
-                        if href and href not in ("#", "javascript:void(0)"):
-                            parts.append(f"{text} ({href})")
-                        else:
-                            parts.append(text)
-                elif child.name == "img":
-                    alt = child.get("alt", "").strip()
-                    if alt:
-                        parts.append(f"[图片: {alt}]")
-                elif child.name == "br":
-                    parts.append("\n")
-
-        return "".join(parts).strip()
-
-    def _extract_list_text(self, list_elem: Tag) -> str:
-        """提取列表文本。"""
-        items: list[str] = []
-        for li in list_elem.find_all("li", recursive=False):
-            # 排除嵌套列表中的 li
-            if li.parent != list_elem:
-                continue
-            text = li.get_text(strip=True).replace("|", "\\|")
+    def _render_block(self, elem, lines: list[str], heading_levels: list[int]) -> None:
+        """递归渲染块级元素，按文档顺序写入 lines。"""
+        if isinstance(elem, Comment):
+            return
+        if isinstance(elem, NavigableString):
+            text = self._normalize_inline_text(str(elem)).strip()
             if text:
-                items.append(f"- {text}")
+                lines.append(text)
+            return
+        if not isinstance(elem, Tag):
+            return
 
-        return "\n".join(items)
+        name = elem.name
+        if name in _RENDER_SKIP_TAGS or name in ("table", "hr"):
+            return
+        if name in ("img", "a", "br"):
+            text = self._render_inline(elem)
+            text = re.sub(r"[ \t]+", " ", text)
+            text = re.sub(r" *\n *", "\n", text).strip()
+            if text:
+                lines.append(text)
+            return
+        if name in _HEADING_TAGS:
+            text = self._inline_text(elem)
+            if text:
+                level = int(name[1])
+                heading_levels.append(level)
+                lines.append(f"{'#' * level} {text}")
+            return
+        if name == "p":
+            text = self._inline_text(elem)
+            if text:
+                lines.append(text)
+            return
+        if name in ("ul", "ol"):
+            self._render_list(elem, lines, 0)
+            return
+        if name == "pre":
+            text = elem.get_text().strip("\n")
+            if text.strip():
+                lines.append(text)
+            return
+        if name in ("dt", "dd"):
+            text = self._inline_text(elem)
+            if text:
+                lines.append(text)
+            return
+
+        has_block_child = any(
+            isinstance(child, Tag) and child.name in _BLOCK_TAGS
+            for child in elem.children
+        )
+        if has_block_child:
+            for child in elem.children:
+                self._render_block(child, lines, heading_levels)
+            return
+
+        text = self._inline_text(elem)
+        if text:
+            lines.append(text)
+
+    def _render_list(self, list_elem: Tag, lines: list[str], depth: int) -> None:
+        """递归渲染列表，支持嵌套列表。"""
+        for li in list_elem.find_all("li", recursive=False):
+            parts: list[str] = []
+            nested_lists: list[Tag] = []
+            for child in li.children:
+                if isinstance(child, Tag) and child.name in ("ul", "ol"):
+                    nested_lists.append(child)
+                else:
+                    parts.append(self._render_inline(child))
+            item_text = "".join(parts)
+            item_text = re.sub(r"[ \t]+", " ", item_text)
+            item_text = re.sub(r" *\n *", "\n", item_text).strip()
+            if item_text:
+                lines.append(f"{'  ' * depth}- {item_text}")
+            for nested in nested_lists:
+                self._render_list(nested, lines, depth + 1)
 
     def _pre_chunk_text(self, text: str) -> list[str]:
         """按配置的自然边界优先级预分块。"""
