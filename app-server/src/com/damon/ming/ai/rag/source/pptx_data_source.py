@@ -45,6 +45,19 @@ from src.com.damon.ming.security.digest import sha256_file
 
 logger = pin("LocalPptxDataSource")
 
+# 可 OCR 的图片 content_type 到扩展名映射；其他嵌入对象（音视频、矢量图等）跳过
+_IMAGE_CONTENT_TYPE_EXTENSIONS = {
+    "image/jpeg": "jpg",
+    "image/jpg": "jpg",
+    "image/pjpeg": "jpg",
+    "image/png": "png",
+    "image/gif": "gif",
+    "image/bmp": "bmp",
+    "image/x-ms-bmp": "bmp",
+    "image/tiff": "tiff",
+    "image/webp": "webp",
+}
+
 
 @register_engine("pptx")
 class LocalPptxDataSource(BaseDataSource):
@@ -158,55 +171,56 @@ class LocalPptxDataSource(BaseDataSource):
         image_texts: list[str] = []
 
         try:
+            from pptx.oxml.ns import qn
             from src.com.damon.ming.ai.rag.source.image_text_extractor import (
                 extract_image_text,
                 get_embedded_image_path,
             )
 
-            # 遍历 slide XML 找所有图片关系 ID
+            # 只匹配 <a:blip r:embed="..."> 并去重，避免重复图片/非图片嵌入对象
+            embed_attr = qn("r:embed")
+            seen_r_ids: set[str] = set()
             blip_embeds: list[str] = []
-            for elem in slide._element.iter():
-                # <a:blip r:embed="rId2">
-                for attr_name, attr_value in elem.attrib.items():
-                    if "embed" in attr_name and attr_value:
-                        blip_embeds.append(attr_value)
+            for elem in slide._element.iter(qn("a:blip")):
+                r_id = elem.get(embed_attr)
+                if r_id and r_id not in seen_r_ids:
+                    seen_r_ids.add(r_id)
+                    blip_embeds.append(r_id)
 
             if not blip_embeds:
                 return image_texts, image_paths
 
-            for img_idx, r_id in enumerate(blip_embeds):
+            for r_id in blip_embeds:
+                image_number = len(image_paths) + 1
                 try:
-                    image_part = slide.part.related_parts.get(r_id)
-                    if image_part is None:
+                    try:
+                        image_part = slide.part.related_part(r_id)
+                    except KeyError:
                         continue
 
-                    image_bytes = image_part.blob
                     content_type = (
                         image_part.content_type
                         if hasattr(image_part, "content_type")
                         else ""
                     )
+                    normalized_type = content_type.lower().split(";")[0].strip()
+                    ext = _IMAGE_CONTENT_TYPE_EXTENSIONS.get(normalized_type)
+                    if ext is None:
+                        self.logger.debug(
+                            f"[PptxDataSource] 跳过非图片/不支持 OCR 的嵌入对象 | "
+                            f"slide={slide_idx + 1} | rId={r_id} | "
+                            f"content_type={content_type}"
+                        )
+                        continue
 
-                    # 根据 content_type 推断扩展名
-                    ext = "png"
-                    if "jpeg" in content_type or "jpg" in content_type:
-                        ext = "jpg"
-                    elif "png" in content_type:
-                        ext = "png"
-                    elif "gif" in content_type:
-                        ext = "gif"
-                    elif "emf" in content_type:
-                        ext = "emf"
-                    elif "wmf" in content_type:
-                        ext = "wmf"
-
+                    image_bytes = image_part.blob
                     image_path = get_embedded_image_path(
                         source_path=source_path,
                         output_dir=output_dir,
                         source_sha256=source_sha256,
                         position_name="slide",
                         position_number=slide_idx + 1,
-                        image_number=img_idx + 1,
+                        image_number=image_number,
                         extension=ext,
                     )
 
@@ -222,7 +236,8 @@ class LocalPptxDataSource(BaseDataSource):
 
                 except Exception as e:
                     self.logger.debug(
-                        f"[PptxDataSource] 图片提取失败 slide{slide_idx + 1} img{img_idx + 1}: {e!s}"
+                        f"[PptxDataSource] 图片提取失败 slide{slide_idx + 1} "
+                        f"img{image_number}: {e!s}"
                     )
                     continue
 
