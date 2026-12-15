@@ -23,7 +23,7 @@ class BaseDataSource(ABC):
         self.folder_path = folder_path
 
     @abstractmethod
-    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
+    def load_files(self, file_paths: list[str]) -> list[Document]:
         pass
 
 
@@ -67,7 +67,7 @@ class LocalDirectoryDataSource(BaseDataSource):
         stats.update(self._extra_stats)
         return stats
 
-    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
+    def load_files(self, file_paths: list[str]) -> list[Document]:
         """加载指定的文件列表：校验扩展名 → 重置统计 → 逐个解析 → 输出汇总日志。"""
         self.logger.info(f"[{self._log_tag}] 加载指定文件 count={len(file_paths)}")
         files: list[str] = []

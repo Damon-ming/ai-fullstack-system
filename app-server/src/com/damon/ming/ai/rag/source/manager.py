@@ -103,7 +103,7 @@ class DataSourceManager:
                     if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS
                 ]
                 if modern_paths:
-                    documents.extend(source.load_specific_files(modern_paths))
+                    documents.extend(source.load_files(modern_paths))
 
                 for file_path in folder_paths:
                     if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS:
@@ -141,7 +141,7 @@ class DataSourceManager:
                 original_path,
                 config.legacy_office_source.conversion_timeout_seconds,
             ) as converted_path:
-                documents = source.load_specific_files([str(converted_path)])
+                documents = source.load_files([str(converted_path)])
 
             original_sha256 = sha256_file(str(original_path))
             for document in documents:

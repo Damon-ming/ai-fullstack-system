@@ -30,7 +30,7 @@ class LocalImageDataSource(BaseDataSource):
         super().__init__(folder_path)
         self._supported_extensions = supported_extensions
 
-    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
+    def load_files(self, file_paths: list[str]) -> list[Document]:
         """解析指定图片；没有识别出文字的图片不创建空文档。"""
         documents: list[Document] = []
         for file_path in file_paths:
