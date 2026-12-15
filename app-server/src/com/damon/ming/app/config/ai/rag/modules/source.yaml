@@ -56,8 +56,9 @@ text_source:
 
 markdown_source:
   # 超大标题段落的二次切分配置
+  # 关闭：由下游 splitter 统一按标题 + token 切分，避免与 splitter 重复切分
   pre_chunk:
-    enabled: true
+    enabled: false
     chunk_chars: 800
     boundaries:
       - "\\n\\n"
@@ -73,8 +74,9 @@ doc_source:
   include_tables: true
 
   # 超大段落的预分块配置
+  # 关闭：预分块会被下游 splitter 按标题/页重新合并，由 splitter 统一切分
   pre_chunk:
-    enabled: true
+    enabled: false
     chunk_chars: 600
     boundaries:
       - "\\n\\n"
@@ -92,8 +94,9 @@ pptx_source:
   extract_images: true
 
   # 超大文本的预分块配置
+  # 关闭：预分块会被下游 splitter 按幻灯片重新合并，由 splitter 统一切分
   pre_chunk:
-    enabled: true
+    enabled: false
     chunk_chars: 500
     boundaries:
       - "\\n\\n"

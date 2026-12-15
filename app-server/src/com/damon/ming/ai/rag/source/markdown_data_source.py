@@ -98,8 +98,8 @@ class LocalMarkdownDataSource(BaseDataSource):
 
             header_meta = dict(node.metadata) if node.metadata else {}
 
-            # 未超限，整体作为一个 chunk
-            if len(node_text) <= cfg.chunk_chars:
+            # 未启用二次切分或未超限，整体作为一个 chunk
+            if not cfg.enabled or len(node_text) <= cfg.chunk_chars:
                 chunks.append((node_text, header_meta))
                 continue
 
