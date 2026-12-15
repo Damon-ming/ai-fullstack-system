@@ -13,7 +13,6 @@ Markdown 数据源 —— 纯同步实现，线程编排由上层 RagChoreograph
 """
 
 import os
-import threading
 from pathlib import Path
 
 from llama_index.core import Document
@@ -55,10 +54,7 @@ class LocalMarkdownDataSource(BaseDataSource):
         # AST 解析器（线程安全，可复用）
         self._parser = MarkdownNodeParser()
 
-        # 实例级别锁
-        self._stats_lock = threading.Lock()
-
-        # 统计信息（线程安全）
+        # 统计信息（实例私有，每次加载前重置）
         self._stats = {
             "total_files": 0,
             "success_files": 0,
@@ -193,8 +189,7 @@ class LocalMarkdownDataSource(BaseDataSource):
                 )
                 docs.append(doc)
 
-            with self._stats_lock:
-                self._stats["success_files"] += 1
+            self._stats["success_files"] += 1
 
             self.logger.info(
                 f"[MarkdownDataSource] 读取成功 | file={file_name} | "
@@ -203,15 +198,14 @@ class LocalMarkdownDataSource(BaseDataSource):
             return docs
 
         except Exception as e:
-            with self._stats_lock:
-                self._stats["failed_files"] += 1
+            self._stats["failed_files"] += 1
 
             self.logger.exception(
                 f"[MarkdownDataSource] 读取失败 | file={file_name} | error={e!s}",
             )
             return []
 
-    def load_documents(self, reset_stats: bool = True) -> list[Document]:
+    def load_documents(self) -> list[Document]:
         """加载目录下所有 Markdown 文件（同步）"""
         self.logger.info(f"[MarkdownDataSource] 开始加载目录: {self.folder_path}")
 
@@ -227,31 +221,28 @@ class LocalMarkdownDataSource(BaseDataSource):
             )
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats["total_files"] = len(md_files)
-                self._stats["success_files"] = 0
-                self._stats["failed_files"] = 0
+        self._stats = {
+            "total_files": len(md_files),
+            "success_files": 0,
+            "failed_files": 0,
+        }
 
         all_docs = []
         for file_path in md_files:
             docs = self._process_single_file(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[MarkdownDataSource] 加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[MarkdownDataSource] 加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总Document={len(all_docs)}"
+        )
 
         return all_docs
 
-    def load_specific_files(
-        self, file_paths: list[str], reset_stats: bool = True
-    ) -> list[Document]:
+    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
         """加载指定的 Markdown 文件列表，用于增量上传（同步）"""
         self.logger.info(f"[MarkdownDataSource] 加载指定文件 count={len(file_paths)}")
         md_files = []
@@ -265,29 +256,23 @@ class LocalMarkdownDataSource(BaseDataSource):
         if not md_files:
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats["total_files"] = len(md_files)
-                self._stats["success_files"] = 0
-                self._stats["failed_files"] = 0
+        self._stats = {
+            "total_files": len(md_files),
+            "success_files": 0,
+            "failed_files": 0,
+        }
 
         all_docs = []
         for file_path in md_files:
             docs = self._process_single_file(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[MarkdownDataSource] 指定文件加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[MarkdownDataSource] 指定文件加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总Document={len(all_docs)}"
+        )
 
         return all_docs
-
-    def get_stats(self) -> dict:
-        """获取加载统计信息"""
-        with self._stats_lock:
-            return self._stats.copy()

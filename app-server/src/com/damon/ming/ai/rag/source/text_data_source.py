@@ -17,7 +17,6 @@ Markdown 文件由独立的 markdown_data_source.py 处理。
 """
 
 import os
-import threading
 from pathlib import Path
 
 from llama_index.core import Document
@@ -62,10 +61,7 @@ class LocalTextDataSource(BaseDataSource):
         self._supported_extensions = supported_extensions
         self._pre_chunk_config = pre_chunk_config
 
-        # 实例级别锁
-        self._stats_lock = threading.Lock()
-
-        # 统计信息（线程安全）
+        # 统计信息（实例私有，每次加载前重置）
         self._stats = {
             "total_files": 0,
             "success_files": 0,
@@ -198,9 +194,7 @@ class LocalTextDataSource(BaseDataSource):
                 )
                 docs.append(doc)
 
-            # 更新统计（线程安全）
-            with self._stats_lock:
-                self._stats["success_files"] += 1
+            self._stats["success_files"] += 1
 
             self.logger.info(
                 f"[TextDataSource] 读取成功 | file={file_name} | "
@@ -210,8 +204,7 @@ class LocalTextDataSource(BaseDataSource):
             return docs
 
         except Exception as e:
-            with self._stats_lock:
-                self._stats["failed_files"] += 1
+            self._stats["failed_files"] += 1
 
             self.logger.exception(
                 f"[TextDataSource] 读取失败 | file={file_name} | error={e!s}",
@@ -227,7 +220,7 @@ class LocalTextDataSource(BaseDataSource):
                     files.append(os.path.abspath(os.path.join(root, fname)))
         return files
 
-    def load_documents(self, reset_stats: bool = True) -> list[Document]:
+    def load_documents(self) -> list[Document]:
         """加载目录下所有支持的文本文件（同步）"""
         self.logger.info(f"[TextDataSource] 开始加载目录: {self.folder_path}")
 
@@ -239,11 +232,11 @@ class LocalTextDataSource(BaseDataSource):
             )
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats["total_files"] = len(text_files)
-                self._stats["success_files"] = 0
-                self._stats["failed_files"] = 0
+        self._stats = {
+            "total_files": len(text_files),
+            "success_files": 0,
+            "failed_files": 0,
+        }
 
         self.logger.info(
             f"[TextDataSource] 发现 {len(text_files)} 个文本文件，逐个同步处理"
@@ -254,20 +247,17 @@ class LocalTextDataSource(BaseDataSource):
             docs = self._process_single_file(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[TextDataSource] 加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[TextDataSource] 加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总Document={len(all_docs)}"
+        )
 
         return all_docs
 
-    def load_specific_files(
-        self, file_paths: list[str], reset_stats: bool = True
-    ) -> list[Document]:
+    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
         """加载指定的文本文件列表，用于增量上传（同步）"""
         self.logger.info(f"[TextDataSource] 加载指定文件 count={len(file_paths)}")
         text_files = []
@@ -281,29 +271,23 @@ class LocalTextDataSource(BaseDataSource):
         if not text_files:
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats["total_files"] = len(text_files)
-                self._stats["success_files"] = 0
-                self._stats["failed_files"] = 0
+        self._stats = {
+            "total_files": len(text_files),
+            "success_files": 0,
+            "failed_files": 0,
+        }
 
         all_docs = []
         for file_path in text_files:
             docs = self._process_single_file(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[TextDataSource] 指定文件加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[TextDataSource] 指定文件加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总Document={len(all_docs)}"
+        )
 
         return all_docs
-
-    def get_stats(self) -> dict:
-        """获取加载统计信息"""
-        with self._stats_lock:
-            return self._stats.copy()

@@ -7,7 +7,6 @@ PDF 数据源 —— 路由层，线程编排由上层 RagChoreographer 负责�
 """
 
 import os
-import threading
 from pathlib import Path
 
 from llama_index.core import Document
@@ -43,7 +42,6 @@ class LocalPDFDataSource(BaseDataSource):
         self._ensure_dir_exists()
         self._images_dir = os.path.join(folder_path, "images")
 
-        self._stats_lock = threading.Lock()
         self._stats = {
             "total_files": 0,
             "success_files": 0,
@@ -79,21 +77,19 @@ class LocalPDFDataSource(BaseDataSource):
                 (d.metadata.get(TOTAL_PAGES, 1) for d in docs),
                 default=0,
             )
-            with self._stats_lock:
-                self._stats["success_files"] += 1
-                self._stats["total_pages"] += page_count
+            self._stats["success_files"] += 1
+            self._stats["total_pages"] += page_count
 
             return docs
 
         except Exception as e:
-            with self._stats_lock:
-                self._stats["failed_files"] += 1
+            self._stats["failed_files"] += 1
             self.logger.exception(
                 f"[PDFDataSource] 解析失败 | file={file_name} | error={e!s}"
             )
             return []
 
-    def load_documents(self, reset_stats: bool = True) -> list[Document]:
+    def load_documents(self) -> list[Document]:
         """加载目录下所有 PDF 文件（同步）"""
         self.logger.info(f"[PDFDataSource] 开始加载目录: {self.folder_path}")
 
@@ -109,12 +105,12 @@ class LocalPDFDataSource(BaseDataSource):
             )
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats["total_files"] = len(pdf_files)
-                self._stats["success_files"] = 0
-                self._stats["failed_files"] = 0
-                self._stats["total_pages"] = 0
+        self._stats = {
+            "total_files": len(pdf_files),
+            "success_files": 0,
+            "failed_files": 0,
+            "total_pages": 0,
+        }
 
         self.logger.info(
             f"[PDFDataSource] 发现 {len(pdf_files)} 个PDF文件，逐个同步处理"
@@ -125,21 +121,18 @@ class LocalPDFDataSource(BaseDataSource):
             docs = self._process_single_pdf(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[PDFDataSource] 加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总页数={self._stats['total_pages']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[PDFDataSource] 加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总页数={self._stats['total_pages']} | "
+            f"总Document={len(all_docs)}"
+        )
 
         return all_docs
 
-    def load_specific_files(
-        self, file_paths: list[str], reset_stats: bool = True
-    ) -> list[Document]:
+    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
         """加载指定的一批 PDF 文件，用于增量上传（同步）"""
         self.logger.info(f"[PDFDataSource] 加载指定文件 count={len(file_paths)}")
         pdf_files = []
@@ -153,30 +146,24 @@ class LocalPDFDataSource(BaseDataSource):
         if not pdf_files:
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats["total_files"] = len(pdf_files)
-                self._stats["success_files"] = 0
-                self._stats["failed_files"] = 0
-                self._stats["total_pages"] = 0
+        self._stats = {
+            "total_files": len(pdf_files),
+            "success_files": 0,
+            "failed_files": 0,
+            "total_pages": 0,
+        }
 
         all_docs: list[Document] = []
         for file_path in pdf_files:
             docs = self._process_single_pdf(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[PDFDataSource] 指定文件加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总页数={self._stats['total_pages']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[PDFDataSource] 指定文件加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总页数={self._stats['total_pages']} | "
+            f"总Document={len(all_docs)}"
+        )
         return all_docs
-
-    def get_stats(self) -> dict:
-        """获取加载统计信息"""
-        with self._stats_lock:
-            return self._stats.copy()

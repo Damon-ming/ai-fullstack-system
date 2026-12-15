@@ -20,7 +20,6 @@ page 语义：每张幻灯片 = 一"页"，page_index 按幻灯片顺序递增�
 """
 
 import os
-import threading
 from pathlib import Path
 
 from llama_index.core import Document
@@ -87,10 +86,7 @@ class LocalPptxDataSource(BaseDataSource):
         self._include_notes = include_notes
         self._extract_images = extract_images
 
-        # 实例级别锁
-        self._stats_lock = threading.Lock()
-
-        # 统计信息（线程安全）
+        # 统计信息（实例私有，每次加载前重置）
         self._stats = {
             "total_files": 0,
             "success_files": 0,
@@ -391,12 +387,10 @@ class LocalPptxDataSource(BaseDataSource):
             for doc in docs:
                 doc.metadata[TOTAL_PAGES] = total_pages
 
-            # 更新统计
-            with self._stats_lock:
-                self._stats["success_files"] += 1
-                self._stats["total_pages"] += total_pages
-                self._stats["total_tables"] += 0  # 表格已合并到文本
-                self._stats["total_notes"] += total_notes_count
+            self._stats["success_files"] += 1
+            self._stats["total_pages"] += total_pages
+            self._stats["total_tables"] += 0  # 表格已合并到文本
+            self._stats["total_notes"] += total_notes_count
 
             self.logger.info(
                 f"[PptxDataSource] 读取成功 | file={file_name} | "
@@ -406,15 +400,14 @@ class LocalPptxDataSource(BaseDataSource):
             return docs
 
         except Exception as e:
-            with self._stats_lock:
-                self._stats["failed_files"] += 1
+            self._stats["failed_files"] += 1
 
             self.logger.exception(
                 f"[PptxDataSource] 读取失败 | file={file_name} | error={e!s}",
             )
             return []
 
-    def load_documents(self, reset_stats: bool = True) -> list[Document]:
+    def load_documents(self) -> list[Document]:
         """加载目录下所有 PPTX 文件（同步）"""
         self.logger.info(f"[PptxDataSource] 开始加载目录: {self.folder_path}")
 
@@ -430,38 +423,33 @@ class LocalPptxDataSource(BaseDataSource):
             )
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats = {
-                    "total_files": len(pptx_files),
-                    "success_files": 0,
-                    "failed_files": 0,
-                    "total_pages": 0,
-                    "total_tables": 0,
-                    "total_notes": 0,
-                }
+        self._stats = {
+            "total_files": len(pptx_files),
+            "success_files": 0,
+            "failed_files": 0,
+            "total_pages": 0,
+            "total_tables": 0,
+            "total_notes": 0,
+        }
 
         all_docs = []
         for file_path in pptx_files:
             docs = self._process_single_file(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[PptxDataSource] 加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总页数={self._stats['total_pages']} | "
-                f"总备注={self._stats['total_notes']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[PptxDataSource] 加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总页数={self._stats['total_pages']} | "
+            f"总备注={self._stats['total_notes']} | "
+            f"总Document={len(all_docs)}"
+        )
 
         return all_docs
 
-    def load_specific_files(
-        self, file_paths: list[str], reset_stats: bool = True
-    ) -> list[Document]:
+    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
         """加载指定的 PPTX 文件列表，用于增量上传（同步）"""
         self.logger.info(f"[PptxDataSource] 加载指定文件 count={len(file_paths)}")
 
@@ -478,36 +466,28 @@ class LocalPptxDataSource(BaseDataSource):
         if not pptx_files:
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats = {
-                    "total_files": len(pptx_files),
-                    "success_files": 0,
-                    "failed_files": 0,
-                    "total_pages": 0,
-                    "total_tables": 0,
-                    "total_notes": 0,
-                }
+        self._stats = {
+            "total_files": len(pptx_files),
+            "success_files": 0,
+            "failed_files": 0,
+            "total_pages": 0,
+            "total_tables": 0,
+            "total_notes": 0,
+        }
 
         all_docs = []
         for file_path in pptx_files:
             docs = self._process_single_file(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[PptxDataSource] 指定文件加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总页数={self._stats['total_pages']} | "
-                f"总备注={self._stats['total_notes']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[PptxDataSource] 指定文件加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总页数={self._stats['total_pages']} | "
+            f"总备注={self._stats['total_notes']} | "
+            f"总Document={len(all_docs)}"
+        )
 
         return all_docs
-
-    def get_stats(self) -> dict:
-        """获取加载统计信息"""
-        with self._stats_lock:
-            return self._stats.copy()

@@ -15,7 +15,6 @@ CSV 无"页"概念，因此：
 """
 
 import os
-import threading
 from pathlib import Path
 
 import pandas as pd
@@ -56,10 +55,8 @@ class LocalCsvDataSource(BaseDataSource):
         self._ensure_dir_exists()
 
         self._batch_rows = batch_rows
-        # 实例级别锁
-        self._stats_lock = threading.Lock()
 
-        # 统计信息（线程安全）
+        # 统计信息（实例私有，每次加载前重置）
         self._stats = {
             "total_files": 0,
             "success_files": 0,
@@ -154,9 +151,8 @@ class LocalCsvDataSource(BaseDataSource):
             for doc in docs:
                 doc.metadata[TOTAL_PAGES] = total_pages
 
-            with self._stats_lock:
-                self._stats["success_files"] += 1
-                self._stats["total_rows"] += total_rows
+            self._stats["success_files"] += 1
+            self._stats["total_rows"] += total_rows
 
             self.logger.info(
                 f"[CsvDataSource] 读取成功 | file={file_name} | "
@@ -166,15 +162,14 @@ class LocalCsvDataSource(BaseDataSource):
             return docs
 
         except Exception as e:
-            with self._stats_lock:
-                self._stats["failed_files"] += 1
+            self._stats["failed_files"] += 1
 
             self.logger.exception(
                 f"[CsvDataSource] 读取失败 | file={file_name} | error={e!s}",
             )
             return []
 
-    def load_documents(self, reset_stats: bool = True) -> list[Document]:
+    def load_documents(self) -> list[Document]:
         """加载目录下所有 CSV 文件（同步）"""
         self.logger.info(f"[CsvDataSource] 开始加载目录: {self.folder_path}")
 
@@ -190,33 +185,30 @@ class LocalCsvDataSource(BaseDataSource):
             )
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats["total_files"] = len(csv_files)
-                self._stats["success_files"] = 0
-                self._stats["failed_files"] = 0
-                self._stats["total_rows"] = 0
+        self._stats = {
+            "total_files": len(csv_files),
+            "success_files": 0,
+            "failed_files": 0,
+            "total_rows": 0,
+        }
 
         all_docs = []
         for file_path in csv_files:
             docs = self._process_single_file(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[CsvDataSource] 加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总行数={self._stats['total_rows']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[CsvDataSource] 加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总行数={self._stats['total_rows']} | "
+            f"总Document={len(all_docs)}"
+        )
 
         return all_docs
 
-    def load_specific_files(
-        self, file_paths: list[str], reset_stats: bool = True
-    ) -> list[Document]:
+    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
         """加载指定的 CSV 文件列表，用于增量上传（同步）"""
         self.logger.info(f"[CsvDataSource] 加载指定文件 count={len(file_paths)}")
         csv_files = []
@@ -230,31 +222,25 @@ class LocalCsvDataSource(BaseDataSource):
         if not csv_files:
             return []
 
-        if reset_stats:
-            with self._stats_lock:
-                self._stats["total_files"] = len(csv_files)
-                self._stats["success_files"] = 0
-                self._stats["failed_files"] = 0
-                self._stats["total_rows"] = 0
+        self._stats = {
+            "total_files": len(csv_files),
+            "success_files": 0,
+            "failed_files": 0,
+            "total_rows": 0,
+        }
 
         all_docs = []
         for file_path in csv_files:
             docs = self._process_single_file(file_path)
             all_docs.extend(docs)
 
-        with self._stats_lock:
-            self.logger.info(
-                f"[CsvDataSource] 指定文件加载完成 | "
-                f"总文件={self._stats['total_files']} | "
-                f"成功={self._stats['success_files']} | "
-                f"失败={self._stats['failed_files']} | "
-                f"总行数={self._stats['total_rows']} | "
-                f"总Document={len(all_docs)}"
-            )
+        self.logger.info(
+            f"[CsvDataSource] 指定文件加载完成 | "
+            f"总文件={self._stats['total_files']} | "
+            f"成功={self._stats['success_files']} | "
+            f"失败={self._stats['failed_files']} | "
+            f"总行数={self._stats['total_rows']} | "
+            f"总Document={len(all_docs)}"
+        )
 
         return all_docs
-
-    def get_stats(self) -> dict:
-        """获取加载统计信息"""
-        with self._stats_lock:
-            return self._stats.copy()
