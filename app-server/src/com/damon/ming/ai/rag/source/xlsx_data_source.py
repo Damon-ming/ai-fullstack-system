@@ -12,7 +12,6 @@ page 语义：每个 sheet 的每个 batch = 一"页"，sheet_name 写入 metada
 """
 
 import os
-from pathlib import Path
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
@@ -30,17 +29,20 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
-from src.com.damon.ming.log import pin
-from src.com.damon.ming.security.digest import sha256_file
-
-logger = pin("LocalXlsxDataSource")
 
 
 @register_engine("xlsx")
-class LocalXlsxDataSource(BaseDataSource):
+class LocalXlsxDataSource(LocalDirectoryDataSource):
     """Excel (XLSX) 数据源，按 sheet × 行分批打包为 Document。"""
+
+    _log_tag = "XlsxDataSource"
+    _logger_name = "LocalXlsxDataSource"
+    _extensions = (".xlsx",)
+    _skip_warning = "跳过非Excel/不存在文件"
+    _extra_stats = (("total_rows", 0), ("total_sheets", 0))
+    _summary_fields = (("total_sheets", "sheets"), ("total_rows", "总行数"))
 
     def __init__(
         self,
@@ -48,28 +50,7 @@ class LocalXlsxDataSource(BaseDataSource):
         batch_rows: int,
     ):
         super().__init__(folder_path)
-        self.logger = pin("LocalXlsxDataSource")
-        self._ensure_dir_exists()
-
         self._batch_rows = batch_rows
-
-        # 统计信息（实例私有，每次加载前重置）
-        self._stats = {
-            "total_files": 0,
-            "success_files": 0,
-            "failed_files": 0,
-            "total_rows": 0,
-            "total_sheets": 0,
-        }
-
-    def _ensure_dir_exists(self) -> None:
-        if not os.path.exists(self.folder_path):
-            os.makedirs(self.folder_path)
-            self.logger.info(f"[XlsxDataSource] 创建知识库目录: {self.folder_path}")
-
-    @staticmethod
-    def _get_file_sha256(file_path: str) -> str:
-        return sha256_file(file_path)
 
     @staticmethod
     def _cell_to_text(value: object) -> str:
@@ -189,83 +170,3 @@ class LocalXlsxDataSource(BaseDataSource):
                 f"[XlsxDataSource] 读取失败 | file={file_name} | error={e!s}",
             )
             return []
-
-    def load_documents(self) -> list[Document]:
-        """加载目录下所有 XLSX 文件（同步）"""
-        self.logger.info(f"[XlsxDataSource] 开始加载目录: {self.folder_path}")
-
-        xlsx_files = []
-        for root, _, files in os.walk(self.folder_path):
-            for fname in files:
-                if fname.lower().endswith(".xlsx"):
-                    xlsx_files.append(os.path.abspath(os.path.join(root, fname)))
-
-        if not xlsx_files:
-            self.logger.warning(
-                f"[XlsxDataSource] 目录中没有 Excel 文件: {self.folder_path}"
-            )
-            return []
-
-        self._stats = {
-            "total_files": len(xlsx_files),
-            "success_files": 0,
-            "failed_files": 0,
-            "total_rows": 0,
-            "total_sheets": 0,
-        }
-
-        all_docs = []
-        for file_path in xlsx_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[XlsxDataSource] 加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"sheets={self._stats['total_sheets']} | "
-            f"总行数={self._stats['total_rows']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs
-
-    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
-        """加载指定的 XLSX 文件列表，用于增量上传（同步）"""
-        self.logger.info(f"[XlsxDataSource] 加载指定文件 count={len(file_paths)}")
-        xlsx_files = []
-        for fp in file_paths:
-            p = Path(fp).resolve()
-            if p.exists() and p.suffix.lower() == ".xlsx":
-                xlsx_files.append(str(p))
-            else:
-                self.logger.warning(f"[XlsxDataSource] 跳过非Excel/不存在文件: {fp}")
-
-        if not xlsx_files:
-            return []
-
-        self._stats = {
-            "total_files": len(xlsx_files),
-            "success_files": 0,
-            "failed_files": 0,
-            "total_rows": 0,
-            "total_sheets": 0,
-        }
-
-        all_docs = []
-        for file_path in xlsx_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[XlsxDataSource] 指定文件加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"sheets={self._stats['total_sheets']} | "
-            f"总行数={self._stats['total_rows']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs

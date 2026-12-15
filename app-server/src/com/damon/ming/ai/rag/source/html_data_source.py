@@ -22,7 +22,6 @@ page 语义：整个 HTML 文件为一页，超大正文按 pre_chunk 切分后 
 
 import os
 import re
-from pathlib import Path
 
 from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 from llama_index.core import Document
@@ -36,13 +35,10 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
-from src.com.damon.ming.log import pin
-from src.com.damon.ming.security.digest import sha256_file
+from src.com.damon.ming.ai.rag.source.pre_chunk import split_by_boundaries
 from src.com.damon.ming.utils.text_decode import decode_text
-
-logger = pin("LocalHtmlDataSource")
 
 # 非内容标签：解析时直接移除
 _NON_CONTENT_TAGS = frozenset(
@@ -116,12 +112,19 @@ _BLOCK_TAGS = _HEADING_TAGS | frozenset(
 
 
 @register_engine("html")
-class LocalHtmlDataSource(BaseDataSource):
+class LocalHtmlDataSource(LocalDirectoryDataSource):
     """HTML 文件加载实现，同步处理。
 
     上层 RagChoreographer 使用 asyncio.to_thread 或 ThreadPoolExecutor
     将本类的调用提交到线程池，本类不感知线程环境。
     """
+
+    _log_tag = "HtmlDataSource"
+    _logger_name = "LocalHtmlDataSource"
+    _extensions = (".html", ".htm")
+    _skip_warning = "跳过非HTML/不存在文件"
+    _extra_stats = (("total_pages", 0), ("total_tables", 0))
+    _summary_fields = (("total_pages", "总页数"), ("total_tables", "总表格"))
 
     def __init__(
         self,
@@ -131,30 +134,10 @@ class LocalHtmlDataSource(BaseDataSource):
         include_tables: bool,
     ):
         super().__init__(folder_path)
-        self.logger = pin("LocalHtmlDataSource")
-        self._ensure_dir_exists()
 
         self._pre_chunk_config = pre_chunk_config
         self._include_links = include_links
         self._include_tables = include_tables
-
-        # 统计信息（实例私有，每次加载前重置）
-        self._stats = {
-            "total_files": 0,
-            "success_files": 0,
-            "failed_files": 0,
-            "total_pages": 0,
-            "total_tables": 0,
-        }
-
-    def _ensure_dir_exists(self) -> None:
-        if not os.path.exists(self.folder_path):
-            os.makedirs(self.folder_path)
-            self.logger.info(f"[HtmlDataSource] 创建知识库目录: {self.folder_path}")
-
-    @staticmethod
-    def _get_file_sha256(file_path: str) -> str:
-        return sha256_file(file_path)
 
     def _read_html_file(self, file_path: str) -> str:
         """按 UTF-8 → GB18030 解码 HTML；解码失败由单文件处理逻辑记录为失败。"""
@@ -375,47 +358,10 @@ class LocalHtmlDataSource(BaseDataSource):
         cfg = self._pre_chunk_config
         if not cfg.enabled or len(text) <= cfg.chunk_chars:
             return [text]
-
-        chunk_size = cfg.chunk_chars
-        boundaries = cfg.boundaries
-
-        chunks: list[str] = []
-        pos = 0
-        text_len = len(text)
-
-        while pos < text_len:
-            end = min(pos + chunk_size, text_len)
-
-            if end < text_len:
-                split_pos = self._find_split_pos(text, pos, end, boundaries)
-                end = split_pos
-
-            chunks.append(text[pos:end])
-
-            if end >= text_len:
-                break
-
-            pos = end
-
-        return [c for c in chunks if c.strip()]
-
-    @staticmethod
-    def _find_split_pos(
-        text: str, start: int, end: int, boundaries: tuple[str, ...]
-    ) -> int:
-        """在 [start, end] 范围内找最佳切分点。"""
-        mid = start + (end - start) // 2
-
-        for sep in boundaries:
-            if sep == "":
-                return end
-
-            search_region = text[mid:end]
-            last_idx = search_region.rfind(sep)
-            if last_idx != -1:
-                return mid + last_idx + len(sep)
-
-        return end
+        return [
+            chunk
+            for chunk, _ in split_by_boundaries(text, cfg.chunk_chars, cfg.boundaries)
+        ]
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 HTML 文件"""
@@ -500,84 +446,3 @@ class LocalHtmlDataSource(BaseDataSource):
                 f"[HtmlDataSource] 读取失败 | file={file_name} | error={e!s}",
             )
             return []
-
-    def load_documents(self) -> list[Document]:
-        """加载目录下所有 HTML 文件（同步）"""
-        self.logger.info(f"[HtmlDataSource] 开始加载目录: {self.folder_path}")
-
-        html_files = []
-        for root, _, files in os.walk(self.folder_path):
-            for fname in files:
-                if fname.lower().endswith((".html", ".htm")):
-                    html_files.append(os.path.abspath(os.path.join(root, fname)))
-
-        if not html_files:
-            self.logger.warning(
-                f"[HtmlDataSource] 目录中没有 HTML 文件: {self.folder_path}"
-            )
-            return []
-
-        self._stats = {
-            "total_files": len(html_files),
-            "success_files": 0,
-            "failed_files": 0,
-            "total_pages": 0,
-            "total_tables": 0,
-        }
-
-        all_docs = []
-        for file_path in html_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[HtmlDataSource] 加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总页数={self._stats['total_pages']} | "
-            f"总表格={self._stats['total_tables']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs
-
-    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
-        """加载指定的 HTML 文件列表，用于增量上传（同步）"""
-        self.logger.info(f"[HtmlDataSource] 加载指定文件 count={len(file_paths)}")
-
-        html_files = []
-        for fp in file_paths:
-            p = Path(fp).resolve()
-            if p.exists() and p.suffix.lower() in (".html", ".htm"):
-                html_files.append(str(p))
-            else:
-                self.logger.warning(f"[HtmlDataSource] 跳过非HTML/不存在文件: {fp}")
-
-        if not html_files:
-            return []
-
-        self._stats = {
-            "total_files": len(html_files),
-            "success_files": 0,
-            "failed_files": 0,
-            "total_pages": 0,
-            "total_tables": 0,
-        }
-
-        all_docs = []
-        for file_path in html_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[HtmlDataSource] 指定文件加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总页数={self._stats['total_pages']} | "
-            f"总表格={self._stats['total_tables']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs

@@ -17,7 +17,6 @@ Markdown 文件由独立的 markdown_data_source.py 处理。
 """
 
 import os
-from pathlib import Path
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
@@ -32,21 +31,22 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import BaseDataSource
-from src.com.damon.ming.log import pin
-from src.com.damon.ming.security.digest import sha256_file
+from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
+from src.com.damon.ming.ai.rag.source.pre_chunk import split_by_boundaries
 from src.com.damon.ming.utils.text_decode import decode_text
-
-logger = pin("LocalTextDataSource")
 
 
 @register_engine("text")
-class LocalTextDataSource(BaseDataSource):
+class LocalTextDataSource(LocalDirectoryDataSource):
     """纯文本数据源，同步处理。
 
     上层 RagChoreographer 使用 asyncio.to_thread 或 ThreadPoolExecutor
     将本类的调用提交到线程池，本类不感知线程环境。
     """
+
+    _log_tag = "TextDataSource"
+    _logger_name = "LocalTextDataSource"
+    _skip_warning = "跳过非文本/不存在文件"
 
     def __init__(
         self,
@@ -55,27 +55,11 @@ class LocalTextDataSource(BaseDataSource):
         pre_chunk_config,
     ):
         super().__init__(folder_path)
-        self.logger = pin("LocalTextDataSource")
-        self._ensure_dir_exists()
-
         self._supported_extensions = supported_extensions
         self._pre_chunk_config = pre_chunk_config
 
-        # 统计信息（实例私有，每次加载前重置）
-        self._stats = {
-            "total_files": 0,
-            "success_files": 0,
-            "failed_files": 0,
-        }
-
-    def _ensure_dir_exists(self) -> None:
-        if not os.path.exists(self.folder_path):
-            os.makedirs(self.folder_path)
-            self.logger.info(f"[TextDataSource] 创建知识库目录: {self.folder_path}")
-
-    @staticmethod
-    def _get_file_sha256(file_path: str) -> str:
-        return sha256_file(file_path)
+    def _is_supported_suffix(self, suffix: str) -> bool:
+        return suffix in self._supported_extensions
 
     def _read_text(self, file_path: str) -> str:
         """按 UTF-8 → GB18030 解码文本；解码失败由单文件处理逻辑记录为失败。"""
@@ -85,14 +69,8 @@ class LocalTextDataSource(BaseDataSource):
     def _pre_chunk_text(self, text: str) -> list[tuple[str, int]]:
         """按配置的自然边界优先级预分块。
 
-        策略：按边界优先级依次尝试，找到第一个能切分的边界就切；
-        空字符串 "" 作为兜底表示按固定长度硬切。
-
         每个 pre-chunk 作为独立 Document 进入后续 splitter 流程，
         各自获得独立的 section_id，因此块间不需要 overlap。
-
-        Args:
-            text: 原始文本（已 strip）。
 
         Returns:
             预分块后的 (文本片段, 原文字符起始偏移) 列表。
@@ -100,59 +78,7 @@ class LocalTextDataSource(BaseDataSource):
         cfg = self._pre_chunk_config
         if not cfg.enabled or len(text) <= cfg.chunk_chars:
             return [(text, 0)]
-
-        chunk_size = cfg.chunk_chars
-        boundaries = cfg.boundaries
-
-        chunks: list[tuple[str, int]] = []
-        pos = 0
-        text_len = len(text)
-
-        while pos < text_len:
-            # 当前块的结束位置
-            end = min(pos + chunk_size, text_len)
-
-            # 未到文本末尾时，尝试在右半区找自然边界切分点
-            if end < text_len:
-                split_pos = self._find_split_pos(text, pos, end, boundaries)
-                end = split_pos
-
-            chunks.append((text[pos:end], pos))
-
-            # 已覆盖全文，结束
-            if end >= text_len:
-                break
-
-            # 下个块从当前切分点开始（无 overlap，各自独立）
-            pos = end
-
-        # 过滤空块
-        return [chunk for chunk in chunks if chunk[0].strip()]
-
-    def _find_split_pos(
-        self, text: str, start: int, end: int, boundaries: tuple[str, ...]
-    ) -> int:
-        """在 [start, end] 范围内找最佳切分点。
-
-        搜索范围限定在后半区 [mid, end]，保证块大小不过小。
-        按边界优先级依次尝试，返回找到的最右切分点 + 1（即下个块的起始）。
-        """
-        mid = start + (end - start) // 2
-
-        for sep in boundaries:
-            if sep == "":
-                # 字符级兜底：在 end 处硬切
-                return end
-
-            # 在后半区从右往左找该分隔符
-            search_region = text[mid:end]
-            last_idx = search_region.rfind(sep)
-            if last_idx != -1:
-                # 返回分隔符之后的字符位置
-                return mid + last_idx + len(sep)
-
-        # 兜底：硬切
-        return end
+        return split_by_boundaries(text, cfg.chunk_chars, cfg.boundaries)
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个文本文件（含预分块）"""
@@ -210,84 +136,3 @@ class LocalTextDataSource(BaseDataSource):
                 f"[TextDataSource] 读取失败 | file={file_name} | error={e!s}",
             )
             return []
-
-    def _collect_supported_files(self, root_dir: str) -> list[str]:
-        """收集目录下所有支持的文件"""
-        files = []
-        for root, _, filenames in os.walk(root_dir):
-            for fname in filenames:
-                if Path(fname).suffix.lower() in self._supported_extensions:
-                    files.append(os.path.abspath(os.path.join(root, fname)))
-        return files
-
-    def load_documents(self) -> list[Document]:
-        """加载目录下所有支持的文本文件（同步）"""
-        self.logger.info(f"[TextDataSource] 开始加载目录: {self.folder_path}")
-
-        text_files = self._collect_supported_files(self.folder_path)
-
-        if not text_files:
-            self.logger.warning(
-                f"[TextDataSource] 目录中没有文本文件: {self.folder_path}"
-            )
-            return []
-
-        self._stats = {
-            "total_files": len(text_files),
-            "success_files": 0,
-            "failed_files": 0,
-        }
-
-        self.logger.info(
-            f"[TextDataSource] 发现 {len(text_files)} 个文本文件，逐个同步处理"
-        )
-
-        all_docs = []
-        for file_path in text_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[TextDataSource] 加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs
-
-    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
-        """加载指定的文本文件列表，用于增量上传（同步）"""
-        self.logger.info(f"[TextDataSource] 加载指定文件 count={len(file_paths)}")
-        text_files = []
-        for fp in file_paths:
-            p = Path(fp).resolve()
-            if p.exists() and p.suffix.lower() in self._supported_extensions:
-                text_files.append(str(p))
-            else:
-                self.logger.warning(f"[TextDataSource] 跳过非文本/不存在文件: {fp}")
-
-        if not text_files:
-            return []
-
-        self._stats = {
-            "total_files": len(text_files),
-            "success_files": 0,
-            "failed_files": 0,
-        }
-
-        all_docs = []
-        for file_path in text_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[TextDataSource] 指定文件加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs

@@ -15,7 +15,6 @@ CSV 无"页"概念，因此：
 """
 
 import os
-from pathlib import Path
 
 import pandas as pd
 from llama_index.core import Document
@@ -32,18 +31,21 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
-from src.com.damon.ming.log import pin
-from src.com.damon.ming.security.digest import sha256_file
 from src.com.damon.ming.utils.text_decode import detect_text_encoding
-
-logger = pin("LocalCsvDataSource")
 
 
 @register_engine("csv")
-class LocalCsvDataSource(BaseDataSource):
+class LocalCsvDataSource(LocalDirectoryDataSource):
     """CSV 数据源，按行分批打包为 Document。"""
+
+    _log_tag = "CsvDataSource"
+    _logger_name = "LocalCsvDataSource"
+    _extensions = (".csv",)
+    _skip_warning = "跳过非CSV/不存在文件"
+    _extra_stats = (("total_rows", 0),)
+    _summary_fields = (("total_rows", "总行数"),)
 
     def __init__(
         self,
@@ -51,27 +53,7 @@ class LocalCsvDataSource(BaseDataSource):
         batch_rows: int,
     ):
         super().__init__(folder_path)
-        self.logger = pin("LocalCsvDataSource")
-        self._ensure_dir_exists()
-
         self._batch_rows = batch_rows
-
-        # 统计信息（实例私有，每次加载前重置）
-        self._stats = {
-            "total_files": 0,
-            "success_files": 0,
-            "failed_files": 0,
-            "total_rows": 0,
-        }
-
-    def _ensure_dir_exists(self) -> None:
-        if not os.path.exists(self.folder_path):
-            os.makedirs(self.folder_path)
-            self.logger.info(f"[CsvDataSource] 创建知识库目录: {self.folder_path}")
-
-    @staticmethod
-    def _get_file_sha256(file_path: str) -> str:
-        return sha256_file(file_path)
 
     def _iter_csv_chunks(self, file_path: str):
         """按 batch_rows 流式读取 CSV，保留原始字符串（不把 NA/NULL 等识别为缺失值）。"""
@@ -168,79 +150,3 @@ class LocalCsvDataSource(BaseDataSource):
                 f"[CsvDataSource] 读取失败 | file={file_name} | error={e!s}",
             )
             return []
-
-    def load_documents(self) -> list[Document]:
-        """加载目录下所有 CSV 文件（同步）"""
-        self.logger.info(f"[CsvDataSource] 开始加载目录: {self.folder_path}")
-
-        csv_files = []
-        for root, _, files in os.walk(self.folder_path):
-            for fname in files:
-                if fname.lower().endswith(".csv"):
-                    csv_files.append(os.path.abspath(os.path.join(root, fname)))
-
-        if not csv_files:
-            self.logger.warning(
-                f"[CsvDataSource] 目录中没有 CSV 文件: {self.folder_path}"
-            )
-            return []
-
-        self._stats = {
-            "total_files": len(csv_files),
-            "success_files": 0,
-            "failed_files": 0,
-            "total_rows": 0,
-        }
-
-        all_docs = []
-        for file_path in csv_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[CsvDataSource] 加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总行数={self._stats['total_rows']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs
-
-    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
-        """加载指定的 CSV 文件列表，用于增量上传（同步）"""
-        self.logger.info(f"[CsvDataSource] 加载指定文件 count={len(file_paths)}")
-        csv_files = []
-        for fp in file_paths:
-            p = Path(fp).resolve()
-            if p.exists() and p.suffix.lower() == ".csv":
-                csv_files.append(str(p))
-            else:
-                self.logger.warning(f"[CsvDataSource] 跳过非CSV/不存在文件: {fp}")
-
-        if not csv_files:
-            return []
-
-        self._stats = {
-            "total_files": len(csv_files),
-            "success_files": 0,
-            "failed_files": 0,
-            "total_rows": 0,
-        }
-
-        all_docs = []
-        for file_path in csv_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[CsvDataSource] 指定文件加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总行数={self._stats['total_rows']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs

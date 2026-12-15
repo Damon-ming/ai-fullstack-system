@@ -7,18 +7,16 @@ PDF 数据源 —— 路由层，线程编排由上层 RagChoreographer 负责�
 """
 
 import os
-from pathlib import Path
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import TOTAL_PAGES
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import BaseDataSource
+from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.pdf import route_pdf_parser
-from src.com.damon.ming.log import pin
 
 
 @register_engine("pdf")
-class LocalPDFDataSource(BaseDataSource):
+class LocalPDFDataSource(LocalDirectoryDataSource):
     """PDF 文件加载实现 —— 多策略路由。
 
     根据 PDF 特征自动选择解析策略：
@@ -29,6 +27,13 @@ class LocalPDFDataSource(BaseDataSource):
     本类无需改动。
     """
 
+    _log_tag = "PDFDataSource"
+    _logger_name = "LocalPDFDataSource"
+    _extensions = (".pdf",)
+    _skip_warning = "跳过非PDF/不存在文件"
+    _extra_stats = (("total_pages", 0),)
+    _summary_fields = (("total_pages", "总页数"),)
+
     def __init__(
         self,
         folder_path: str,
@@ -38,23 +43,9 @@ class LocalPDFDataSource(BaseDataSource):
         super().__init__(folder_path)
         self.enable_image_extract = enable_image_extract
         self.vlm_model = vlm_model
-        self.logger = pin("LocalPDFDataSource")
-        self._ensure_dir_exists()
         self._images_dir = os.path.join(folder_path, "images")
 
-        self._stats = {
-            "total_files": 0,
-            "success_files": 0,
-            "failed_files": 0,
-            "total_pages": 0,
-        }
-
-    def _ensure_dir_exists(self) -> None:
-        if not os.path.exists(self.folder_path):
-            os.makedirs(self.folder_path)
-            self.logger.info(f"[PDFDataSource] 创建知识库目录: {self.folder_path}")
-
-    def _process_single_pdf(self, file_path: str) -> list[Document]:
+    def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 PDF —— 自动路由到对应解析器"""
         file_name = os.path.basename(file_path)
 
@@ -88,82 +79,3 @@ class LocalPDFDataSource(BaseDataSource):
                 f"[PDFDataSource] 解析失败 | file={file_name} | error={e!s}"
             )
             return []
-
-    def load_documents(self) -> list[Document]:
-        """加载目录下所有 PDF 文件（同步）"""
-        self.logger.info(f"[PDFDataSource] 开始加载目录: {self.folder_path}")
-
-        pdf_files = []
-        for root, _, files in os.walk(self.folder_path):
-            for file in files:
-                if file.lower().endswith(".pdf"):
-                    pdf_files.append(os.path.abspath(os.path.join(root, file)))
-
-        if not pdf_files:
-            self.logger.warning(
-                f"[PDFDataSource] 目录中没有PDF文件: {self.folder_path}"
-            )
-            return []
-
-        self._stats = {
-            "total_files": len(pdf_files),
-            "success_files": 0,
-            "failed_files": 0,
-            "total_pages": 0,
-        }
-
-        self.logger.info(
-            f"[PDFDataSource] 发现 {len(pdf_files)} 个PDF文件，逐个同步处理"
-        )
-
-        all_docs: list[Document] = []
-        for file_path in pdf_files:
-            docs = self._process_single_pdf(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[PDFDataSource] 加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总页数={self._stats['total_pages']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs
-
-    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
-        """加载指定的一批 PDF 文件，用于增量上传（同步）"""
-        self.logger.info(f"[PDFDataSource] 加载指定文件 count={len(file_paths)}")
-        pdf_files = []
-        for fp in file_paths:
-            p = Path(fp).resolve()
-            if p.exists() and p.suffix.lower() == ".pdf":
-                pdf_files.append(str(p))
-            else:
-                self.logger.warning(f"[PDFDataSource] 跳过非PDF/不存在文件: {fp}")
-
-        if not pdf_files:
-            return []
-
-        self._stats = {
-            "total_files": len(pdf_files),
-            "success_files": 0,
-            "failed_files": 0,
-            "total_pages": 0,
-        }
-
-        all_docs: list[Document] = []
-        for file_path in pdf_files:
-            docs = self._process_single_pdf(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[PDFDataSource] 指定文件加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总页数={self._stats['total_pages']} | "
-            f"总Document={len(all_docs)}"
-        )
-        return all_docs

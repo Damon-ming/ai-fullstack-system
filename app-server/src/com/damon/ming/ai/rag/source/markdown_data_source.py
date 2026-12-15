@@ -13,7 +13,6 @@ Markdown 数据源 —— 纯同步实现，线程编排由上层 RagChoreograph
 """
 
 import os
-from pathlib import Path
 
 from llama_index.core import Document
 from llama_index.core.node_parser import MarkdownNodeParser
@@ -28,17 +27,19 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import BaseDataSource
-from src.com.damon.ming.log import pin
-from src.com.damon.ming.security.digest import sha256_file
+from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
+from src.com.damon.ming.ai.rag.source.pre_chunk import split_by_boundaries
 from src.com.damon.ming.utils.text_decode import decode_text
-
-logger = pin("LocalMarkdownDataSource")
 
 
 @register_engine("md")
-class LocalMarkdownDataSource(BaseDataSource):
+class LocalMarkdownDataSource(LocalDirectoryDataSource):
     """Markdown 数据源，基于 AST 按标题层级预分块。"""
+
+    _log_tag = "MarkdownDataSource"
+    _logger_name = "LocalMarkdownDataSource"
+    _extensions = (".md",)
+    _skip_warning = "跳过非MD/不存在文件"
 
     def __init__(
         self,
@@ -46,29 +47,11 @@ class LocalMarkdownDataSource(BaseDataSource):
         pre_chunk_config,
     ):
         super().__init__(folder_path)
-        self.logger = pin("LocalMarkdownDataSource")
-        self._ensure_dir_exists()
 
         self._pre_chunk_config = pre_chunk_config
 
         # AST 解析器（线程安全，可复用）
         self._parser = MarkdownNodeParser()
-
-        # 统计信息（实例私有，每次加载前重置）
-        self._stats = {
-            "total_files": 0,
-            "success_files": 0,
-            "failed_files": 0,
-        }
-
-    def _ensure_dir_exists(self) -> None:
-        if not os.path.exists(self.folder_path):
-            os.makedirs(self.folder_path)
-            self.logger.info(f"[MarkdownDataSource] 创建知识库目录: {self.folder_path}")
-
-    @staticmethod
-    def _get_file_sha256(file_path: str) -> str:
-        return sha256_file(file_path)
 
     def _read_text(self, file_path: str) -> str:
         """按 UTF-8 → GB18030 解码 Markdown；解码失败由单文件处理逻辑记录为失败。"""
@@ -101,8 +84,8 @@ class LocalMarkdownDataSource(BaseDataSource):
                 continue
 
             # 超限，按自然边界二次切分
-            sub_chunks = self._split_by_boundaries(node_text)
-            for i, sub in enumerate(sub_chunks):
+            sub_chunks = split_by_boundaries(node_text, cfg.chunk_chars, cfg.boundaries)
+            for sub, _ in sub_chunks:
                 chunks.append((sub, header_meta))
 
         # 无子标题时整个文档作为一个 chunk
@@ -110,49 +93,6 @@ class LocalMarkdownDataSource(BaseDataSource):
             chunks.append((text, {}))
 
         return chunks
-
-    def _split_by_boundaries(self, text: str) -> list[str]:
-        """按自然边界二次切分超大段落。"""
-        cfg = self._pre_chunk_config
-        chunk_size = cfg.chunk_chars
-        boundaries = cfg.boundaries
-
-        chunks = []
-        pos = 0
-        text_len = len(text)
-
-        while pos < text_len:
-            end = min(pos + chunk_size, text_len)
-
-            if end < text_len:
-                split_pos = self._find_split_pos(text, pos, end, boundaries)
-                end = split_pos
-
-            chunks.append(text[pos:end])
-
-            if end >= text_len:
-                break
-
-            pos = end
-
-        return [c for c in chunks if c.strip()]
-
-    def _find_split_pos(
-        self, text: str, start: int, end: int, boundaries: tuple[str, ...]
-    ) -> int:
-        """在 [start, end] 范围内找最佳切分点。"""
-        mid = start + (end - start) // 2
-
-        for sep in boundaries:
-            if sep == "":
-                return end
-
-            search_region = text[mid:end]
-            last_idx = search_region.rfind(sep)
-            if last_idx != -1:
-                return mid + last_idx + len(sep)
-
-        return end
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 Markdown 文件"""
@@ -204,75 +144,3 @@ class LocalMarkdownDataSource(BaseDataSource):
                 f"[MarkdownDataSource] 读取失败 | file={file_name} | error={e!s}",
             )
             return []
-
-    def load_documents(self) -> list[Document]:
-        """加载目录下所有 Markdown 文件（同步）"""
-        self.logger.info(f"[MarkdownDataSource] 开始加载目录: {self.folder_path}")
-
-        md_files = []
-        for root, _, files in os.walk(self.folder_path):
-            for fname in files:
-                if fname.lower().endswith(".md"):
-                    md_files.append(os.path.abspath(os.path.join(root, fname)))
-
-        if not md_files:
-            self.logger.warning(
-                f"[MarkdownDataSource] 目录中没有 Markdown 文件: {self.folder_path}"
-            )
-            return []
-
-        self._stats = {
-            "total_files": len(md_files),
-            "success_files": 0,
-            "failed_files": 0,
-        }
-
-        all_docs = []
-        for file_path in md_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[MarkdownDataSource] 加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs
-
-    def load_specific_files(self, file_paths: list[str]) -> list[Document]:
-        """加载指定的 Markdown 文件列表，用于增量上传（同步）"""
-        self.logger.info(f"[MarkdownDataSource] 加载指定文件 count={len(file_paths)}")
-        md_files = []
-        for fp in file_paths:
-            p = Path(fp).resolve()
-            if p.exists() and p.suffix.lower() == ".md":
-                md_files.append(str(p))
-            else:
-                self.logger.warning(f"[MarkdownDataSource] 跳过非MD/不存在文件: {fp}")
-
-        if not md_files:
-            return []
-
-        self._stats = {
-            "total_files": len(md_files),
-            "success_files": 0,
-            "failed_files": 0,
-        }
-
-        all_docs = []
-        for file_path in md_files:
-            docs = self._process_single_file(file_path)
-            all_docs.extend(docs)
-
-        self.logger.info(
-            f"[MarkdownDataSource] 指定文件加载完成 | "
-            f"总文件={self._stats['total_files']} | "
-            f"成功={self._stats['success_files']} | "
-            f"失败={self._stats['failed_files']} | "
-            f"总Document={len(all_docs)}"
-        )
-
-        return all_docs

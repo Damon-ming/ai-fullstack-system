@@ -1,6 +1,5 @@
 """独立图片数据源：对图片执行 OCR 并生成可检索文档。"""
 
-import os
 from pathlib import Path
 
 from llama_index.core import Document
@@ -30,16 +29,6 @@ class LocalImageDataSource(BaseDataSource):
     def __init__(self, folder_path: str, supported_extensions: set[str]) -> None:
         super().__init__(folder_path)
         self._supported_extensions = supported_extensions
-
-    def load_documents(self) -> list[Document]:
-        """加载图片目录中的受支持图片。"""
-        image_paths = [
-            str(Path(root) / file_name)
-            for root, _, file_names in os.walk(self.folder_path)
-            for file_name in file_names
-            if Path(file_name).suffix.lower() in self._supported_extensions
-        ]
-        return self.load_specific_files(image_paths)
 
     def load_specific_files(self, file_paths: list[str]) -> list[Document]:
         """解析指定图片；没有识别出文字的图片不创建空文档。"""
