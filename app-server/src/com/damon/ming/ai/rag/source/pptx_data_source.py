@@ -8,10 +8,8 @@ PPTX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - 按幻灯片分页，每页一个 Document（slide 文本 + speaker notes）
   - 表格提取：Word/PPT 内嵌表格格式化为 Markdown 表格
   - 图片提取：幻灯片内嵌图片 OCR 后追加到当页文本
-  - 预分块：超大文本按自然边界切分
 
 可配置项由 DataSourceManager 注入：
-  - pptx_source.pre_chunk: 预分块配置
   - pptx_source.include_tables: 是否提取表格
   - pptx_source.include_notes: 是否提取演讲者备注
   - pptx_source.extract_images: 是否提取图片并 OCR
@@ -39,7 +37,6 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
-from src.com.damon.ming.ai.rag.source.pre_chunk import split_by_boundaries
 
 # 可 OCR 的图片 content_type 到扩展名映射；其他嵌入对象（音视频、矢量图等）跳过
 _IMAGE_CONTENT_TYPE_EXTENSIONS = {
@@ -73,7 +70,6 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        pre_chunk_config,
         include_tables: bool,
         include_notes: bool,
         extract_images: bool,
@@ -83,7 +79,6 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         self._images_dir = os.path.join(folder_path, "images")
         self.vlm_model = vlm_model
 
-        self._pre_chunk_config = pre_chunk_config
         self._include_tables = include_tables
         self._include_notes = include_notes
         self._extract_images = extract_images
@@ -227,16 +222,6 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
 
         return image_texts, image_paths
 
-    def _pre_chunk_text(self, text: str) -> list[str]:
-        """按配置的自然边界优先级预分块。"""
-        cfg = self._pre_chunk_config
-        if not cfg.enabled or len(text) <= cfg.chunk_chars:
-            return [text]
-        return [
-            chunk
-            for chunk, _ in split_by_boundaries(text, cfg.chunk_chars, cfg.boundaries)
-        ]
-
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 PPTX 文件"""
         file_name = os.path.basename(file_path)
@@ -305,12 +290,9 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 if not full_text:
                     continue
 
-                # 预分块
-                sub_texts = self._pre_chunk_text(full_text)
-
-                for chunk_text in sub_texts:
-                    doc = Document(
-                        text=chunk_text,
+                docs.append(
+                    Document(
+                        text=full_text,
                         metadata={
                             FILE_NAME: file_name,
                             FILE_PATH: file_path,
@@ -325,8 +307,8 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                             "has_notes": bool(notes_text.strip()),
                         },
                     )
-                    docs.append(doc)
-                    global_page_index += 1
+                )
+                global_page_index += 1
 
             total_pages = global_page_index
             # 回填 total_pages

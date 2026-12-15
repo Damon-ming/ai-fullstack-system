@@ -5,13 +5,10 @@
 本模块只负责"给定文本文件路径，返回 Document 列表"，
 不感知线程池、取消令牌等基础设施。
 
-大文件预分块：入库前按自然边界（段落→换行→字符级兜底）切成多个 Document，
-使每个 Document 粒度合理，匹配 PDF 按标题切章节的效果，
-避免检索时章节重建拉回全文。
+切分由下游 splitter 统一负责（标题 / token 预算），数据源层不再做预分块。
 
 可配置项由 DataSourceManager 注入：
   - text_source.extensions: 文本数据源支持的文件扩展名
-  - text_source.pre_chunk: 预分块配置（边界优先级 + 块大小 + 重叠）
 
 Markdown 文件由独立的 markdown_data_source.py 处理。
 """
@@ -26,13 +23,11 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     LINE_START,
     PAGE,
     PAGE_INDEX,
-    SECTION_GROUP,
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
-from src.com.damon.ming.ai.rag.source.pre_chunk import split_by_boundaries
 from src.com.damon.ming.utils.text_decode import decode_text
 
 
@@ -52,11 +47,9 @@ class LocalTextDataSource(LocalDirectoryDataSource):
         self,
         folder_path: str,
         supported_extensions: set[str],
-        pre_chunk_config,
     ):
         super().__init__(folder_path)
         self._supported_extensions = supported_extensions
-        self._pre_chunk_config = pre_chunk_config
 
     def _is_supported_suffix(self, suffix: str) -> bool:
         return suffix in self._supported_extensions
@@ -66,22 +59,8 @@ class LocalTextDataSource(LocalDirectoryDataSource):
         with open(file_path, "rb") as f:
             return decode_text(f.read())
 
-    def _pre_chunk_text(self, text: str) -> list[tuple[str, int]]:
-        """按配置的自然边界优先级预分块。
-
-        每个 pre-chunk 作为独立 Document 进入后续 splitter 流程，
-        各自获得独立的 section_id，因此块间不需要 overlap。
-
-        Returns:
-            预分块后的 (文本片段, 原文字符起始偏移) 列表。
-        """
-        cfg = self._pre_chunk_config
-        if not cfg.enabled or len(text) <= cfg.chunk_chars:
-            return [(text, 0)]
-        return split_by_boundaries(text, cfg.chunk_chars, cfg.boundaries)
-
     def _process_single_file(self, file_path: str) -> list[Document]:
-        """处理单个文本文件（含预分块）"""
+        """处理单个文本文件。"""
         file_name = os.path.basename(file_path)
 
         try:
@@ -93,17 +72,13 @@ class LocalTextDataSource(LocalDirectoryDataSource):
                 self.logger.warning(f"[TextDataSource] 空文件: {file_name}")
                 return []
 
-            # 预分块，并保存每段在去除文件首尾空白后的字符起点。
-            sub_texts = self._pre_chunk_text(text_stripped)
+            # 去除文件首尾空白前的行数，换算为原文件起始行号。
             leading_line_count = text[: len(text) - len(text.lstrip())].count("\n")
+            line_start = 1 + leading_line_count
 
-            docs = []
-            for idx, (chunk_text, start_char) in enumerate(sub_texts):
-                line_start = (
-                    1 + leading_line_count + text_stripped[:start_char].count("\n")
-                )
-                doc = Document(
-                    text=chunk_text,
+            docs = [
+                Document(
+                    text=text_stripped,
                     metadata={
                         FILE_NAME: file_name,
                         FILE_PATH: file_path,
@@ -112,20 +87,16 @@ class LocalTextDataSource(LocalDirectoryDataSource):
                         PAGE: 1,
                         PAGE_INDEX: 0,
                         TOTAL_PAGES: 1,
-                        SECTION_GROUP: f"text_pre_chunk:{idx}",
                         LINE_START: line_start,
-                        "pre_chunk_index": idx,
-                        "pre_chunk_total": len(sub_texts),
                     },
                 )
-                docs.append(doc)
+            ]
 
             self._stats["success_files"] += 1
 
             self.logger.info(
                 f"[TextDataSource] 读取成功 | file={file_name} | "
-                f"chars={len(text_stripped)} | chunks={len(sub_texts)} | "
-                f"sha256={file_sha256[:8]}..."
+                f"chars={len(text_stripped)} | sha256={file_sha256[:8]}..."
             )
             return docs
 

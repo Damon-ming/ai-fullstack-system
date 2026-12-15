@@ -228,19 +228,15 @@ class DataSourceManager:
         configs = {
             "csv": {"batch_rows": config.csv_source.batch_rows},
             "doc": {
-                "pre_chunk_config": config.doc_source.pre_chunk,
                 "include_tables": config.doc_source.include_tables,
                 "enable_image_extract": config.doc_source.enable_image_extract,
             },
             "html": {
-                "pre_chunk_config": config.html_source.pre_chunk,
                 "include_links": config.html_source.include_links,
                 "include_tables": config.html_source.include_tables,
             },
             "image": {"supported_extensions": config.image_source.extensions},
-            "md": {"pre_chunk_config": config.markdown_source.pre_chunk},
             "pptx": {
-                "pre_chunk_config": config.pptx_source.pre_chunk,
                 "include_tables": config.pptx_source.include_tables,
                 "include_notes": config.pptx_source.include_notes,
                 "extract_images": config.pptx_source.extract_images,
@@ -250,7 +246,6 @@ class DataSourceManager:
             },
             "text": {
                 "supported_extensions": config.text_source.extensions,
-                "pre_chunk_config": config.text_source.pre_chunk,
             },
             "xlsx": {"batch_rows": config.xlsx_source.batch_rows},
         }

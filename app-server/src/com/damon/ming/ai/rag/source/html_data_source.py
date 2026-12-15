@@ -10,14 +10,12 @@ HTML 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - 标题层级保留：识别 h1~h6，将标题层级写入 metadata
   - 链接保留：将超链接文本和 URL 组合为 "文本 (URL)" 格式
   - 表格提取：HTML 表格格式化为 Markdown 表格
-  - 预分块：超大正文按自然边界切分
 
 可配置项由 DataSourceManager 注入：
-  - html_source.pre_chunk: 预分块配置
   - html_source.include_links: 是否保留超链接 URL
   - html_source.include_tables: 是否提取 HTML 表格
 
-page 语义：整个 HTML 文件为一页，超大正文按 pre_chunk 切分后 page_index 递增。
+page 语义：整个 HTML 文件为一页（PAGE=1，PAGE_INDEX=0）。
 """
 
 import os
@@ -37,7 +35,6 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
-from src.com.damon.ming.ai.rag.source.pre_chunk import split_by_boundaries
 from src.com.damon.ming.utils.text_decode import decode_text
 
 # 非内容标签：解析时直接移除
@@ -129,13 +126,11 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        pre_chunk_config,
         include_links: bool,
         include_tables: bool,
     ):
         super().__init__(folder_path)
 
-        self._pre_chunk_config = pre_chunk_config
         self._include_links = include_links
         self._include_tables = include_tables
 
@@ -353,16 +348,6 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
             for nested in nested_lists:
                 self._render_list(nested, lines, depth + 1)
 
-    def _pre_chunk_text(self, text: str) -> list[str]:
-        """按配置的自然边界优先级预分块。"""
-        cfg = self._pre_chunk_config
-        if not cfg.enabled or len(text) <= cfg.chunk_chars:
-            return [text]
-        return [
-            chunk
-            for chunk, _ in split_by_boundaries(text, cfg.chunk_chars, cfg.boundaries)
-        ]
-
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 HTML 文件"""
         file_name = os.path.basename(file_path)
@@ -405,36 +390,29 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
             if not full_text:
                 return []
 
-            # 预分块
-            sub_texts = self._pre_chunk_text(full_text)
-
-            docs: list[Document] = []
-            for idx, chunk_text in enumerate(sub_texts):
-                doc = Document(
-                    text=chunk_text,
+            docs = [
+                Document(
+                    text=full_text,
                     metadata={
                         FILE_NAME: file_name,
                         FILE_PATH: file_path,
                         FILE_SHA256: file_sha256,
                         SOURCE_REF_ID: file_sha256,
-                        PAGE: idx + 1,
-                        PAGE_INDEX: idx,
+                        PAGE: 1,
+                        PAGE_INDEX: 0,
+                        TOTAL_PAGES: 1,
                         "heading_level": heading_level,
                     },
                 )
-                docs.append(doc)
-
-            total_pages = len(docs)
-            for doc in docs:
-                doc.metadata[TOTAL_PAGES] = total_pages
+            ]
 
             self._stats["success_files"] += 1
-            self._stats["total_pages"] += total_pages
+            self._stats["total_pages"] += 1
             self._stats["total_tables"] += len(table_texts)
 
             self.logger.info(
                 f"[HtmlDataSource] 读取成功 | file={file_name} | "
-                f"pages={total_pages} | tables={len(table_texts)} | "
+                f"pages=1 | tables={len(table_texts)} | "
                 f"sha256={file_sha256[:8]}..."
             )
             return docs

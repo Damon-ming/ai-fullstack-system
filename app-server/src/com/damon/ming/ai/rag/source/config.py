@@ -8,11 +8,9 @@ from src.com.damon.ming.ai.rag.source.params import (
     HtmlSourceParams,
     ImageSourceParams,
     LegacyOfficeSourceParams,
-    MarkdownSourceParams,
     OcrParams,
     PdfSourceParams,
     PptxSourceParams,
-    PreChunkParams,
     TextSourceParams,
     XlsxSourceParams,
 )
@@ -40,9 +38,6 @@ class SourceConfig:
     # 文本数据源配置
     text_source: TextSourceParams
 
-    # Markdown 数据源配置
-    markdown_source: MarkdownSourceParams
-
     # PDF 数据源配置
     pdf_source: PdfSourceParams
 
@@ -69,7 +64,6 @@ class SourceConfigParser:
         ocr_section = cls._required_section(raw, "ocr")
         legacy_office_section = cls._required_section(raw, "legacy_office_source")
         text_section = cls._required_section(raw, "text_source")
-        markdown_section = cls._required_section(raw, "markdown_source")
         pdf_section = cls._required_section(raw, "pdf_source")
         doc_section = cls._required_section(raw, "doc_source")
         pptx_section = cls._required_section(raw, "pptx_source")
@@ -102,20 +96,13 @@ class SourceConfigParser:
                     "legacy_office_source",
                 ),
             ),
-            text_source=TextSourceParams(
-                extensions=text_extensions,
-                pre_chunk=cls._parse_pre_chunk(text_section, "text_source"),
-            ),
-            markdown_source=MarkdownSourceParams(
-                pre_chunk=cls._parse_pre_chunk(markdown_section, "markdown_source"),
-            ),
+            text_source=TextSourceParams(extensions=text_extensions),
             pdf_source=PdfSourceParams(
                 enable_image_extract=cls._required_bool(
                     pdf_section, "enable_image_extract", "pdf_source"
                 ),
             ),
             doc_source=DocSourceParams(
-                pre_chunk=cls._parse_pre_chunk(doc_section, "doc_source"),
                 include_tables=cls._required_bool(
                     doc_section, "include_tables", "doc_source"
                 ),
@@ -124,7 +111,6 @@ class SourceConfigParser:
                 ),
             ),
             pptx_source=PptxSourceParams(
-                pre_chunk=cls._parse_pre_chunk(pptx_section, "pptx_source"),
                 include_tables=cls._required_bool(
                     pptx_section, "include_tables", "pptx_source"
                 ),
@@ -136,7 +122,6 @@ class SourceConfigParser:
                 ),
             ),
             html_source=HtmlSourceParams(
-                pre_chunk=cls._parse_pre_chunk(html_section, "html_source"),
                 include_links=cls._required_bool(
                     html_section, "include_links", "html_source"
                 ),
@@ -180,29 +165,6 @@ class SourceConfigParser:
         if key not in section or section[key] is None:
             raise ValueError(f"缺少 {section_name}.{key} 配置项")
         return section[key]
-
-    @classmethod
-    def _parse_pre_chunk(cls, source_section: dict, source_name: str) -> PreChunkParams:
-        section = cls._required_section(source_section, "pre_chunk")
-        enabled = cls._required_bool(section, "enabled", f"{source_name}.pre_chunk")
-        chunk_chars = cls._required_positive_int(
-            section, "chunk_chars", f"{source_name}.pre_chunk"
-        )
-        boundaries_raw = cls._required_value(
-            section, "boundaries", f"{source_name}.pre_chunk"
-        )
-        if not isinstance(boundaries_raw, list) or not all(
-            isinstance(boundary, str) for boundary in boundaries_raw
-        ):
-            raise TypeError(f"{source_name}.pre_chunk.boundaries 必须是字符串列表")
-        if not boundaries_raw:
-            raise ValueError(f"{source_name}.pre_chunk.boundaries 不能为空")
-
-        return PreChunkParams(
-            enabled=enabled,
-            chunk_chars=chunk_chars,
-            boundaries=tuple(boundaries_raw),
-        )
 
     @classmethod
     def _required_positive_int(cls, section: dict, key: str, section_name: str) -> int:

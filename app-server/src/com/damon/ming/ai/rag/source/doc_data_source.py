@@ -8,14 +8,13 @@ DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
 工业级特性：
   - 标题感知：识别 Heading 1~9 样式，保留层级信息
   - 表格提取：将 Word 表格格式化为 Markdown 表格
-  - 预分块：超大文本段落按自然边界（\\n\\n → \\n → 字符级）切分
-  - 可配置：块大小、边界优先级、是否包含表格
+  - 可配置：是否包含表格、是否提取内嵌图片
 
 可配置项由 DataSourceManager 注入：
-  - doc_source.pre_chunk: 预分块配置（边界优先级 + 块大小）
   - doc_source.include_tables: 是否提取表格为 Markdown 表格
+  - doc_source.enable_image_extract: 是否提取内嵌图片并 OCR
 
-page 语义：按 page break 分页，超大段落二次切分后 page_index 递增。
+page 语义：按 page break 分页，每个正文页对应一个 Document。
 """
 
 import os
@@ -39,7 +38,6 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
-from src.com.damon.ming.ai.rag.source.pre_chunk import split_by_boundaries
 
 # 匹配 Word 内置标题样式的正则：Heading 1 ~ Heading 9
 _HEADING_PATTERN = re.compile(r"^Heading\s+(\d+)$", re.IGNORECASE)
@@ -63,7 +61,6 @@ class LocalDocDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        pre_chunk_config,
         include_tables: bool,
         enable_image_extract: bool = False,
         vlm_model: str | None = None,
@@ -73,7 +70,6 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self.enable_image_extract = enable_image_extract
         self.vlm_model = vlm_model
 
-        self._pre_chunk_config = pre_chunk_config
         self._include_tables = include_tables
 
     def _extract_paragraphs(
@@ -128,16 +124,6 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     break_indices.add(idx)
                     break
         return break_indices
-
-    def _pre_chunk_text(self, text: str) -> list[str]:
-        """按配置的自然边界优先级预分块。"""
-        cfg = self._pre_chunk_config
-        if not cfg.enabled or len(text) <= cfg.chunk_chars:
-            return [text]
-        return [
-            chunk
-            for chunk, _ in split_by_boundaries(text, cfg.chunk_chars, cfg.boundaries)
-        ]
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 DOCX 文件"""
@@ -238,12 +224,9 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 heading_levels = [l for _, l in page_paras if l is not None]
                 min_heading = min(heading_levels) if heading_levels else None
 
-                # 二次预分块（超大段落）
-                sub_texts = self._pre_chunk_text(page_text.strip())
-
-                for chunk_text in sub_texts:
-                    doc = Document(
-                        text=chunk_text,
+                docs.append(
+                    Document(
+                        text=page_text.strip(),
                         metadata={
                             FILE_NAME: file_name,
                             FILE_PATH: file_path,
@@ -254,8 +237,8 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                             "heading_level": min_heading,
                         },
                     )
-                    docs.append(doc)
-                    global_page_index += 1
+                )
+                global_page_index += 1
 
             # 表格作为独立 Document
             for table_text in table_texts:

@@ -2,17 +2,7 @@
 # source 模块配置。
 # 数据源配置 —— 各数据源类型的可配置参数。
 #
-# 文本数据源和 Markdown 数据源分别配置。
-#
-# 文本数据源预分块规则：
-#   - enabled: 是否启用（大文件入库前按自然边界切分成多个 Document）
-#   - chunk_chars: 每个预分块的目标字符数（超过则触发切分）
-#   - boundaries: 切分边界优先级列表（YAML 字符串，\\n 代表换行符）
-#
-# Markdown 数据源预分块规则：
-#   - 按 ## / ### / #### 标题层级切分，超大段落按自然边界二次切分
-#   - chunk_chars: 标题段落超过此长度时触发二次切分
-#   - boundaries: 二次切分边界优先级
+# 切分统一由下游 splitter 负责（标题 / token 预算），数据源层不做预分块。
 
 legacy_office_source:
   # 单个旧版 Office 文件转换超时（秒）
@@ -45,26 +35,6 @@ text_source:
   extensions:
     - ".txt"
 
-  # 大文件预分块配置
-  pre_chunk:
-    enabled: true
-    chunk_chars: 400
-    boundaries:
-      - "\\n\\n"
-      - "\\n"
-      - ""
-
-markdown_source:
-  # 超大标题段落的二次切分配置
-  # 关闭：由下游 splitter 统一按标题 + token 切分，避免与 splitter 重复切分
-  pre_chunk:
-    enabled: false
-    chunk_chars: 800
-    boundaries:
-      - "\\n\\n"
-      - "\\n"
-      - ""
-
 pdf_source:
   # 是否从文本型 PDF 的嵌入图片中 OCR 提取文字
   enable_image_extract: true
@@ -76,16 +46,6 @@ doc_source:
   # 是否提取 Word 内嵌图片并 OCR 提取文字
   enable_image_extract: true
 
-  # 超大段落的预分块配置
-  # 关闭：预分块会被下游 splitter 按标题/页重新合并，由 splitter 统一切分
-  pre_chunk:
-    enabled: false
-    chunk_chars: 600
-    boundaries:
-      - "\\n\\n"
-      - "\\n"
-      - ""
-
 pptx_source:
   # 是否提取幻灯片中的表格为 Markdown 表格
   include_tables: true
@@ -96,28 +56,9 @@ pptx_source:
   # 是否提取幻灯片图片并 OCR 提取文字
   extract_images: true
 
-  # 超大文本的预分块配置
-  # 关闭：预分块会被下游 splitter 按幻灯片重新合并，由 splitter 统一切分
-  pre_chunk:
-    enabled: false
-    chunk_chars: 500
-    boundaries:
-      - "\\n\\n"
-      - "\\n"
-      - ""
-
 html_source:
   # 是否保留超链接 URL（true 时链接转为 "文本 (URL)" 格式）
   include_links: true
 
   # 是否提取 HTML 表格为 Markdown 表格
   include_tables: true
-
-  # 超大正文的预分块配置
-  pre_chunk:
-    enabled: true
-    chunk_chars: 800
-    boundaries:
-      - "\\n\\n"
-      - "\\n"
-      - ""

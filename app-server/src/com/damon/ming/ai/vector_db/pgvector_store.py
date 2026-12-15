@@ -119,6 +119,7 @@ class PGVectorStore(BaseVectorStore):
         """创建独立的无池连接引擎，避免锁连接占满向量写入连接池。"""
         from sqlalchemy import create_engine
 
+        # todo 用连接池
         return create_engine(
             self.pgvector_params.vector_db_url,
             poolclass=NullPool,
