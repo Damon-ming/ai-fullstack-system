@@ -25,7 +25,10 @@ from src.com.damon.ming.ai.rag.source.legacy_office_converter import (
     LEGACY_OFFICE_EXTENSIONS,
     convert_legacy_office,
 )
-from src.com.damon.ming.corpus.file_naming import is_user_directory
+from src.com.damon.ming.corpus.file_naming import (
+    image_source_directory_name,
+    is_user_directory,
+)
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
 
@@ -177,6 +180,9 @@ class DataSourceManager:
                         SOURCE_REF_ID: original_sha256,
                     }
                 )
+            DataSourceManager._normalize_legacy_image_paths(
+                documents, original_path, original_sha256
+            )
             return documents
         except Exception as exc:
             logger.exception(
@@ -191,6 +197,47 @@ class DataSourceManager:
                 )
             )
             return []
+
+    @staticmethod
+    def _normalize_legacy_image_paths(
+        documents: list[Document],
+        original_path: Path,
+        original_sha256: str,
+    ) -> None:
+        """将旧版 Office 转换产物的图片目录更名为原始文件身份并更新 metadata。"""
+        target_dir_name = image_source_directory_name(original_path, original_sha256)
+        relocated: dict[Path, Path] = {}
+
+        def relocate_image_path(image_path: str) -> str:
+            path = Path(image_path)
+            old_source_dir = path.parent
+            if old_source_dir.name == target_dir_name:
+                return image_path
+            new_source_dir = relocated.get(old_source_dir)
+            if new_source_dir is None:
+                new_source_dir = old_source_dir.with_name(target_dir_name)
+                if old_source_dir.is_dir():
+                    new_source_dir.mkdir(parents=True, exist_ok=True)
+                    for entry in old_source_dir.iterdir():
+                        if entry.is_file():
+                            entry.replace(new_source_dir / entry.name)
+                    try:
+                        old_source_dir.rmdir()
+                    except OSError:
+                        pass
+                relocated[old_source_dir] = new_source_dir
+            return str(new_source_dir / path.name)
+
+        for document in documents:
+            images = document.metadata.get("images")
+            if not isinstance(images, list):
+                continue
+            document.metadata["images"] = [
+                relocate_image_path(str(image_path))
+                if isinstance(image_path, (str, Path))
+                else image_path
+                for image_path in images
+            ]
 
     def _check_extension_conflicts(self, config: SourceConfig) -> None:
         """检测配置扩展名与固定扩展名冲突或配置间重复，输出告警而非静默忽略。"""
@@ -273,9 +320,7 @@ class DataSourceManager:
             },
             "pdf": {
                 "enable_image_extract": config.pdf_source.enable_image_extract,
-                "min_avg_chars_per_page": (
-                    config.pdf_source.min_avg_chars_per_page
-                ),
+                "min_avg_chars_per_page": (config.pdf_source.min_avg_chars_per_page),
             },
             "text": {
                 "supported_extensions": config.text_source.extensions,
