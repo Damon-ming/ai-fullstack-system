@@ -152,6 +152,7 @@ class PGVectorStore(BaseVectorStore):
         table = self._table_name
         m = self.pgvector_params.hnsw_m
         ef = self.pgvector_params.hnsw_ef_construction
+        ef_search = self.pgvector_params.hnsw_ef_search
 
         # 参数范围校验
         if not (1 <= dim <= 4000):
@@ -160,6 +161,8 @@ class PGVectorStore(BaseVectorStore):
             raise ValueError(f"hnsw_m 超出合理范围: {m}")
         if not (1 <= ef <= 1000):
             raise ValueError(f"hnsw_ef_construction 超出合理范围: {ef}")
+        if not (1 <= ef_search <= 1000):
+            raise ValueError(f"hnsw_ef_search 超出合理范围: {ef_search}")
 
         ddl_statements = [
             "CREATE EXTENSION IF NOT EXISTS vector",
@@ -268,7 +271,7 @@ class PGVectorStore(BaseVectorStore):
         query_vector: list[float],
         k: int,
         metadata_filter: dict[str, Any] | None = None,
-        **kwargs,
+        **_,
     ) -> list[TextNode]:
 
         table = self._table_name
@@ -293,6 +296,13 @@ class PGVectorStore(BaseVectorStore):
 
         try:
             with self._engine.connect() as conn:
+                # 候选池不得小于本次 LIMIT；配置值作为召回下限使用。
+                # SET LOCAL 语义：仅对当前事务生效，避免污染连接池中的复用连接
+                ef_search = max(self.pgvector_params.hnsw_ef_search, k)
+                conn.execute(
+                    text("SELECT set_config('hnsw.ef_search', :ef_search, true)"),
+                    {"ef_search": str(ef_search)},
+                )
                 rows = conn.execute(text(sql), params).mappings().all()
 
             nodes = []
@@ -548,12 +558,12 @@ class PGVectorStore(BaseVectorStore):
         if not metadata_filter:
             return "", {}
 
-        clauses, params = self._build_metadata_clauses(metadata_filter)
+        clauses, params = self._build_metadata_clauses(metadata_filter, prefix="p")
         where_str = _SQL_AND.join(clauses)
         return f"WHERE {where_str}", params
 
     def _build_metadata_clauses(
-        self, metadata_filter: dict[str, Any], prefix: str = "p"
+        self, metadata_filter: dict[str, Any], prefix: str
     ) -> tuple[list[str], dict[str, Any]]:
         """递归构建 WHERE 子句列表（支持 $and / $or / $not）。"""
         clauses: list[str] = []

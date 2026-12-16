@@ -55,6 +55,7 @@ class PGVectorParams:
     pool_recycle: int
     hnsw_m: int
     hnsw_ef_construction: int
+    hnsw_ef_search: int
 
 
 @dataclass(frozen=True, kw_only=True)

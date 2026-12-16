@@ -15,3 +15,5 @@ pgvector:
   # pgvector HNSW 索引参数
   hnsw_m: 16
   hnsw_ef_construction: 240
+  # 查询时候选列表下限；实际取 max(本配置, 本次检索 k)。越大召回越高、查询越慢
+  hnsw_ef_search: 40
