@@ -247,6 +247,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         docs: list[Document] = []
         global_page_index = 0
         total_notes_count = 0
+        total_tables_count = 0
 
         for slide_idx, slide in enumerate(prs.slides):
             # 提取幻灯片文本
@@ -266,6 +267,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
             table_texts: list[str] = []
             if self._include_tables:
                 table_texts = self._extract_tables_from_shapes(slide.shapes)
+                total_tables_count += len(table_texts)
 
             # 提取图片 + OCR
             image_texts: list[str] = []
@@ -318,12 +320,13 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
             doc.metadata[TOTAL_PAGES] = total_pages
 
         self._stats["total_pages"] += total_pages
-        self._stats["total_tables"] += 0  # 表格已合并到文本
+        self._stats["total_tables"] += total_tables_count
         self._stats["total_notes"] += total_notes_count
 
         self.logger.info(
             f"[PptxDataSource] 读取成功 | file={file_name} | "
             f"slides={len(prs.slides)} | pages={total_pages} | "
-            f"notes={total_notes_count} | sha256={file_sha256[:8]}..."
+            f"tables={total_tables_count} | notes={total_notes_count} | "
+            f"sha256={file_sha256[:8]}..."
         )
         return docs
