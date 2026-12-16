@@ -479,7 +479,7 @@ class PGVectorStore(BaseVectorStore):
                 or_params.update(params)
 
             where_str = _SQL_OR.join(or_clauses)
-            sql = text(f"SELECT {_COL_ID}, {_COL_DOCUMENT}, {_COL_METADATA} FROM {table} WHERE {where_str}")  # nosec B608 — table 校验 + where_str 用 bind params
+            sql = text(f"SELECT {_COL_ID}, {_COL_DOCUMENT}, {_COL_METADATA} FROM {table} WHERE {where_str}")  
 
             with self._engine.connect() as conn:
                 rows = conn.execute(sql, or_params).mappings().all()
@@ -506,7 +506,7 @@ class PGVectorStore(BaseVectorStore):
 
         try:
             with self._engine.connect() as conn:
-                result = conn.execute(text(f"SELECT COUNT(*) FROM {self._table_name}"))  # nosec B608 — _table_name 经 _sanitize_identifier 校验
+                result = conn.execute(text(f"SELECT COUNT(*) FROM {self._table_name}"))  
                 return result.scalar_one()
         except Exception as e:
             self.logger.error(
@@ -516,12 +516,12 @@ class PGVectorStore(BaseVectorStore):
             )
             return 0
 
-    def has_documents(self, **kwargs) -> bool:
+    def has_documents(self, **_) -> bool:
         """用 EXISTS 判断是否有记录，避免空库时执行完整计数或检索。"""
         try:
             with self._engine.connect() as conn:
                 result = conn.execute(
-                    text(f"SELECT EXISTS (SELECT 1 FROM {self._table_name})")  # nosec B608 — _table_name 经 _sanitize_identifier 校验
+                    text(f"SELECT EXISTS (SELECT 1 FROM {self._table_name})")  
                 )
                 return bool(result.scalar_one())
         except Exception as e:
