@@ -52,6 +52,9 @@ _IDENTIFIER_PATTERN = re.compile(r"^[a-zA-Z_]\w*$", re.ASCII)
 _SQL_AND = " AND "
 _SQL_OR = " OR "
 
+# 单条多行 INSERT 的最大行数，避免 SQL 语句和参数数量过大
+_INSERT_BATCH_SIZE = 500
+
 
 def _sanitize_identifier(name: str, context: str) -> str:
     """校验 SQL 标识符（表名/字段名），仅允许 [a-zA-Z_][a-zA-Z0-9_]*。"""
@@ -222,18 +225,32 @@ class PGVectorStore(BaseVectorStore):
             if self.params.shared_params.embedding_dimension > 2000
             else "vector"
         )
-        # ON CONFLICT DO NOTHING：chunk_id 确定性生成，重复入库时幂等跳过，
-        # 避免主键冲突导致整批插入回滚（启动重建 / 去重击穿场景）
-        insert_sql = (
-            f"INSERT INTO {table} (id, document, metadata, embedding) "  # nosec B608 — table 经 _sanitize_identifier 白名单校验
-            f"VALUES (:id, :document, CAST(:metadata AS JSONB), CAST(:embedding AS {vector_type})) "
-            "ON CONFLICT (id) DO NOTHING"
+
+        insert_sql_prefix = (
+            f"INSERT INTO {table} (id, document, metadata, embedding) VALUES "
         )
+        insert_sql_suffix = " ON CONFLICT (id) DO NOTHING"
 
         try:
             with self._engine.connect() as conn:
-                for row in rows:
-                    conn.execute(text(insert_sql), row)
+                for start in range(0, len(rows), _INSERT_BATCH_SIZE):
+                    batch = rows[start : start + _INSERT_BATCH_SIZE]
+                    value_clauses: list[str] = []
+                    params: dict[str, Any] = {}
+                    for index, row in enumerate(batch):
+                        value_clauses.append(
+                            f"(:id_{index}, :document_{index}, "
+                            f"CAST(:metadata_{index} AS JSONB), "
+                            f"CAST(:embedding_{index} AS {vector_type}))"
+                        )
+                        params[f"id_{index}"] = row["id"]
+                        params[f"document_{index}"] = row["document"]
+                        params[f"metadata_{index}"] = row["metadata"]
+                        params[f"embedding_{index}"] = row["embedding"]
+                    insert_sql = (
+                        insert_sql_prefix + ", ".join(value_clauses) + insert_sql_suffix
+                    )
+                    conn.execute(text(insert_sql), params)
                 conn.commit()
         except Exception as e:
             self.logger.error(
