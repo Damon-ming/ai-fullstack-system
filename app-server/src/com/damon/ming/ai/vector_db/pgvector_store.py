@@ -55,6 +55,12 @@ _SQL_OR = " OR "
 # 单条多行 INSERT 的最大行数，避免 SQL 语句和参数数量过大
 _INSERT_BATCH_SIZE = 500
 
+# 向量表列名常量
+_COL_ID = "id"
+_COL_DOCUMENT = "document"
+_COL_METADATA = "metadata"
+_COL_EMBEDDING = "embedding"
+
 
 def _sanitize_identifier(name: str, context: str) -> str:
     """校验 SQL 标识符（表名/字段名），仅允许 [a-zA-Z_][a-zA-Z0-9_]*。"""
@@ -168,20 +174,20 @@ class PGVectorStore(BaseVectorStore):
             "CREATE EXTENSION IF NOT EXISTS vector",
             (
                 f"CREATE TABLE IF NOT EXISTS {table} ("
-                "  id        TEXT PRIMARY KEY,"
-                "  document  TEXT NOT NULL,"
-                "  metadata  JSONB NOT NULL DEFAULT '{}'::jsonb,"
-                f"  embedding {vector_type}({dim}) NOT NULL"
+                f"  {_COL_ID}        TEXT PRIMARY KEY,"
+                f"  {_COL_DOCUMENT}  TEXT NOT NULL,"
+                f"  {_COL_METADATA}  JSONB NOT NULL DEFAULT '{{}}' ::jsonb,"
+                f"  {_COL_EMBEDDING} {vector_type}({dim}) NOT NULL"
                 ")"
             ),
             (
                 f"CREATE INDEX IF NOT EXISTS {table}_embedding_idx"
-                f"  ON {table} USING hnsw (embedding {vector_ops})"
+                f"  ON {table} USING hnsw ({_COL_EMBEDDING} {vector_ops})"
                 f"  WITH (m = {m}, ef_construction = {ef})"
             ),
             (
                 f"CREATE INDEX IF NOT EXISTS {table}_metadata_idx"
-                f"  ON {table} USING gin (metadata)"
+                f"  ON {table} USING gin ({_COL_METADATA})"
             ),
         ]
 
@@ -213,12 +219,12 @@ class PGVectorStore(BaseVectorStore):
             ids.append(node_id)
             rows.append(
                 {
-                    "id": node_id,
-                    "document": node.text,
-                    "metadata": to_json(
+                    _COL_ID: node_id,
+                    _COL_DOCUMENT: node.text,
+                    _COL_METADATA: to_json(
                         node.metadata, ensure_ascii=False, compact=False
                     ),
-                    "embedding": str(embedding),
+                    _COL_EMBEDDING: str(embedding),
                 }
             )
 
@@ -230,7 +236,7 @@ class PGVectorStore(BaseVectorStore):
         )
 
         insert_sql_prefix = (
-            f"INSERT INTO {table} (id, document, metadata, embedding) VALUES "
+            f"INSERT INTO {table} ({_COL_ID}, {_COL_DOCUMENT}, {_COL_METADATA}, {_COL_EMBEDDING}) VALUES "
         )
         insert_sql_suffix = " ON CONFLICT (id) DO NOTHING"
 
@@ -242,14 +248,14 @@ class PGVectorStore(BaseVectorStore):
                     params: dict[str, Any] = {}
                     for index, row in enumerate(batch):
                         value_clauses.append(
-                            f"(:id_{index}, :document_{index}, "
-                            f"CAST(:metadata_{index} AS JSONB), "
-                            f"CAST(:embedding_{index} AS {vector_type}))"
+                            f"(:{_COL_ID}_{index}, :{_COL_DOCUMENT}_{index}, "
+                            f"CAST(:{_COL_METADATA}_{index} AS JSONB), "
+                            f"CAST(:{_COL_EMBEDDING}_{index} AS {vector_type}))"
                         )
-                        params[f"id_{index}"] = row["id"]
-                        params[f"document_{index}"] = row["document"]
-                        params[f"metadata_{index}"] = row["metadata"]
-                        params[f"embedding_{index}"] = row["embedding"]
+                        params[f"{_COL_ID}_{index}"] = row[_COL_ID]
+                        params[f"{_COL_DOCUMENT}_{index}"] = row[_COL_DOCUMENT]
+                        params[f"{_COL_METADATA}_{index}"] = row[_COL_METADATA]
+                        params[f"{_COL_EMBEDDING}_{index}"] = row[_COL_EMBEDDING]
                     insert_sql = (
                         insert_sql_prefix + ", ".join(value_clauses) + insert_sql_suffix
                     )
@@ -284,10 +290,10 @@ class PGVectorStore(BaseVectorStore):
 
         where_clause, where_params = self._build_metadata_filter(metadata_filter)
         sql = (
-            f"SELECT id, document, metadata, embedding <=> CAST(:vec AS {vector_type}) AS distance "
+            f"SELECT {_COL_ID}, {_COL_DOCUMENT}, {_COL_METADATA}, {_COL_EMBEDDING} <=> CAST(:vec AS {vector_type}) AS distance "
             f"FROM {table} "
             f"{where_clause} "  # nosec B608 — where_clause 用 bind params
-            f"ORDER BY embedding <=> CAST(:vec AS {vector_type}) "
+            f"ORDER BY {_COL_EMBEDDING} <=> CAST(:vec AS {vector_type}) "
             "LIMIT :limit"
         )
 
@@ -308,10 +314,10 @@ class PGVectorStore(BaseVectorStore):
             nodes = []
             for row in rows:
                 distance = row["distance"]
-                metadata = row["metadata"]
+                metadata = row[_COL_METADATA]
                 node = TextNode(
-                    id_=row["id"],
-                    text=row["document"],
+                    id_=row[_COL_ID],
+                    text=row[_COL_DOCUMENT],
                     metadata=json.loads(metadata)
                     if isinstance(metadata, str)
                     else metadata,
@@ -327,7 +333,7 @@ class PGVectorStore(BaseVectorStore):
             )
             return []
 
-    def delete_by_metadata(self, metadata_filter: dict[str, Any], **kwargs) -> int:
+    def delete_by_metadata(self, metadata_filter: dict[str, Any], **_) -> int:
         """按元数据删除匹配文档，返回删除数量。
 
         使用 DELETE ... RETURNING 合并为单次查询。
@@ -341,7 +347,7 @@ class PGVectorStore(BaseVectorStore):
 
         try:
             with self._engine.connect() as conn:
-                delete_sql = f"DELETE FROM {table} {where_clause} RETURNING id"  # nosec B608 — table 校验 + where_clause 用 bind params
+                delete_sql = f"DELETE FROM {table} {where_clause} RETURNING id"
                 rows = conn.execute(text(delete_sql), where_params).fetchall()
                 conn.commit()
 
@@ -363,8 +369,8 @@ class PGVectorStore(BaseVectorStore):
         """通用 metadata 更新，支持按 metadata 条件更新或移除字段。"""
         vector_table = table(
             self._table_name,
-            column("id"),
-            column("metadata", JSONB),
+            column(_COL_ID),
+            column(_COL_METADATA, JSONB),
         )
         metadata_column = vector_table.c.metadata
         metadata_expr = metadata_column
@@ -380,7 +386,7 @@ class PGVectorStore(BaseVectorStore):
         )
         try:
             with self._engine.connect() as conn:
-                rows = conn.execute(statement).fetchall()  # nosec B608 — SQLAlchemy Core 表达式；表名已由 _sanitize_identifier 白名单校验
+                rows = conn.execute(statement).fetchall()
                 conn.commit()
             return len(rows)
         except Exception as e:
@@ -391,26 +397,24 @@ class PGVectorStore(BaseVectorStore):
             )
             raise RuntimeError(f"向量库 metadata 更新失败: {type(e).__name__}") from e
 
-    def get_by_metadata(
-        self, metadata_filter: dict[str, Any], **kwargs
-    ) -> list[TextNode]:
+    def get_by_metadata(self, metadata_filter: dict[str, Any], **_) -> list[TextNode]:
         """按元数据查询。不缓存：调用方（ingest 去重、constructor）可能修改返回节点。"""
 
         table = self._table_name
         where_clause, where_params = self._build_metadata_filter(metadata_filter)
 
         try:
-            sql = text(f"SELECT id, document, metadata FROM {table} {where_clause}")  # nosec B608 — table 校验 + where_clause 用 bind params
+            sql = text(f"SELECT {_COL_ID}, {_COL_DOCUMENT}, {_COL_METADATA} FROM {table} {where_clause}")
             with self._engine.connect() as conn:
                 rows = conn.execute(sql, where_params).mappings().all()
 
             return [
                 TextNode(
-                    id_=row["id"],
-                    text=row["document"],
-                    metadata=json.loads(row["metadata"])
-                    if isinstance(row["metadata"], str)
-                    else row["metadata"],
+                    id_=row[_COL_ID],
+                    text=row[_COL_DOCUMENT],
+                    metadata=json.loads(row[_COL_METADATA])
+                    if isinstance(row[_COL_METADATA], str)
+                    else row[_COL_METADATA],
                 )
                 for row in rows
             ]
@@ -432,7 +436,7 @@ class PGVectorStore(BaseVectorStore):
         table = self._table_name
         try:
             sql = text(
-                f"SELECT DISTINCT metadata->>:metadata_key AS value FROM {table} "  # nosec B608 — table 经 _sanitize_identifier 校验
+                f"SELECT DISTINCT metadata->>:metadata_key AS value FROM {table} "
                 "WHERE metadata ? :metadata_key"
             )
             with self._engine.connect() as conn:
@@ -450,7 +454,7 @@ class PGVectorStore(BaseVectorStore):
     def get_by_metadata_batch(
         self,
         filters: list[dict[str, Any]],
-        **kwargs,
+        **_,
     ) -> list[TextNode]:
         """批量元数据查询（OR 语义：匹配任意一个 filter 的文档）。
 
@@ -475,18 +479,18 @@ class PGVectorStore(BaseVectorStore):
                 or_params.update(params)
 
             where_str = _SQL_OR.join(or_clauses)
-            sql = text(f"SELECT id, document, metadata FROM {table} WHERE {where_str}")  # nosec B608 — table 校验 + where_str 用 bind params
+            sql = text(f"SELECT {_COL_ID}, {_COL_DOCUMENT}, {_COL_METADATA} FROM {table} WHERE {where_str}")  # nosec B608 — table 校验 + where_str 用 bind params
 
             with self._engine.connect() as conn:
                 rows = conn.execute(sql, or_params).mappings().all()
 
             return [
                 TextNode(
-                    id_=row["id"],
-                    text=row["document"],
-                    metadata=json.loads(row["metadata"])
-                    if isinstance(row["metadata"], str)
-                    else row["metadata"],
+                    id_=row[_COL_ID],
+                    text=row[_COL_DOCUMENT],
+                    metadata=json.loads(row[_COL_METADATA])
+                    if isinstance(row[_COL_METADATA], str)
+                    else row[_COL_METADATA],
                 )
                 for row in rows
             ]
@@ -498,7 +502,7 @@ class PGVectorStore(BaseVectorStore):
             )
             return []
 
-    def count(self, **kwargs) -> int:
+    def count(self, **_) -> int:
 
         try:
             with self._engine.connect() as conn:
