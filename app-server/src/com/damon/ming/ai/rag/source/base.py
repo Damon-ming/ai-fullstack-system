@@ -6,7 +6,6 @@ BaseDataSource 定义统一接口；
 LocalDirectoryDataSource 收拢各本地数据源重复的初始化、文件校验、统计和日志骨架。
 """
 
-import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -14,6 +13,9 @@ from pathlib import Path
 from llama_index.core import Document
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_file
+
+# 解析产物（PDF/DOCX/PPTX 内嵌图片）的统一目录名
+IMAGES_DIR_NAME = "images"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -65,8 +67,10 @@ class LocalDirectoryDataSource(BaseDataSource):
         self._stats = self._build_stats(0)
 
     def _ensure_dir_exists(self) -> None:
-        if not os.path.exists(self.folder_path):
-            os.makedirs(self.folder_path)
+        path = Path(self.folder_path)
+        existed = path.exists()
+        path.mkdir(parents=True, exist_ok=True)
+        if not existed:
             self.logger.info(f"[{self._log_tag}] 创建知识库目录: {self.folder_path}")
 
     @staticmethod

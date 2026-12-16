@@ -36,7 +36,10 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
+from src.com.damon.ming.ai.rag.source.base import (
+    IMAGES_DIR_NAME,
+    LocalDirectoryDataSource,
+)
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
 
 # 匹配 Word 内置标题样式的正则：Heading 1 ~ Heading 9
@@ -66,7 +69,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         vlm_model: str | None = None,
     ):
         super().__init__(folder_path)
-        self._images_dir = os.path.join(folder_path, "images")
+        self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
         self.enable_image_extract = enable_image_extract
         self.vlm_model = vlm_model
 

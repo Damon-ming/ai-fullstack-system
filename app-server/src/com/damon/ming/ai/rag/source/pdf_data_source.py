@@ -11,7 +11,10 @@ import os
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import TOTAL_PAGES
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
+from src.com.damon.ming.ai.rag.source.base import (
+    IMAGES_DIR_NAME,
+    LocalDirectoryDataSource,
+)
 from src.com.damon.ming.ai.rag.source.pdf import route_pdf_parser
 
 
@@ -45,7 +48,7 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         self.min_avg_chars_per_page = min_avg_chars_per_page
         self.enable_image_extract = enable_image_extract
         self.vlm_model = vlm_model
-        self._images_dir = os.path.join(folder_path, "images")
+        self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 PDF —— 自动路由到对应解析器"""

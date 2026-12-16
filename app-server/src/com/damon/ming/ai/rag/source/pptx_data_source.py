@@ -35,7 +35,10 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
+from src.com.damon.ming.ai.rag.source.base import (
+    IMAGES_DIR_NAME,
+    LocalDirectoryDataSource,
+)
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
 
 # 可 OCR 的图片 content_type 到扩展名映射；其他嵌入对象（音视频、矢量图等）跳过
@@ -76,7 +79,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         vlm_model: str | None = None,
     ):
         super().__init__(folder_path)
-        self._images_dir = os.path.join(folder_path, "images")
+        self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
         self.vlm_model = vlm_model
 
         self._include_tables = include_tables

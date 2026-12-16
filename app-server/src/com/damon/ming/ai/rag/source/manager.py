@@ -14,6 +14,7 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import SourceConfig, resolve_source
 from src.com.damon.ming.ai.rag.source.base import (
+    IMAGES_DIR_NAME,
     BaseDataSource,
     SourceLoadError,
     SourceLoadResult,
@@ -72,7 +73,7 @@ class DataSourceManager:
             directory_names[:] = [
                 directory_name
                 for directory_name in directory_names
-                if directory_name.lower() != "images"
+                if directory_name.lower() != IMAGES_DIR_NAME
             ]
             file_paths.extend(str(Path(root) / file_name) for file_name in file_names)
         # os.walk 顺序依赖文件系统；排序保证扫描、分块和向量顺序可复现。
