@@ -37,10 +37,12 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
+        min_avg_chars_per_page: int,
         enable_image_extract: bool = False,
         vlm_model: str | None = None,
     ):
         super().__init__(folder_path)
+        self.min_avg_chars_per_page = min_avg_chars_per_page
         self.enable_image_extract = enable_image_extract
         self.vlm_model = vlm_model
         self._images_dir = os.path.join(folder_path, "images")
@@ -54,6 +56,7 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
             images_dir=self._images_dir,
             enable_image_extract=self.enable_image_extract,
             vlm_model=self.vlm_model,
+            min_avg_chars_per_page=self.min_avg_chars_per_page,
         )
 
         self.logger.debug(

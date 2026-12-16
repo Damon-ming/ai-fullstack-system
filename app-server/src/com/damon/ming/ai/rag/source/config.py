@@ -101,6 +101,9 @@ class SourceConfigParser:
                 enable_image_extract=cls._required_bool(
                     pdf_section, "enable_image_extract", "pdf_source"
                 ),
+                min_avg_chars_per_page=cls._required_positive_int(
+                    pdf_section, "min_avg_chars_per_page", "pdf_source"
+                ),
             ),
             doc_source=DocSourceParams(
                 include_tables=cls._required_bool(

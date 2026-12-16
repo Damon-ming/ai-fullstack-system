@@ -16,26 +16,27 @@ from src.com.damon.ming.ai.rag.source.pdf.base_pdf import BasePdfParser
 from src.com.damon.ming.ai.rag.source.pdf.scanned_pdf import ScannedPdfParser
 from src.com.damon.ming.ai.rag.source.pdf.text_pdf import TextPdfParser
 
-# 有可选中文字时，文字占比超过此阈值走文本路径
-_TEXT_RATIO_THRESHOLD = 0.5
-
 
 def route_pdf_parser(
     file_path: str,
     images_dir: str,
+    *,
+    min_avg_chars_per_page: int,
     enable_image_extract: bool = False,
     vlm_model: str | None = None,
 ) -> BasePdfParser:
     """根据 PDF 特征路由到对应的解析器。
 
     检测逻辑：
-      - 采样前 5 页，计算文字字符数 / 页面面积
-      - 超过阈值 → 文本 PDF
+      - 采样前 5 页，统计每页可提取文字的字符数
+      - 平均每页字符数超过阈值 → 文本 PDF
       - 否则 → 扫描件 PDF
 
     新增解析策略只需在此函数中追加 elif 分支。
     """
-    if _has_selectable_text(file_path):
+    if min_avg_chars_per_page <= 0:
+        raise ValueError("min_avg_chars_per_page 必须是正整数")
+    if _has_selectable_text(file_path, min_avg_chars_per_page):
         return TextPdfParser(
             images_dir=images_dir,
             enable_image_extract=enable_image_extract,
@@ -47,10 +48,10 @@ def route_pdf_parser(
     )
 
 
-def _has_selectable_text(file_path: str) -> bool:
+def _has_selectable_text(file_path: str, min_avg_chars_per_page: int) -> bool:
     """检测 PDF 是否有可选中文字层。
 
-    采样前 5 页，检查每页提取的文字是否超过阈值。
+    采样前 5 页，统计平均每页可提取字符数是否超过阈值。
     """
     try:
         with pymupdf.open(file_path) as doc:
@@ -64,9 +65,8 @@ def _has_selectable_text(file_path: str) -> bool:
                 text = page.get_text()
                 text_chars += len(text.strip())
 
-        # 平均每页至少 50 个字符才算有可选中文字
         avg_chars_per_page = text_chars / sample_pages
-        return avg_chars_per_page > 50
+        return avg_chars_per_page > min_avg_chars_per_page
 
     except Exception:
         return False

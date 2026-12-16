@@ -56,6 +56,9 @@ class PdfSourceParams:
     # 是否从文本型 PDF 的嵌入图片中提取文字
     enable_image_extract: bool
 
+    # 采样前 5 页的平均每页可提取字符数超过此阈值时，判定为文本型 PDF
+    min_avg_chars_per_page: int
+
 
 @dataclass(frozen=True, kw_only=True)
 class DocSourceParams:
