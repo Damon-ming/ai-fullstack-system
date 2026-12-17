@@ -15,7 +15,6 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_PATH,
     FILE_SHA256,
     PAGE,
-    PAGE_INDEX,
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
@@ -102,7 +101,6 @@ class ScannedPdfParser(BasePdfParser):
                             FILE_SHA256: file_sha256,
                             SOURCE_REF_ID: file_sha256,
                             PAGE: page_no,
-                            PAGE_INDEX: page_idx,
                             TOTAL_PAGES: total_page_count,
                             "images": image_paths,
                             "parse_method": "ocr",

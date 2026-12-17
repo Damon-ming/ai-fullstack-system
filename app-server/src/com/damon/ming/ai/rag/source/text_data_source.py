@@ -22,7 +22,6 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_SHA256,
     LINE_START,
     PAGE,
-    PAGE_INDEX,
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
@@ -83,7 +82,6 @@ class LocalTextDataSource(LocalDirectoryDataSource):
                     FILE_SHA256: file_sha256,
                     SOURCE_REF_ID: file_sha256,
                     PAGE: 1,
-                    PAGE_INDEX: 0,
                     TOTAL_PAGES: 1,
                     LINE_START: line_start,
                 },

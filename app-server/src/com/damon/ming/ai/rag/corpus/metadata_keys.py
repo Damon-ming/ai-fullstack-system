@@ -17,7 +17,6 @@ TOTAL_CHUNKS_IN_SECTION = "total_chunks_in_section"  # 所属章节的 chunk 总
 
 # 页面定位；非分页格式也可把批次或预分块视为一页。
 PAGE = "page"  # 数据源页号，从 1 开始。
-PAGE_INDEX = "page_index"  # 数据源页面排序序号，从 0 开始。
 PAGE_START = "page_start"  # chunk 覆盖的起始页号。
 PAGE_END = "page_end"  # chunk 覆盖的末页页号。
 TOTAL_PAGES = "total_pages"  # 文件在数据源中的总页数或总批次数。

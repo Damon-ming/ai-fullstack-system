@@ -15,7 +15,7 @@ HTML 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - html_source.include_links: 是否保留超链接 URL
   - html_source.include_tables: 是否提取 HTML 表格
 
-page 语义：整个 HTML 文件为一页（PAGE=1，PAGE_INDEX=0）。
+page 语义：整个 HTML 文件为一页（PAGE=1）。
 """
 
 import os
@@ -28,7 +28,6 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_PATH,
     FILE_SHA256,
     PAGE,
-    PAGE_INDEX,
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
@@ -397,7 +396,6 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
                     FILE_SHA256: file_sha256,
                     SOURCE_REF_ID: file_sha256,
                     PAGE: 1,
-                    PAGE_INDEX: 0,
                     TOTAL_PAGES: 1,
                     "heading_level": heading_level,
                 },

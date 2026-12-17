@@ -27,7 +27,6 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     LINE_START,
     PAGE,
     PAGE_END,
-    PAGE_INDEX,
     PAGE_START,
     RECONSTRUCTION_SKIP_CHARS,
     SECTION_GROUP,
@@ -128,7 +127,7 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
         sep_len = len(sep)
 
         for file_sha256, page_doc_list in file_groups.items():
-            page_doc_list.sort(key=lambda x: x.metadata[PAGE_INDEX])
+            page_doc_list.sort(key=lambda x: x.metadata[PAGE])
             has_headings = any(
                 _MARKDOWN_HEADING_RE.search(page_doc.text) for page_doc in page_doc_list
             )
@@ -136,7 +135,7 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
             for page_doc in page_doc_list:
                 group = page_doc.metadata.get(SECTION_GROUP)
                 if group is None and not has_headings:
-                    group = f"page:{page_doc.metadata[PAGE_INDEX]}"
+                    group = f"page:{page_doc.metadata[PAGE] - 1}"
                 logical_groups[group].append(page_doc)
 
             for group, group_docs in logical_groups.items():

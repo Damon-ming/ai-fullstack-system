@@ -23,7 +23,6 @@ from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_PATH,
     FILE_SHA256,
     PAGE,
-    PAGE_INDEX,
     ROW_END,
     ROW_START,
     SECTION_GROUP,
@@ -114,7 +113,6 @@ class LocalCsvDataSource(LocalDirectoryDataSource):
                     SOURCE_REF_ID: file_sha256,
                     # 与 PDF/MD 对齐：每个 batch = 一"页"
                     PAGE: page_index + 1,
-                    PAGE_INDEX: page_index,
                     # CSV 特有：原始行号回溯
                     ROW_START: row_start,
                     ROW_END: row_end,
