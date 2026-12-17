@@ -174,7 +174,7 @@ def _ocr_extract(image_path: str) -> str:
 def _vlm_describe(image_path: str, model_name: str) -> str:
     """VLM 生成图片描述。"""
     try:
-        # todo 需要改
+         # todo 需要改
         import ollama
 
         with open(image_path, "rb") as f:

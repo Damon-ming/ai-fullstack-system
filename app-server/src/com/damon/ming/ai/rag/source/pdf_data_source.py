@@ -67,7 +67,11 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
             f"parser={type(parser).__name__}"
         )
 
-        docs = parser.parse(file_path)
+        try:
+            docs = parser.parse(file_path)
+        finally:
+            # 路由阶段打开的 doc 句柄由本层统一关闭，避免泄漏
+            parser.close()
 
         page_count = max(
             (d.metadata.get(TOTAL_PAGES, 1) for d in docs),

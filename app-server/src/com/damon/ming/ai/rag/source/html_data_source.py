@@ -143,7 +143,7 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
             return decode_text(f.read())
 
     @staticmethod
-    def _is_within_main_content(elem: Tag) -> bool:
+    def _is_within_main_content(elem: "Tag") -> bool:
         """判断元素是否位于正文容器内（用于保留 article 内部的 header）。"""
         from bs4 import Tag
 
@@ -160,7 +160,7 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
         return False
 
     @classmethod
-    def _remove_non_content_elements(cls, soup: BeautifulSoup) -> None:
+    def _remove_non_content_elements(cls, soup: "BeautifulSoup") -> None:
         """移除非内容元素（script, style, nav, footer 等）。
 
         正文容器内的 header 保留（常见于 article > header > h1）。
@@ -180,7 +180,7 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
             comment.extract()
 
     @staticmethod
-    def _extract_main_content(soup: BeautifulSoup) -> Tag:
+    def _extract_main_content(soup: "BeautifulSoup") -> "Tag":
         """智能提取正文容器。
 
         优先从语义标签查找，否则回退到 body。
@@ -196,7 +196,7 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
 
         return soup
 
-    def _extract_tables_from_soup(self, content_elem: Tag) -> list[str]:
+    def _extract_tables_from_soup(self, content_elem: "Tag") -> list[str]:
         """从 HTML 元素中提取表格，格式化为 Markdown 表格。"""
         tables: list[str] = []
         for table_elem in content_elem.find_all("table"):
@@ -223,7 +223,7 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
 
         return tables
 
-    def _element_to_text(self, elem: Tag) -> tuple[str, int | None]:
+    def _element_to_text(self, elem: "Tag") -> tuple[str, int | None]:
         """将 HTML 元素转为结构化文本（按 DOM 树递归，每个节点只处理一次）。
 
         Returns:
@@ -241,7 +241,7 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
     def _normalize_inline_text(text: str) -> str:
         return re.sub(r"\s+", " ", text.replace("\xa0", " "))
 
-    def _inline_text(self, elem: Tag) -> str:
+    def _inline_text(self, elem: "Tag") -> str:
         """提取元素的内联文本，处理链接、图片和换行。"""
         text = "".join(self._render_inline(child) for child in elem.children)
         text = re.sub(r"[ \t]+", " ", text)
