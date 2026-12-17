@@ -91,15 +91,15 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     continue
 
                 batch_rows: list[list[str]] = []
-                sheet_row_count = 0
+                last_valid_row = 1  # 表头是第1行
+                data_row_count = 0  # 实际有数据的行数
+                has_data = False
 
-                def flush_batch() -> None:
+                def flush_batch(row_start: int, row_end: int) -> None:
                     nonlocal global_page_index, batch_rows
                     if not batch_rows:
                         return
                     table_text = format_markdown_table(headers, batch_rows)
-                    row_start = sheet_row_count - len(batch_rows) + 1
-                    row_end = sheet_row_count
                     docs.append(
                         Document(
                             text=table_text,
@@ -120,28 +120,38 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     global_page_index += 1
                     batch_rows = []
 
-                for row_values in rows_iter:
+                for physical_row_num, row_values in enumerate(
+                    rows_iter, start=2
+                ):  # start=2 因为表头是第1行
                     row_cells = self._trim_trailing_empty(
                         [self._cell_to_text(cell) for cell in row_values]
                     )
                     if not row_cells:
+                        # 空行跳过，保持物理行号连续
                         continue
-                    batch_rows.append(row_cells)
-                    sheet_row_count += 1
-                    if len(batch_rows) >= self._batch_rows:
-                        flush_batch()
-                flush_batch()
 
-                if sheet_row_count:
+                    batch_rows.append(row_cells)
+                    last_valid_row = physical_row_num
+                    data_row_count += 1
+                    has_data = True
+
+                    if len(batch_rows) >= self._batch_rows:
+                        flush_batch(
+                            last_valid_row - len(batch_rows) + 1, last_valid_row
+                        )
+
+                # 处理最后一批
+                if batch_rows:
+                    flush_batch(last_valid_row - len(batch_rows) + 1, last_valid_row)
+
+                if has_data:
                     total_sheets += 1
-                total_rows_all += sheet_row_count
+                total_rows_all += data_row_count
         finally:
             workbook.close()
 
         if not docs:
-            self.logger.warning(
-                f"[XlsxDataSource] 空文件/无有效 sheet: {file_name}"
-            )
+            self.logger.warning(f"[XlsxDataSource] 空文件/无有效 sheet: {file_name}")
             return []
 
         total_pages = global_page_index

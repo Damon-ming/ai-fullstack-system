@@ -51,10 +51,7 @@ export function useChatReferenceDisplayHook() {
     if (location?.path) {
       locationParts.push(location.path);
     } else if (location && typeof location.start === "number") {
-      const start =
-        location.type === "slide" || location.type === "row"
-          ? location.start + 1
-          : location.start;
+      const start = location.start;
       switch (location.type) {
         case "page":
           locationParts.push(t("referenceLocation.page", { start }));
