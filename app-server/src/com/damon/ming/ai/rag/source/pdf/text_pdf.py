@@ -105,6 +105,11 @@ class TextPdfParser(BasePdfParser):
                         image_paths.append(img_path)
 
                 full_text = (page_text + image_text).strip()
+                if not full_text:
+                    self.logger.debug(
+                        f"[TextPdf] 跳过空页面 | file={file_name} | page={page_no}"
+                    )
+                    continue
 
                 doc_item = Document(
                     text=full_text,
@@ -131,7 +136,7 @@ class TextPdfParser(BasePdfParser):
             self.logger.exception(
                 f"[TextPdf] 解析失败 | file={file_name} | error={e!s}"
             )
-            return []
+            raise
         finally:
             if owned_doc and doc is not None:
                 doc.close()

@@ -126,7 +126,7 @@ class ScannedPdfParser(BasePdfParser):
             self.logger.exception(
                 f"[ScannedPdf] 解析失败 | file={file_name} | error={e!s}"
             )
-            return []
+            raise
         finally:
             if owned_doc and doc is not None:
                 doc.close()
