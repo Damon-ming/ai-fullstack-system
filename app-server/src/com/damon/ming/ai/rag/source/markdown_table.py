@@ -2,10 +2,14 @@
 
 
 def escape_markdown_cell(value: object) -> str:
-    """转义单元格文本，避免 | 和换行破坏 Markdown 表格结构。"""
+    """转义单元格文本，避免 | 、反斜杠和换行破坏 Markdown 表格结构。
+
+    转义顺序：先转义反斜杠，再转义竖线，避免已存在的 "\\|" 被二次插入反斜杠。
+    """
     if value is None:
         return ""
     text = str(value)
+    text = text.replace("\\", "\\\\")
     text = text.replace("|", "\\|")
     return text.replace("\r\n", "<br>").replace("\n", "<br>").replace("\r", "<br>")
 

@@ -8,7 +8,7 @@ class TextSourceParams:
     """文本数据源配置（纯数据类）。"""
 
     # 支持的文件扩展名（带点号，小写）
-    extensions: set[str]
+    extensions: frozenset[str]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -32,7 +32,7 @@ class ImageSourceParams:
     """独立图片数据源配置。"""
 
     # 支持的图片文件扩展名（带点号，小写）
-    extensions: set[str]
+    extensions: frozenset[str]
 
 
 @dataclass(frozen=True, kw_only=True)

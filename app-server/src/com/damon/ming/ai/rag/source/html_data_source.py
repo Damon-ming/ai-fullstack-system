@@ -18,6 +18,8 @@ HTML 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
 page 语义：整个 HTML 文件为一页（PAGE=1）。
 """
 
+from __future__ import annotations
+
 import os
 import re
 from typing import TYPE_CHECKING

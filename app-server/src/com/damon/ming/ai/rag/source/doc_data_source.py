@@ -17,6 +17,8 @@ DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
 page 语义：按 page break 分页，每个正文页对应一个 Document。
 """
 
+from __future__ import annotations
+
 import os
 import re
 from pathlib import Path

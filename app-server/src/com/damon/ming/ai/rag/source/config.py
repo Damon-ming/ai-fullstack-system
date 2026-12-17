@@ -136,9 +136,7 @@ class SourceConfigParser:
         return config
 
     @classmethod
-    def _parse_extensions(
-        cls, section: dict, section_name: str, *, allow_empty: bool = False
-    ) -> set[str]:
+    def _parse_extensions(cls, section: dict, section_name: str) -> frozenset[str]:
         raw = cls._required_value(section, "extensions", section_name)
         if not isinstance(raw, list) or not all(
             isinstance(extension, str) for extension in raw
@@ -152,9 +150,9 @@ class SourceConfigParser:
                     f"{section_name}.extensions 必须是带点号的扩展名: {item!r}"
                 )
             extensions.add(extension)
-        if not extensions and not allow_empty:
+        if not extensions:
             raise ValueError(f"{section_name}.extensions 不能为空")
-        return extensions
+        return frozenset(extensions)
 
     @staticmethod
     def _required_section(parent: dict, key: str) -> dict:
