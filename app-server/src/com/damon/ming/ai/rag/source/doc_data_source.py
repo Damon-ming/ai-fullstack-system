@@ -170,8 +170,8 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # ── 统一遍历 body 段落，同时处理分页、文本和图片 ──────────────
         from docx.oxml.ns import qn
 
-        body_paragraphs = list(doc.element.body.iter(qn("w:p")))
-        if not body_paragraphs:
+        body_element = doc.element.body
+        if not list(body_element.iter(qn("w:p"))):
             self.logger.warning(f"[DocDataSource] 空文档: {file_name}")
             return []
 
@@ -187,15 +187,28 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             self.logger.warning(f"[DocDataSource] 空文档: {file_name}")
             return []
 
-        # 构建段落索引到页号的映射，并收集分页符位置
+        # 构建"段落索引 -> 页号"映射，并收集分页符位置。
+        # 索引口径统一为 body 顶层段落（即 doc.paragraphs），与 _extract_paragraphs
+        # 返回的 paragraphs 等长同序；表格内段落归入其前最近的顶层段落，避免递归
+        # iter(w:p) 造成索引错位导致丢页/页码偏移。
         page_by_paragraph: dict[int, int] = {}
+        body_index_to_top: dict[int, int] = {}
         page_break_indices: set[int] = set()
         current_page = 1
+        top_level_index = -1  # 当前最近的顶层段落索引（body 直接子 w:p）
+        body_para_index = -1  # body 递归顺序索引（含表格内段落）
 
-        for paragraph_index, paragraph in enumerate(body_paragraphs):
-            page_by_paragraph[paragraph_index] = current_page
-            if 'w:type="page"' in paragraph.xml:
-                page_break_indices.add(paragraph_index)
+        for element in body_element.iter():
+            tag = element.tag
+            if not isinstance(tag, str) or tag != qn("w:p"):
+                continue
+            body_para_index += 1
+            if element.getparent() is body_element:
+                top_level_index += 1
+                page_by_paragraph[top_level_index] = current_page
+            body_index_to_top[body_para_index] = top_level_index
+            if 'w:type="page"' in element.xml:
+                page_break_indices.add(top_level_index)
                 current_page += 1
 
         # 按 page break 分组段落
@@ -239,11 +252,14 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 img_text = extract_image_text(img_path, self.vlm_model)
                 if img_text:
                     image_texts.append(img_text)
+                    # extract_images_from_docx 返回的是 body 递归顺序索引
+                    # （含表格内段落），先映射到顶层段落索引再查页号。
+                    top_index = body_index_to_top.get(paragraph_index, -1)
                     image_documents.append(
                         (
                             img_text,
                             img_path,
-                            page_by_paragraph.get(paragraph_index, 1),
+                            page_by_paragraph.get(top_index, 1),
                         )
                     )
 
