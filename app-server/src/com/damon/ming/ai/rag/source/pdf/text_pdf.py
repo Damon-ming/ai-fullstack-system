@@ -9,8 +9,6 @@
 import os
 from contextlib import nullcontext
 
-import pymupdf
-import pymupdf4llm
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_NAME,
@@ -51,6 +49,9 @@ class TextPdfParser(BasePdfParser):
     def parse(self, file_path: str) -> list[Document]:
         file_name = os.path.basename(file_path)
         try:
+            import pymupdf
+            import pymupdf4llm
+
             file_sha256 = self._get_file_sha256(file_path)
             md_pages = pymupdf4llm.to_markdown(
                 file_path,

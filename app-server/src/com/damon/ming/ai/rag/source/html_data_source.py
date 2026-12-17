@@ -20,9 +20,13 @@ page 语义：整个 HTML 文件为一页（PAGE=1）。
 
 import os
 import re
+from typing import TYPE_CHECKING
 
-from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 from llama_index.core import Document
+
+if TYPE_CHECKING:
+    from bs4 import BeautifulSoup, Tag
+
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
@@ -141,6 +145,8 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
     @staticmethod
     def _is_within_main_content(elem: Tag) -> bool:
         """判断元素是否位于正文容器内（用于保留 article 内部的 header）。"""
+        from bs4 import Tag
+
         for parent in elem.parents:
             if not isinstance(parent, Tag):
                 continue
@@ -159,6 +165,8 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
 
         正文容器内的 header 保留（常见于 article > header > h1）。
         """
+        from bs4 import Comment
+
         for tag_name in _NON_CONTENT_TAGS:
             for elem in soup.find_all(tag_name):
                 if getattr(elem, "decomposed", False):
@@ -242,6 +250,8 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
 
     def _render_inline(self, node) -> str:
         """递归渲染内联节点，避免父子节点重复收集文本。"""
+        from bs4 import Comment, NavigableString, Tag
+
         if isinstance(node, Comment):
             return ""
         if isinstance(node, NavigableString):
@@ -270,6 +280,8 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
 
     def _render_block(self, elem, lines: list[str], heading_levels: list[int]) -> None:
         """递归渲染块级元素，按文档顺序写入 lines。"""
+        from bs4 import Comment, NavigableString, Tag
+
         if isinstance(elem, Comment):
             return
         if isinstance(elem, NavigableString):
@@ -331,9 +343,11 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
 
     def _render_list(self, list_elem: Tag, lines: list[str], depth: int) -> None:
         """递归渲染列表，支持嵌套列表。"""
+        from bs4 import Tag
+
         for li in list_elem.find_all("li", recursive=False):
             parts: list[str] = []
-            nested_lists: list[Tag] = []
+            nested_lists: list = []
             for child in li.children:
                 if isinstance(child, Tag) and child.name in ("ul", "ol"):
                     nested_lists.append(child)
@@ -357,7 +371,9 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
             self.logger.warning(f"[HtmlDataSource] 空文件: {file_name}")
             return []
 
-        # 解析 HTML
+        # 解析 HTML（懒加载 bs4）
+        from bs4 import BeautifulSoup
+
         soup = BeautifulSoup(html_content, "lxml")
 
         # 移除非内容元素

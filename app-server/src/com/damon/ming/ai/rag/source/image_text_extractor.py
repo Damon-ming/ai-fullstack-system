@@ -16,11 +16,6 @@
 import threading
 from pathlib import Path
 
-# todo 需要改
-import ollama
-import paddle
-import pymupdf
-from paddleocr import PaddleOCR
 from src.com.damon.ming.corpus.file_naming import (
     embedded_image_name,
     image_source_directory_name,
@@ -33,7 +28,7 @@ logger = pin("ImageTextExtractor")
 
 # 类级别锁，保证 PaddleOCR 单例线程安全
 _ocr_lock = threading.Lock()
-_ocr_instance: PaddleOCR | None = None
+_ocr_instance = None
 _ocr_device: str | None = None
 
 # PaddleOCR predictor 非线程安全：共享单例的推理必须串行执行
@@ -79,7 +74,7 @@ def configure_ocr(device: str) -> None:
         _ocr_device = device
 
 
-def _get_ocr() -> PaddleOCR:
+def _get_ocr():
     """获取 PaddleOCR 单例（懒加载，线程安全）。"""
     global _ocr_instance
     if _ocr_instance is None:
@@ -89,11 +84,14 @@ def _get_ocr() -> PaddleOCR:
                 if device is None:
                     raise RuntimeError("OCR 设备尚未配置")
                 use_gpu = device == "gpu"
-                if use_gpu and not paddle.is_compiled_with_cuda():
-                    raise RuntimeError(
-                        "配置了 ocr.device=gpu，但当前 Paddle 未编译 CUDA 支持；"
-                        "请安装兼容 CUDA 的 GPU 版 Paddle，或将配置改为 cpu"
-                    )
+                if use_gpu:
+                    import paddle
+
+                    if not paddle.is_compiled_with_cuda():
+                        raise RuntimeError(
+                            "配置了 ocr.device=gpu，但当前 Paddle 未编译 CUDA 支持；"
+                            "请安装兼容 CUDA 的 GPU 版 Paddle，或将配置改为 cpu"
+                        )
 
                 logger.info(f"[ImageTextExtractor] 初始化 PaddleOCR | device={device}")
                 _ocr_instance = _create_ocr(use_gpu)
@@ -101,13 +99,14 @@ def _get_ocr() -> PaddleOCR:
     return _ocr_instance
 
 
-def _create_ocr(use_gpu: bool) -> PaddleOCR:
+def _create_ocr(use_gpu: bool):
     """按 PaddleOCR 主版本构造 OCR 实例。
 
     当前依赖锁定 paddleocr 2.x，使用 2.x 初始化参数；
     检测到 3.x 时提前报出明确错误，避免升级后以参数错误形式静默失效。
     """
     import paddleocr
+    from paddleocr import PaddleOCR
 
     version = str(getattr(paddleocr, "__version__", ""))
     major = version.split(".", 1)[0]
@@ -175,6 +174,9 @@ def _ocr_extract(image_path: str) -> str:
 def _vlm_describe(image_path: str, model_name: str) -> str:
     """VLM 生成图片描述。"""
     try:
+        # todo 需要改
+        import ollama
+
         with open(image_path, "rb") as f:
             image_bytes = f.read()
 
@@ -202,7 +204,7 @@ def _vlm_describe(image_path: str, model_name: str) -> str:
 
 
 def _extract_page_images_from_doc(
-    doc: pymupdf.Document,
+    doc,
     pdf_path: str,
     page_no: int,
     output_dir: str,
@@ -251,7 +253,7 @@ def extract_images_from_pdf_page(
     page_no: int,
     output_dir: str,
     pdf_sha256: str,
-    doc: pymupdf.Document | None = None,
+    doc=None,
 ) -> list[str]:
     """从 PDF 指定页面提取图片，保存到磁盘。
 
@@ -272,6 +274,8 @@ def extract_images_from_pdf_page(
                 doc, pdf_path, page_no, output_dir, pdf_sha256, image_paths
             )
         else:
+            import pymupdf
+
             with pymupdf.open(pdf_path) as opened_doc:
                 _extract_page_images_from_doc(
                     opened_doc, pdf_path, page_no, output_dir, pdf_sha256, image_paths

@@ -16,7 +16,6 @@ CSV 无"页"概念，因此：
 
 import os
 
-import pandas as pd
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_NAME,
@@ -56,6 +55,8 @@ class LocalCsvDataSource(LocalDirectoryDataSource):
 
     def _iter_csv_chunks(self, file_path: str):
         """按 batch_rows 流式读取 CSV，保留原始字符串（不把 NA/NULL 等识别为缺失值）。"""
+        import pandas as pd
+
         with open(file_path, "rb") as f:
             sample = f.read(65536)
         encoding = detect_text_encoding(sample)
@@ -67,7 +68,7 @@ class LocalCsvDataSource(LocalDirectoryDataSource):
             chunksize=self._batch_rows,
         )
 
-    def _format_as_table(self, df: pd.DataFrame) -> str:
+    def _format_as_table(self, df) -> str:
         """将 DataFrame 批次格式化为 Markdown 表格文本。
 
         单元格内容会转义 | 和换行，避免破坏表格结构。

@@ -21,7 +21,6 @@ import os
 from pathlib import Path
 
 from llama_index.core import Document
-from pptx import Presentation
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
@@ -236,6 +235,8 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 f"[PptxDataSource] 跳过旧版 .ppt 文件（请先转为 .pptx）: {file_name}"
             )
             return []
+
+        from pptx import Presentation
 
         prs = Presentation(file_path)
 

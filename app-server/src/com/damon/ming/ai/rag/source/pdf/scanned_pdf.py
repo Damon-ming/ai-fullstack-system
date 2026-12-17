@@ -8,7 +8,6 @@
 
 import os
 
-import pymupdf
 from llama_index.core import Document
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     FILE_NAME,
@@ -47,6 +46,8 @@ class ScannedPdfParser(BasePdfParser):
     def parse(self, file_path: str) -> list[Document]:
         file_name = os.path.basename(file_path)
         try:
+            import pymupdf
+
             file_sha256 = self._get_file_sha256(file_path)
             docs: list[Document] = []
 

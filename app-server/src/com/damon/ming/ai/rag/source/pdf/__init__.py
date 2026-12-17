@@ -11,7 +11,6 @@ PDF 解析策略层 —— 多策略解析 + 路由。
     2. 在 route_pdf_parser() 中加一条规则
 """
 
-import pymupdf
 from src.com.damon.ming.ai.rag.source.pdf.base_pdf import BasePdfParser
 from src.com.damon.ming.ai.rag.source.pdf.scanned_pdf import ScannedPdfParser
 from src.com.damon.ming.ai.rag.source.pdf.text_pdf import TextPdfParser
@@ -54,6 +53,8 @@ def _has_selectable_text(file_path: str, min_avg_chars_per_page: int) -> bool:
     采样前 5 页，统计平均每页可提取字符数是否超过阈值。
     """
     try:
+        import pymupdf
+
         with pymupdf.open(file_path) as doc:
             sample_pages = min(5, doc.page_count)
             if sample_pages == 0:

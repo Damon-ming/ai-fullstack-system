@@ -20,10 +20,13 @@ page 语义：按 page break 分页，每个正文页对应一个 Document。
 import os
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from docx import Document as DocxDocument
-from docx.document import Document as DocxDocumentType
 from llama_index.core import Document
+
+if TYPE_CHECKING:
+    from docx.document import Document as DocxDocumentType
+
 from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
     CONTENT_TYPE,
     FILE_NAME,
@@ -157,6 +160,8 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 f"[DocDataSource] 跳过旧版 .doc 文件（请先转为 .docx）: {file_name}"
             )
             return []
+
+        from docx import Document as DocxDocument
 
         doc = DocxDocument(file_path)
 
