@@ -324,7 +324,7 @@ class DataSourceManager:
             },
             "pdf": {
                 "enable_image_extract": config.pdf_source.enable_image_extract,
-                "min_avg_chars_per_page": (config.pdf_source.min_avg_chars_per_page),
+                "min_avg_chars_per_page": config.pdf_source.min_avg_chars_per_page,
             },
             "text": {
                 "supported_extensions": config.text_source.extensions,

@@ -77,12 +77,11 @@ class LocalCsvDataSource(LocalDirectoryDataSource):
         if df.empty:
             return ""
 
-        # 将 NaN 替换为空字符串，确保文本干净
-        df_clean = df.fillna("")
-        headers = [str(header) for header in df_clean.columns]
+        # keep_default_na=False 已保证缺失值读为空字符串，无需再 fillna
+        headers = [str(header) for header in df.columns]
         rows = [
             [str(value) for value in row]
-            for row in df_clean.itertuples(index=False, name=None)
+            for row in df.itertuples(index=False, name=None)
         ]
         return format_markdown_table(headers, rows)
 

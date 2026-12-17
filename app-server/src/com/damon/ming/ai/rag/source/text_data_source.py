@@ -45,7 +45,7 @@ class LocalTextDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        supported_extensions: set[str],
+        supported_extensions: frozenset[str],
     ):
         super().__init__(folder_path)
         self._supported_extensions = supported_extensions
