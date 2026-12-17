@@ -268,12 +268,15 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             heading_levels = [l for _, l in page_paras if l is not None]
             min_heading = min(heading_levels) if heading_levels else None
 
-            # 空白页也生成文档，标记为空白
-            is_empty_page = not page_text.strip()
+            # 空白页也生成文档，标记为空白。
+            # 判断基于段落原始文本：仅含空标题（如 "# "）的页面同样视为空白，
+            # 避免拼接出 "#" 这类无意义文本流入 splitter。
+            has_content = any(text.strip() for text, _ in page_paras)
+            is_empty_page = not has_content
 
             docs.append(
                 Document(
-                    text=page_text.strip(),
+                    text="" if is_empty_page else page_text.strip(),
                     metadata={
                         FILE_NAME: file_name,
                         FILE_PATH: file_path,
