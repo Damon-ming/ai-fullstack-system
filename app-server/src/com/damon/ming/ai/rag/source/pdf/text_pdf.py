@@ -22,7 +22,6 @@ from src.com.damon.ming.ai.rag.source.image_text_extractor import (
     extract_images_from_pdf_page,
 )
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.security.digest import sha256_file
 
 from .base_pdf import BasePdfParser
 
@@ -42,10 +41,6 @@ class TextPdfParser(BasePdfParser):
         self.enable_image_extract = enable_image_extract
         self.vlm_model = vlm_model
         self.logger = pin("TextPdfParser")
-
-    @staticmethod
-    def _get_file_sha256(file_path: str) -> str:
-        return sha256_file(file_path)
 
     def parse(self, file_path: str) -> list[Document]:
         file_name = os.path.basename(file_path)

@@ -176,15 +176,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             return []
 
         # 提取所有段落文本和标题层级
-        paragraphs: list[tuple[str, int | None]] = []
-        for para in doc.paragraphs:
-            text = para.text.strip()
-            heading_level = None
-            style_name = para.style.name if para.style else ""
-            match = _HEADING_PATTERN.match(style_name)
-            if match:
-                heading_level = int(match.group(1))
-            paragraphs.append((text, heading_level))
+        paragraphs: list[tuple[str, int | None]] = self._extract_paragraphs(doc)
 
         # 检查文档是否有内容
         if (

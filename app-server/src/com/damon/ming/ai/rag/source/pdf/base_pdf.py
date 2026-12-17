@@ -9,6 +9,7 @@ PDF 解析器抽象基类 —— 所有 PDF 解析策略实现继承此类。
 from abc import ABC, abstractmethod
 
 from llama_index.core import Document
+from src.com.damon.ming.security.digest import sha256_file
 
 
 class BasePdfParser(ABC):
@@ -25,6 +26,10 @@ class BasePdfParser(ABC):
 
     def __init__(self, opened_doc=None):
         self.opened_doc = opened_doc
+
+    @staticmethod
+    def _get_file_sha256(file_path: str) -> str:
+        return sha256_file(file_path)
 
     def close(self) -> None:
         """关闭路由阶段打开的 doc 句柄（若由本解析器持有）。"""
