@@ -100,33 +100,51 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         return results
 
     @staticmethod
-    def _extract_tables(doc: DocxDocumentType) -> list[str]:
-        """将 Word 表格格式化为 Markdown 表格文本。"""
-        tables: list[str] = []
-        for table in doc.tables:
-            if not table.rows:
-                continue
+    def _extract_tables(doc: DocxDocumentType) -> list[tuple[str, int]]:
+        """提取 Word 表格并返回（表格文本, 段落索引）。
 
-            rows: list[list[str]] = [
-                [cell.text for cell in row.cells] for row in table.rows
-            ]
-            if not rows:
-                continue
+        返回列表中的每个元素是 (markdown_table_text, paragraph_index)，
+        paragraph_index 是表格所在位置的段落索引（0-based），
+        用于通过段落-页号映射找到表格所在的物理页。
 
-            tables.append(format_markdown_table(rows[0], rows[1:]))
+        注意：这是一个简化实现，假设表格紧跟在某个段落后面。
+        对于复杂的文档结构可能不准确。
+        """
+
+        tables: list[tuple[str, int]] = []
+
+        # 获取所有段落和表格
+        paragraphs = list(doc.paragraphs)
+
+        # 构建一个从表格到大致位置的映射
+        # 我们遍历文档的所有元素，记录表格前最近的段落
+        body_elements = list(doc.element.body)
+
+        current_para_idx = -1  # 当前段落索引
+
+        for idx, element in enumerate(body_elements):
+            if element.tag.endswith("}p"):  # w:p 元素
+                # 更新当前段落索引
+                current_para_idx += 1
+            elif element.tag.endswith("}tbl"):  # w:tbl 元素
+                # 找到这个表格在 doc.tables 中的索引
+                # 统计这是第几个表格
+                table_count_before = sum(
+                    1 for e in body_elements[:idx] if e.tag.endswith("}tbl")
+                )
+
+                if table_count_before < len(doc.tables):
+                    table = doc.tables[table_count_before]
+                    if table and table.rows:
+                        rows: list[list[str]] = [
+                            [cell.text for cell in row.cells] for row in table.rows
+                        ]
+                        if rows:
+                            table_text = format_markdown_table(rows[0], rows[1:])
+                            # 使用当前段落索引（表格前的最后一个段落）
+                            tables.append((table_text, max(0, current_para_idx)))
 
         return tables
-
-    @staticmethod
-    def _find_page_break_runs(doc: DocxDocumentType) -> set[int]:
-        """找到所有包含 page break 的段落索引。"""
-        break_indices: set[int] = set()
-        for idx, para in enumerate(doc.paragraphs):
-            for run in para.runs:
-                if 'w:type="page"' in run._element.xml:
-                    break_indices.add(idx)
-                    break
-        return break_indices
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 DOCX 文件"""
@@ -142,9 +160,27 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             return []
 
         doc = DocxDocument(file_path)
-        paragraphs = self._extract_paragraphs(doc)
-        page_break_indices = self._find_page_break_runs(doc)
 
+        # ── 统一遍历 body 段落，同时处理分页、文本和图片 ──────────────
+        from docx.oxml.ns import qn
+
+        body_paragraphs = list(doc.element.body.iter(qn("w:p")))
+        if not body_paragraphs:
+            self.logger.warning(f"[DocDataSource] 空文档: {file_name}")
+            return []
+
+        # 提取所有段落文本和标题层级
+        paragraphs: list[tuple[str, int | None]] = []
+        for para in doc.paragraphs:
+            text = para.text.strip()
+            heading_level = None
+            style_name = para.style.name if para.style else ""
+            match = _HEADING_PATTERN.match(style_name)
+            if match:
+                heading_level = int(match.group(1))
+            paragraphs.append((text, heading_level))
+
+        # 检查文档是否有内容
         if (
             not any(text for text, _ in paragraphs)
             and not self.enable_image_extract
@@ -153,27 +189,40 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             self.logger.warning(f"[DocDataSource] 空文档: {file_name}")
             return []
 
-        # ── 按 page break 分组 ──────────────────────────────────
+        # 构建段落索引到页号的映射，并收集分页符位置
+        page_by_paragraph: dict[int, int] = {}
+        page_break_indices: set[int] = set()
+        current_page = 1
+
+        for paragraph_index, paragraph in enumerate(body_paragraphs):
+            page_by_paragraph[paragraph_index] = current_page
+            if 'w:type="page"' in paragraph.xml:
+                page_break_indices.add(paragraph_index)
+                current_page += 1
+
+        # 按 page break 分组段落
         pages: list[list[tuple[str, int | None]]] = []
-        current_page: list[tuple[str, int | None]] = []
+        current_page_paras: list[tuple[str, int | None]] = []
 
         for idx, (text, level) in enumerate(paragraphs):
-            current_page.append((text, level))
+            current_page_paras.append((text, level))
             if idx in page_break_indices:
-                pages.append(current_page)
-                current_page = []
+                pages.append(current_page_paras)
+                current_page_paras = []
 
-        if current_page:
-            pages.append(current_page)
+        if current_page_paras:
+            pages.append(current_page_paras)
 
         # 无 page break 时整文档为一页
         if not pages:
             pages = [paragraphs]
 
+        total_physical_pages = len(pages)
+
         # ── 提取表格 ────────────────────────────────────────────
-        table_texts: list[str] = []
+        tables_with_position: list[tuple[str, int]] = []
         if self._include_tables:
-            table_texts = self._extract_tables(doc)
+            tables_with_position = self._extract_tables(doc)
 
         # ── 图片提取 + OCR ─────────────────────────────────────
         image_texts: list[str] = []
@@ -187,15 +236,6 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             docx_images = extract_images_from_docx(
                 doc, self._images_dir, file_path, file_sha256
             )
-            from docx.oxml.ns import qn
-
-            body_paragraphs = list(doc.element.body.iter(qn("w:p")))
-            page_by_paragraph: dict[int, int] = {}
-            page_no = 1
-            for paragraph_index, paragraph in enumerate(body_paragraphs):
-                page_by_paragraph[paragraph_index] = page_no
-                if 'w:type="page"' in paragraph.xml:
-                    page_no += 1
 
             for img_path, paragraph_index in docx_images:
                 img_text = extract_image_text(img_path, self.vlm_model)
@@ -211,20 +251,21 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
         # ── 构建 Document 列表 ──────────────────────────────────
         docs: list[Document] = []
-        global_page_index = 0
 
+        # 先处理所有物理页（包括空白页）
         for page_no, page_paras in enumerate(pages, start=1):
             # 合并页面内所有段落
             page_text = "\n".join(
                 f"{'#' * min(level, 6)} {text}" if level else text
                 for text, level in page_paras
             )
-            if not page_text.strip():
-                continue
 
             # 检测页面内最高标题层级
             heading_levels = [l for _, l in page_paras if l is not None]
             min_heading = min(heading_levels) if heading_levels else None
+
+            # 空白页也生成文档，标记为空白
+            is_empty_page = not page_text.strip()
 
             docs.append(
                 Document(
@@ -236,14 +277,20 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                         SOURCE_REF_ID: file_sha256,
                         PAGE: page_no,
                         PAGE_INDEX: page_no - 1,
+                        TOTAL_PAGES: total_physical_pages,
                         "heading_level": min_heading,
+                        "is_empty_page": is_empty_page,
                     },
                 )
             )
-            global_page_index += 1
 
         # 表格作为独立 Document
-        for table_text in table_texts:
+        for table_text, para_index in tables_with_position:
+            # 通过段落索引找到表格所在的页号
+            table_page = page_by_paragraph.get(para_index, 1)
+            if para_index == -1:  # 表格在文档开头，没有前一个段落
+                table_page = 1
+
             doc = Document(
                 text=table_text,
                 metadata={
@@ -251,18 +298,16 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     FILE_PATH: file_path,
                     FILE_SHA256: file_sha256,
                     SOURCE_REF_ID: file_sha256,
-                    PAGE: global_page_index + 1,
-                    PAGE_INDEX: global_page_index,
+                    PAGE: table_page,
+                    PAGE_INDEX: table_page - 1,
+                    TOTAL_PAGES: total_physical_pages,
                     CONTENT_TYPE: "table",
                 },
             )
             docs.append(doc)
-            global_page_index += 1
 
-        # 图片 OCR 文本作为独立 Document，并保留其所在的原始页段。
-        for image_index, (img_text, img_path, page_no) in enumerate(
-            image_documents
-        ):
+        # 图片 OCR 文本作为独立 Document
+        for image_index, (img_text, img_path, page_no) in enumerate(image_documents):
             doc = Document(
                 text=img_text,
                 metadata={
@@ -272,26 +317,26 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     SOURCE_REF_ID: file_sha256,
                     PAGE: page_no,
                     PAGE_INDEX: page_no - 1,
-                    TOTAL_PAGES: len(pages),
+                    TOTAL_PAGES: total_physical_pages,
                     SECTION_GROUP: f"docx_image:{page_no}:{image_index}",
                     CONTENT_TYPE: "image_text",
                     "images": [img_path],
                 },
             )
             docs.append(doc)
-            global_page_index += 1
 
-        total_pages = global_page_index
-        # 回填 total_pages
-        for doc in docs:
-            doc.metadata[TOTAL_PAGES] = total_pages
+        # 统计实际有内容的页数（排除空白页）
+        content_pages = sum(
+            1 for doc in docs if not doc.metadata.get("is_empty_page", False)
+        )
 
-        self._stats["total_pages"] += total_pages
-        self._stats["total_tables"] += len(table_texts)
+        self._stats["total_pages"] += content_pages
+        self._stats["total_tables"] += len(tables_with_position)
 
         self.logger.info(
             f"[DocDataSource] 读取成功 | file={file_name} | "
-            f"pages={total_pages} | tables={len(table_texts)} | "
-            f"images={len(image_texts)} | sha256={file_sha256[:8]}..."
+            f"物理页={total_physical_pages} | 内容页={content_pages} | "
+            f"表格={len(tables_with_position)} | 图片={len(image_texts)} | "
+            f"sha256={file_sha256[:8]}..."
         )
         return docs
