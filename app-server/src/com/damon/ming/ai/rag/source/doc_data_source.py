@@ -117,25 +117,19 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
         tables: list[tuple[str, int]] = []
 
-        # 获取所有段落和表格
-        paragraphs = list(doc.paragraphs)
-
-        # 构建一个从表格到大致位置的映射
-        # 我们遍历文档的所有元素，记录表格前最近的段落
+        # 遍历 body 直接子元素，记录表格前最近的顶层段落
         body_elements = list(doc.element.body)
 
-        current_para_idx = -1  # 当前段落索引
+        current_para_idx = -1  # 当前段落索引（body 直接子 w:p，即顶层段落）
+        table_count = 0  # 已遍历到的表格数，即当前表格在 doc.tables 中的索引
 
-        for idx, element in enumerate(body_elements):
+        for element in body_elements:
             if element.tag.endswith("}p"):  # w:p 元素
                 # 更新当前段落索引
                 current_para_idx += 1
             elif element.tag.endswith("}tbl"):  # w:tbl 元素
-                # 找到这个表格在 doc.tables 中的索引
-                # 统计这是第几个表格
-                table_count_before = sum(
-                    1 for e in body_elements[:idx] if e.tag.endswith("}tbl")
-                )
+                table_count_before = table_count
+                table_count += 1
 
                 if table_count_before < len(doc.tables):
                     table = doc.tables[table_count_before]
