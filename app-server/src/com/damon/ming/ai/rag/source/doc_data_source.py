@@ -286,10 +286,8 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
         # 表格作为独立 Document
         for table_text, para_index in tables_with_position:
-            # 通过段落索引找到表格所在的页号
+            # 通过段落索引找到表格所在的页号（para_index 已由 _extract_tables 规整为 >= 0）
             table_page = page_by_paragraph.get(para_index, 1)
-            if para_index == -1:  # 表格在文档开头，没有前一个段落
-                table_page = 1
 
             doc = Document(
                 text=table_text,

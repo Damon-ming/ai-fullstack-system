@@ -64,21 +64,17 @@ class TextPdfParser(BasePdfParser):
             docs: list[Document] = []
 
             for fallback_idx, page_item in enumerate(md_pages):
-                page_idx = page_item.get("page")
-                if page_idx is not None:
-                    page_no = page_idx + 1
+                # pymupdf4llm 的 metadata.page_number 为 1-based 页号
+                meta = page_item.get("metadata", {})
+                page_no = meta.get("page_number")
+                if isinstance(page_no, int) and page_no >= 1:
+                    page_idx = page_no - 1
                 else:
-                    # pymupdf4llm 的 metadata.page_number 为 1-based 页号
-                    meta = page_item.get("metadata", {})
-                    page_no = meta.get("page_number")
-                    if isinstance(page_no, int) and page_no >= 1:
-                        page_idx = page_no - 1
-                    else:
-                        page_idx = fallback_idx
-                        page_no = page_idx + 1
-                        self.logger.warning(
-                            f"无法解析页码，按页序回退为 {page_no}: {page_item}"
-                        )
+                    page_idx = fallback_idx
+                    page_no = page_idx + 1
+                    self.logger.warning(
+                        f"无法解析页码，按页序回退为 {page_no}: {page_item}"
+                    )
 
                 page_text = page_item.get("text", "")
 
