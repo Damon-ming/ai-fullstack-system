@@ -107,18 +107,22 @@ class DataSourceManager:
                 source = resolve_source(engine)(
                     str(folder), **self._engine_config(engine, config)
                 )
+                paths_with_suffix = [
+                    (file_path, Path(file_path).suffix.lower())
+                    for file_path in folder_paths
+                ]
                 modern_paths = [
                     file_path
-                    for file_path in folder_paths
-                    if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS
+                    for file_path, suffix in paths_with_suffix
+                    if suffix not in LEGACY_OFFICE_EXTENSIONS
                 ]
                 if modern_paths:
                     result = source.load_files(modern_paths)
                     documents.extend(result.documents)
                     errors.extend(result.errors)
 
-                for file_path in folder_paths:
-                    if Path(file_path).suffix.lower() not in LEGACY_OFFICE_EXTENSIONS:
+                for file_path, suffix in paths_with_suffix:
+                    if suffix not in LEGACY_OFFICE_EXTENSIONS:
                         continue
                     documents.extend(
                         self._load_legacy_office_file(
