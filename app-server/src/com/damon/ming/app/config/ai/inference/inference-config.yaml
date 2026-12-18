@@ -31,3 +31,12 @@ roles:
     options:
       temperature: 0.0
       top_p: 0.9
+  # 视觉语言模型：source 的图片降级描述（OCR 文字过少时补图表/流程图语义）
+  vision:
+    api_key: ak_vision_001
+    timeout_seconds: 120
+    model_name: Qwen2.5-VL-3B-Instruct
+    max_model_len: "${model.max_model_len}"
+    options:
+      temperature: 0.1
+      top_p: 0.9
