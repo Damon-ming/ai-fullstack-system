@@ -15,6 +15,7 @@
 import asyncio
 import time
 from math import floor
+from typing import Any
 
 from src.com.damon.ming.ai.errors.gateway_error import GatewayRequestError
 from src.com.damon.ming.ai.inference.inference_gateway import RoleInference
@@ -37,10 +38,12 @@ class SummaryService:
         tokenizer: SummaryTokenizer,
         summary_inference: RoleInference,
         config: SummaryConfig,
+        options: dict[str, Any],
     ):
         self.tokenizer = tokenizer
         self.summary_inference = summary_inference
         self.config = config
+        self._options = dict(options)
         self.segmenter = SummarySegmenter(
             tokenizer=tokenizer,
             context_message_template=config.context_message_template,
@@ -274,7 +277,7 @@ class SummaryService:
         try:
             summary = await self.summary_inference.generate(
                 messages=messages,
-                options={"max_tokens": max_tokens},
+                options={**self._options, "max_tokens": max_tokens},
             )
             logger.info(
                 "单段摘要请求完成 | input_tokens=%d | output_budget=%d | "

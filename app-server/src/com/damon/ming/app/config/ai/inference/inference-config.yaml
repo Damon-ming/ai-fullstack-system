@@ -20,9 +20,6 @@ roles:
     read_timeout: 12000
     model_name: Qwen3-30B-A3B-Instruct-2507
     max_model_len: "${model.max_model_len}"
-    options:
-      temperature: 0.1
-      top_p: 0.9
   guardrail:
     api_key: ak_guardrail
     read_timeout: 5

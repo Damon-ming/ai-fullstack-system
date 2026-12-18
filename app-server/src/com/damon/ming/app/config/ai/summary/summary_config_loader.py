@@ -14,6 +14,7 @@ class SummaryRuntimeConfig:
     max_summary_token: int
     execution_timeout: float
     max_concurrency: int
+    options: dict[str, Any]
     tokenizer: dict[str, Any]
     pipeline: dict[str, Any]
     prompt: dict[str, Any]
@@ -44,6 +45,21 @@ class SummaryConfigLoader:
         concurrency = self._config.get("max_concurrency")
         if type(concurrency) is not int or concurrency <= 0:
             raise ValueError("summary.max_concurrency 必须是正整数")
+        options = self._config.get("options")
+        if not isinstance(options, dict):
+            raise TypeError("summary.options 必须是配置映射")
+        for field, lower, upper in (("temperature", 0, 2), ("top_p", 0, 1)):
+            if field not in options:
+                continue
+            value = options[field]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or not lower <= value <= upper
+                or (field == "top_p" and value == 0)
+            ):
+                raise ValueError(f"summary.options.{field} 超出有效数值范围")
         prompt = self._config.get("prompt")
         if not isinstance(prompt, dict):
             raise TypeError("summary.prompt 必须是配置映射")
@@ -69,6 +85,7 @@ class SummaryConfigLoader:
             max_summary_token=max_summary_token,
             execution_timeout=float(timeout),
             max_concurrency=concurrency,
+            options=dict(options),
             tokenizer=resolved_tokenizer,
             pipeline=pipeline,
             prompt=prompt,

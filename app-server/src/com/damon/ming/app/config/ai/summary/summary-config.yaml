@@ -3,6 +3,10 @@
 max_summary_token: 512
 execution_timeout: 12000  # 整次摘要任务最多 200 分钟
 max_concurrency: 2  # 文件摘要请求独立于 RAG 的并发预算
+options:
+  # 摘要生成的采样参数
+  temperature: 0.1
+  top_p: 0.9
 tokenizer:
   models_dir: "${MODEL_DIR}/inference"
 pipeline:
