@@ -19,7 +19,6 @@ from src.com.damon.ming.ai.rag.source.base import (
     SourceLoadError,
     SourceLoadResult,
 )
-from src.com.damon.ming.ai.rag.source.config import SourceConfigParser
 from src.com.damon.ming.ai.rag.source.image_text_extractor import configure_ocr
 from src.com.damon.ming.ai.rag.source.legacy_office_converter import (
     LEGACY_OFFICE_EXTENSIONS,
@@ -56,7 +55,7 @@ class DataSourceManager:
         """初始化知识库目录和数据源配置。"""
         if self._config is not None:
             raise RuntimeError("数据源管理器已经初始化")
-        config = SourceConfigParser.parse(config)
+        config = SourceConfig.parse(config)
         self._check_extension_conflicts(config)
         configure_ocr(config.ocr.device)
         self._corpus_dir = Path(corpus_dir)
