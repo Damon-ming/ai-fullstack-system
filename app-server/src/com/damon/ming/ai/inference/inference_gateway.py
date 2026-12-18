@@ -53,7 +53,7 @@ class InferenceGateway:
             engines[role_name] = impl(
                 InferenceParams(
                     base_url=base_url,
-                    timeout=float(role.timeout_seconds),
+                    timeout=float(role.read_timeout),
                     api_key=role.api_key,
                     extra=dict(config.engine_options),
                 )

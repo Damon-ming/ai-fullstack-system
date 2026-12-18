@@ -10,7 +10,7 @@ class InferenceRoleParams:
     model_name: str
     api_key: str
     options: dict[str, Any]
-    timeout_seconds: float
+    read_timeout: float
     max_model_len: int
 
     def __post_init__(self) -> None:
@@ -21,12 +21,12 @@ class InferenceRoleParams:
         if type(self.max_model_len) is not int or self.max_model_len < 2:
             raise ValueError("max_model_len 必须是大于等于 2 的整数")
         if (
-            isinstance(self.timeout_seconds, bool)
-            or not isinstance(self.timeout_seconds, (int, float))
-            or not math.isfinite(self.timeout_seconds)
-            or self.timeout_seconds <= 0
+            isinstance(self.read_timeout, bool)
+            or not isinstance(self.read_timeout, (int, float))
+            or not math.isfinite(self.read_timeout)
+            or self.read_timeout <= 0
         ):
-            raise ValueError("timeout_seconds 必须是有限正数")
+            raise ValueError("read_timeout 必须是有限正数")
         if not isinstance(self.options, dict):
             raise TypeError("options 必须是键值对")
         if "max_tokens" in self.options and (

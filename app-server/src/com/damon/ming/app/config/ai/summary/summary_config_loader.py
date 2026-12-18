@@ -12,7 +12,7 @@ from src.com.damon.ming.utils.yaml_loader import load_yaml
 @dataclass(frozen=True, kw_only=True)
 class SummaryRuntimeConfig:
     max_summary_token: int
-    execution_timeout_seconds: float
+    execution_timeout: float
     max_concurrency: int
     tokenizer: dict[str, Any]
     pipeline: dict[str, Any]
@@ -33,14 +33,14 @@ class SummaryConfigLoader:
         max_summary_token = self._config.get("max_summary_token")
         if type(max_summary_token) is not int or max_summary_token <= 0:
             raise ValueError("summary.max_summary_token 必须是正整数")
-        timeout = self._config.get("execution_timeout_seconds")
+        timeout = self._config.get("execution_timeout")
         if (
             isinstance(timeout, bool)
             or not isinstance(timeout, (int, float))
             or not math.isfinite(timeout)
             or timeout <= 0
         ):
-            raise ValueError("summary.execution_timeout_seconds 必须是有限正数")
+            raise ValueError("summary.execution_timeout 必须是有限正数")
         concurrency = self._config.get("max_concurrency")
         if type(concurrency) is not int or concurrency <= 0:
             raise ValueError("summary.max_concurrency 必须是正整数")
@@ -67,7 +67,7 @@ class SummaryConfigLoader:
             raise TypeError("summary.pipeline 必须是配置映射")
         return SummaryRuntimeConfig(
             max_summary_token=max_summary_token,
-            execution_timeout_seconds=float(timeout),
+            execution_timeout=float(timeout),
             max_concurrency=concurrency,
             tokenizer=resolved_tokenizer,
             pipeline=pipeline,

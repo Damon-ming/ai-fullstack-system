@@ -97,14 +97,14 @@ class AiConfigLoader:
 
     def load(self) -> AiConfig:
         inference_config = InferenceConfigLoader().load()
-        model_config_timeout = inference_config["read_model_config_timeout_seconds"]
+        model_config_timeout = inference_config["read_model_config_timeout"]
         if (
             isinstance(model_config_timeout, bool)
             or not isinstance(model_config_timeout, (int, float))
             or not math.isfinite(model_config_timeout)
             or model_config_timeout <= 0
         ):
-            raise ValueError("read_model_config_timeout_seconds 必须是有限正数")
+            raise ValueError("read_model_config_timeout 必须是有限正数")
         rag_loader = RagConfigLoader(
             variables={"MODEL_DIR": self._model_root_dir},
             deferred_variables={"model.max_model_len", "model.dimension"},

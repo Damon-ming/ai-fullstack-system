@@ -53,7 +53,7 @@ class RagPromptConfig:
 class RagConfig:
     """rag 段。"""
 
-    execution_timeout_seconds: float  # 检索、上下文构造和主推理预算（秒），不含护栏
+    execution_timeout: float  # 检索、上下文构造和主推理预算（秒），不含护栏
     context_max_tokens: int  # 返回给主推理模型的参考上下文 token 上限
     max_concurrency: int
     retry_ms: int
@@ -70,9 +70,9 @@ class RagConfig:
                 context_max_tokens=cls._integer(
                     rag["context_max_tokens"], "rag.context_max_tokens"
                 ),
-                execution_timeout_seconds=cls._positive_number(
-                    rag["execution_timeout_seconds"],
-                    "rag.execution_timeout_seconds",
+                execution_timeout=cls._positive_number(
+                    rag["execution_timeout"],
+                    "rag.execution_timeout",
                 ),
                 max_concurrency=cls._integer(
                     rag["max_concurrency"],

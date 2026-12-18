@@ -122,7 +122,7 @@ async def generate_answer(
     CancelledError 不加内层捕获，直接穿透到外层统一处理，
     确保 infer_service 内部 finally 能正确关闭推理流。
     """
-    async with asyncio.timeout(app_state.ai.rag.config.execution_timeout_seconds):
+    async with asyncio.timeout(app_state.ai.rag.config.execution_timeout):
         prompt_messages, references = await _build_prompt_messages(app_state, query)
         if references_out is not None:
             references_out.extend(references)

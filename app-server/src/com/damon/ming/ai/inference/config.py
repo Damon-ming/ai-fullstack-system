@@ -47,7 +47,7 @@ class InferenceConfig:
                     model_name=values.get("model_name"),
                     api_key=values.get("api_key"),
                     options=dict(options),
-                    timeout_seconds=values.get("timeout_seconds"),
+                    read_timeout=values.get("read_timeout"),
                     max_model_len=values.get("max_model_len"),
                 )
             except (TypeError, ValueError) as exc:

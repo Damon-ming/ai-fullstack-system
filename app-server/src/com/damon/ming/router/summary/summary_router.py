@@ -59,7 +59,7 @@ async def summarize_user_files(request: Request):
                 error_msg=t(I18nKey.SUMMARY_NO_FILES),
             )
 
-        async with asyncio.timeout(summary_runtime.config.execution_timeout_seconds):
+        async with asyncio.timeout(summary_runtime.config.execution_timeout):
             summary, file_count = await FileSummaryService.summarize_files(
                 records,
                 Path(app_state.config.system_config.corpus_dir),
@@ -109,7 +109,7 @@ async def summarize_user_files(request: Request):
         logger.warning(
             "文件摘要路由总超时 | user_id=%s | timeout_seconds=%.1f",
             user_id,
-            summary_runtime.config.execution_timeout_seconds,
+            summary_runtime.config.execution_timeout,
         )
         return EmptyFailedResponse.from_error(
             code=ErrorCode.CHAT.TIMEOUT,
