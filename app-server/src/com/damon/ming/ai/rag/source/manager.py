@@ -157,7 +157,7 @@ class DataSourceManager:
         try:
             with convert_legacy_office(
                 original_path,
-                config.legacy_office_source.conversion_timeout_seconds,
+                config.legacy_office_source.conversion_timeout,
             ) as converted_path:
                 result = source.load_files([str(converted_path)])
 
@@ -309,7 +309,7 @@ class DataSourceManager:
             "csv": {"batch_rows": config.csv_source.batch_rows},
             "doc": {
                 "include_tables": config.doc_source.include_tables,
-                "enable_image_extract": config.doc_source.enable_image_extract,
+                "include_images": config.doc_source.include_images,
                 "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
             },
             "html": {
@@ -320,11 +320,11 @@ class DataSourceManager:
             "pptx": {
                 "include_tables": config.pptx_source.include_tables,
                 "include_notes": config.pptx_source.include_notes,
-                "extract_images": config.pptx_source.extract_images,
+                "include_images": config.pptx_source.include_images,
                 "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
             },
             "pdf": {
-                "enable_image_extract": config.pdf_source.enable_image_extract,
+                "include_images": config.pdf_source.include_images,
                 "min_avg_chars_per_page": config.pdf_source.min_avg_chars_per_page,
                 "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
             },

@@ -21,7 +21,7 @@ def route_pdf_parser(
     images_dir: str,
     *,
     min_avg_chars_per_page: int,
-    enable_image_extract: bool = False,
+    include_images: bool = False,
     vlm_model: str | None = None,
     vlm_fallback_threshold: int | None = None,
 ):
@@ -48,7 +48,7 @@ def route_pdf_parser(
     if has_text:
         return TextPdfParser(
             images_dir=images_dir,
-            enable_image_extract=enable_image_extract,
+            include_images=include_images,
             vlm_model=vlm_model,
             vlm_fallback_threshold=vlm_fallback_threshold,
             opened_doc=opened_doc,

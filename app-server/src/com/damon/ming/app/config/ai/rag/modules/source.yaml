@@ -6,7 +6,7 @@
 
 legacy_office_source:
   # 单个旧版 Office 文件转换超时（秒）
-  conversion_timeout_seconds: 60
+  conversion_timeout: 60
 
 csv_source:
   # 每个 Document 包含的数据行数（不含表头）
@@ -41,7 +41,7 @@ text_source:
 
 pdf_source:
   # 是否从文本型 PDF 的嵌入图片中 OCR 提取文字
-  enable_image_extract: true
+  include_images: true
 
   # 采样前 5 页的平均每页可提取字符数超过此阈值时，判定为文本型 PDF；否则按扫描件 OCR
   min_avg_chars_per_page: 50
@@ -51,7 +51,7 @@ doc_source:
   include_tables: true
 
   # 是否提取 Word 内嵌图片并 OCR 提取文字
-  enable_image_extract: true
+  include_images: true
 
 pptx_source:
   # 是否提取幻灯片中的表格为 Markdown 表格
@@ -61,7 +61,7 @@ pptx_source:
   include_notes: true
 
   # 是否提取幻灯片图片并 OCR 提取文字
-  extract_images: true
+  include_images: true
 
 html_source:
   # 是否保留超链接 URL（true 时链接转为 "文本 (URL)" 格式）

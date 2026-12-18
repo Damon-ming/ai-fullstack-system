@@ -32,14 +32,14 @@ class TextPdfParser(BasePdfParser):
     def __init__(
         self,
         images_dir: str,
-        enable_image_extract: bool = False,
+        include_images: bool = False,
         vlm_model: str | None = None,
         vlm_fallback_threshold: int | None = None,
         opened_doc=None,
     ):
         super().__init__(opened_doc=opened_doc)
         self.images_dir = images_dir
-        self.enable_image_extract = enable_image_extract
+        self.include_images = include_images
         self.vlm_model = vlm_model
         self.vlm_fallback_threshold = vlm_fallback_threshold
         self.logger = pin("TextPdfParser")
@@ -83,7 +83,7 @@ class TextPdfParser(BasePdfParser):
                 # 图片提取 + OCR（复用已打开的 doc，避免重复打开文件）
                 image_text = ""
                 image_paths: list[str] = []
-                if self.enable_image_extract:
+                if self.include_images:
                     page_images = extract_images_from_pdf_page(
                         file_path,
                         page_idx,

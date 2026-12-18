@@ -12,7 +12,7 @@ DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
 
 可配置项由 DataSourceManager 注入：
   - doc_source.include_tables: 是否提取表格为 Markdown 表格
-  - doc_source.enable_image_extract: 是否提取内嵌图片并 OCR
+  - doc_source.include_images: 是否提取内嵌图片并 OCR
 
 page 语义：按 page break 分页，每个正文页对应一个 Document。
 """
@@ -69,13 +69,13 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self,
         folder_path: str,
         include_tables: bool,
-        enable_image_extract: bool = False,
+        include_images: bool = False,
         vlm_model: str | None = None,
         vlm_fallback_threshold: int | None = None,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
-        self.enable_image_extract = enable_image_extract
+        self.include_images = include_images
         self.vlm_model = vlm_model
         self.vlm_fallback_threshold = vlm_fallback_threshold
 
@@ -177,7 +177,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # 检查文档是否有内容
         if (
             not any(text for text, _ in paragraphs)
-            and not self.enable_image_extract
+            and not self.include_images
             and not self._include_tables
         ):
             self.logger.warning(f"[DocDataSource] 空文档: {file_name}")
@@ -234,7 +234,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # ── 图片提取 + OCR ─────────────────────────────────────
         image_texts: list[str] = []
         image_documents: list[tuple[str, str, int]] = []
-        if self.enable_image_extract:
+        if self.include_images:
             from src.com.damon.ming.ai.rag.source.image_text_extractor import (
                 extract_image_text,
                 extract_images_from_docx,

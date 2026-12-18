@@ -41,13 +41,13 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         self,
         folder_path: str,
         min_avg_chars_per_page: int,
-        enable_image_extract: bool = False,
+        include_images: bool = False,
         vlm_model: str | None = None,
         vlm_fallback_threshold: int | None = None,
     ):
         super().__init__(folder_path)
         self.min_avg_chars_per_page = min_avg_chars_per_page
-        self.enable_image_extract = enable_image_extract
+        self.include_images = include_images
         self.vlm_model = vlm_model
         self.vlm_fallback_threshold = vlm_fallback_threshold
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
@@ -59,7 +59,7 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         parser = route_pdf_parser(
             file_path=file_path,
             images_dir=self._images_dir,
-            enable_image_extract=self.enable_image_extract,
+            include_images=self.include_images,
             vlm_model=self.vlm_model,
             vlm_fallback_threshold=self.vlm_fallback_threshold,
             min_avg_chars_per_page=self.min_avg_chars_per_page,

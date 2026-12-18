@@ -12,7 +12,7 @@ PPTX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
 可配置项由 DataSourceManager 注入：
   - pptx_source.include_tables: 是否提取表格
   - pptx_source.include_notes: 是否提取演讲者备注
-  - pptx_source.extract_images: 是否提取图片并 OCR
+  - pptx_source.include_images: 是否提取图片并 OCR
 
 page 语义：每张幻灯片 = 一"页"，page_index 按幻灯片顺序递增。
 """
@@ -73,7 +73,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         folder_path: str,
         include_tables: bool,
         include_notes: bool,
-        extract_images: bool,
+        include_images: bool,
         vlm_model: str | None = None,
         vlm_fallback_threshold: int | None = None,
     ):
@@ -84,7 +84,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
 
         self._include_tables = include_tables
         self._include_notes = include_notes
-        self._extract_images = extract_images
+        self.include_images = include_images
 
     @staticmethod
     def _extract_text_from_shapes(shapes) -> list[str]:
@@ -276,7 +276,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
             # 提取图片 + OCR
             image_texts: list[str] = []
             all_image_paths: list[str] = []
-            if self._extract_images:
+            if self.include_images:
                 image_texts, all_image_paths = self._extract_images_from_slide(
                     slide,
                     self._images_dir,

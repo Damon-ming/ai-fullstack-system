@@ -76,14 +76,14 @@ class OcrParams(_SourceParams):
 class LegacyOfficeSourceParams(_SourceParams):
     """旧版 Office 转换配置。"""
 
-    conversion_timeout_seconds: int = Field(gt=0, strict=True)
+    conversion_timeout: int = Field(gt=0, strict=True)
 
 
 class PdfSourceParams(_SourceParams):
     """PDF 数据源配置。"""
 
     # 是否从文本型 PDF 的嵌入图片中提取文字
-    enable_image_extract: bool = Field(strict=True)
+    include_images: bool = Field(strict=True)
 
     # 采样前 5 页的平均每页可提取字符数超过此阈值时，判定为文本型 PDF
     min_avg_chars_per_page: int = Field(gt=0, strict=True)
@@ -96,7 +96,7 @@ class DocSourceParams(_SourceParams):
     include_tables: bool = Field(strict=True)
 
     # 是否提取 Word 内嵌图片并 OCR 提取文字
-    enable_image_extract: bool = Field(strict=True)
+    include_images: bool = Field(strict=True)
 
 
 class PptxSourceParams(_SourceParams):
@@ -109,7 +109,7 @@ class PptxSourceParams(_SourceParams):
     include_notes: bool = Field(strict=True)
 
     # 是否提取图片并 OCR
-    extract_images: bool = Field(strict=True)
+    include_images: bool = Field(strict=True)
 
 
 class HtmlSourceParams(_SourceParams):
