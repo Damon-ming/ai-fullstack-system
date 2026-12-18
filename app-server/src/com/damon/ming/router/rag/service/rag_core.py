@@ -135,9 +135,13 @@ async def generate_answer(
             yield StreamToken(content=no_materials_response)
             return
         answer_parts: list[str] = []
+        rag_config = app_state.ai.rag.config
         async with aclosing(
             app_state.ai.inference.gateway.get_inference().stream(
-                messages=prompt_messages, reason=reason
+                messages=prompt_messages,
+                reason=reason,
+                options=rag_config.inference.options,
+                request_timeout=rag_config.inference.request_timeout,
             )
         ) as stream:
             async for token in stream:

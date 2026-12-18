@@ -76,6 +76,7 @@ class BaseInferenceService(ABC):
         reason: bool = False,
         options: dict[str, Any] | None = None,
         model_name: str = "",
+        request_timeout: float | None = None,
     ) -> AsyncGenerator[StreamToken, None]:
         """流式SSE输出 —— 产出 StreamToken 区分 reasoning / content。
 

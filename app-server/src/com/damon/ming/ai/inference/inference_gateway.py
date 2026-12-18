@@ -119,6 +119,7 @@ class InferenceGateway:
         *,
         reason: bool = False,
         options: dict[str, Any] | None = None,
+        request_timeout: float | None = None,
     ) -> AsyncGenerator[StreamToken, None]:
         engine, model_name, role_options = self._resolve(role)
         role_options.update(options or {})
@@ -131,6 +132,7 @@ class InferenceGateway:
                     messages=messages,
                     reason=reason,
                     options=role_options,
+                    request_timeout=request_timeout,
                 )
             ) as stream,
         ):

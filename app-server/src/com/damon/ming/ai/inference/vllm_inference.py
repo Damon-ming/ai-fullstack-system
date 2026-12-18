@@ -98,6 +98,7 @@ class VLLMInference(BaseInferenceService):
         reason: bool = False,
         options: dict[str, Any] | None = None,
         model_name: str = "",
+        request_timeout: float | None = None,
     ) -> AsyncGenerator[StreamToken, None]:
         run_opts = _map_options(options)
         create_kwargs: dict[str, Any] = {
@@ -107,6 +108,8 @@ class VLLMInference(BaseInferenceService):
         }
         if model_name:
             create_kwargs["model"] = model_name
+        if request_timeout is not None:
+            create_kwargs["timeout"] = request_timeout
 
         # 推理开关：透传给 chat template（Qwen3 的 enable_thinking）。
         # 非思考型模型（如 Qwen2.5）的模板不引用该变量，自动忽略。

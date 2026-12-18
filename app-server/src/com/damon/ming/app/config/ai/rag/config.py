@@ -50,6 +50,64 @@ class RagPromptConfig:
 
 
 @dataclass(frozen=True, kw_only=True)
+class RagRoleParams:
+    """RAG 流程中某个推理角色的调用参数。"""
+
+    request_timeout: float
+    options: dict[str, Any]
+
+    def __post_init__(self) -> None:
+        if (
+            isinstance(self.request_timeout, bool)
+            or not isinstance(self.request_timeout, (int, float))
+            or not math.isfinite(self.request_timeout)
+            or self.request_timeout <= 0
+        ):
+            raise ValueError("request_timeout 必须是有限正数")
+        if not isinstance(self.options, dict):
+            raise TypeError("options 必须是键值对")
+        for field, lower, upper in (("temperature", 0, 2), ("top_p", 0, 1)):
+            if field not in self.options:
+                continue
+            value = self.options[field]
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or not math.isfinite(value)
+                or not lower <= value <= upper
+                or (field == "top_p" and value == 0)
+            ):
+                raise ValueError(f"options.{field} 超出有效数值范围")
+
+    @classmethod
+    def from_mapping(cls, raw: Any, path: str) -> RagRoleParams:
+        if not isinstance(raw, dict):
+            raise TypeError(f"{path} 必须是配置映射")
+        try:
+            request_timeout = raw["request_timeout"]
+            options = raw["options"]
+        except KeyError as exc:
+            raise ValueError(f"{path} 缺少必填字段: {exc}") from exc
+        if not isinstance(options, dict):
+            raise TypeError(f"{path}.options 必须是键值对")
+        return cls(
+            request_timeout=cls._positive_number(
+                request_timeout, f"{path}.request_timeout"
+            ),
+            options=dict(options),
+        )
+
+    @staticmethod
+    def _positive_number(value: object, path: str) -> float:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise TypeError(f"{path} 必须是有限正数")
+        number = float(value)
+        if not math.isfinite(number) or number <= 0:
+            raise ValueError(f"{path} 必须是有限正数")
+        return number
+
+
+@dataclass(frozen=True, kw_only=True)
 class RagConfig:
     """rag 段。"""
 
@@ -58,6 +116,9 @@ class RagConfig:
     max_concurrency: int
     retry_ms: int
     query_max_chars: int  # 用户输入长度上限（字符数），超限直接拒绝
+    inference: RagRoleParams
+    guardrail: RagRoleParams
+    vision: RagRoleParams
     prompt: RagPromptConfig
 
     @classmethod
@@ -86,6 +147,9 @@ class RagConfig:
                 query_max_chars=cls._integer(
                     rag["query_max_chars"], "rag.query_max_chars"
                 ),
+                inference=RagRoleParams.from_mapping(rag["inference"], "rag.inference"),
+                guardrail=RagRoleParams.from_mapping(rag["guardrail"], "rag.guardrail"),
+                vision=RagRoleParams.from_mapping(rag["vision"], "rag.vision"),
                 prompt=RagPromptConfig.from_mapping(rag["prompt"]),
             )
         except KeyError as e:

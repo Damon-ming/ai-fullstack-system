@@ -53,8 +53,11 @@ def check_input(query: str, max_chars: int) -> BaseLLMFailedResponse | None:
 async def check_guardrail(app_state, query: str) -> BaseLLMFailedResponse | None:
     """执行护栏检测，超时返回错误，其他异常交由路由层处理。"""
     try:
+        guardrail_config = app_state.ai.rag.config.guardrail
         raw = await app_state.ai.inference.gateway.get_guardrail().generate(
             messages=[{"role": "user", "content": query}],
+            options=guardrail_config.options,
+            request_timeout=guardrail_config.request_timeout,
         )
     except asyncio.CancelledError:
         raise
