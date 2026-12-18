@@ -2,6 +2,7 @@
 # 当前用户上传文件综合摘要的最大输出 token 数。
 max_summary_token: 512
 execution_timeout: 12000  # 整次摘要任务最多 200 分钟
+request_timeout: 600  # 单次摘要请求超时（秒）
 max_concurrency: 2  # 文件摘要请求独立于 RAG 的并发预算
 options:
   # 摘要生成的采样参数

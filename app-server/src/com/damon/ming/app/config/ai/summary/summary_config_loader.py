@@ -13,6 +13,7 @@ from src.com.damon.ming.utils.yaml_loader import load_yaml
 class SummaryRuntimeConfig:
     max_summary_token: int
     execution_timeout: float
+    request_timeout: float
     max_concurrency: int
     options: dict[str, Any]
     tokenizer: dict[str, Any]
@@ -45,6 +46,14 @@ class SummaryConfigLoader:
         concurrency = self._config.get("max_concurrency")
         if type(concurrency) is not int or concurrency <= 0:
             raise ValueError("summary.max_concurrency 必须是正整数")
+        request_timeout = self._config.get("request_timeout")
+        if (
+            isinstance(request_timeout, bool)
+            or not isinstance(request_timeout, (int, float))
+            or not math.isfinite(request_timeout)
+            or request_timeout <= 0
+        ):
+            raise ValueError("summary.request_timeout 必须是有限正数")
         options = self._config.get("options")
         if not isinstance(options, dict):
             raise TypeError("summary.options 必须是配置映射")
@@ -84,6 +93,7 @@ class SummaryConfigLoader:
         return SummaryRuntimeConfig(
             max_summary_token=max_summary_token,
             execution_timeout=float(timeout),
+            request_timeout=float(request_timeout),
             max_concurrency=concurrency,
             options=dict(options),
             tokenizer=resolved_tokenizer,

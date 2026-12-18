@@ -31,7 +31,7 @@ class InferenceParams:
     """
 
     base_url: str
-    timeout: float
+    timeout: float | None
     api_key: str
     # 所选引擎的专属配置；其他引擎不解析。
     extra: dict[str, Any] = field(default_factory=dict)
@@ -60,6 +60,7 @@ class BaseInferenceService(ABC):
         response_schema: dict[str, Any] | None = None,
         options: dict[str, Any] | None = None,
         model_name: str = "",
+        request_timeout: float | None = None,
     ) -> str:
         """一次性返回完整文本/结构化JSON。
 

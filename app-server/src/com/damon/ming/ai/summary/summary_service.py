@@ -39,11 +39,13 @@ class SummaryService:
         summary_inference: RoleInference,
         config: SummaryConfig,
         options: dict[str, Any],
+        request_timeout: float,
     ):
         self.tokenizer = tokenizer
         self.summary_inference = summary_inference
         self.config = config
         self._options = dict(options)
+        self._request_timeout = request_timeout
         self.segmenter = SummarySegmenter(
             tokenizer=tokenizer,
             context_message_template=config.context_message_template,
@@ -278,6 +280,7 @@ class SummaryService:
             summary = await self.summary_inference.generate(
                 messages=messages,
                 options={**self._options, "max_tokens": max_tokens},
+                request_timeout=self._request_timeout,
             )
             logger.info(
                 "单段摘要请求完成 | input_tokens=%d | output_budget=%d | "

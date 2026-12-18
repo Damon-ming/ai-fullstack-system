@@ -53,7 +53,11 @@ class InferenceGateway:
             engines[role_name] = impl(
                 InferenceParams(
                     base_url=base_url,
-                    timeout=float(role.read_timeout),
+                    timeout=(
+                        float(role.request_timeout)
+                        if role.request_timeout is not None
+                        else None
+                    ),
                     api_key=role.api_key,
                     extra=dict(config.engine_options),
                 )
@@ -93,6 +97,7 @@ class InferenceGateway:
         reason: bool = False,
         response_schema: dict[str, Any] | None = None,
         options: dict[str, Any] | None = None,
+        request_timeout: float | None = None,
     ) -> str:
         engine, model_name, role_options = self._resolve(role)
         role_options.update(options or {})
@@ -104,6 +109,7 @@ class InferenceGateway:
                 reason=reason,
                 response_schema=response_schema,
                 options=role_options,
+                request_timeout=request_timeout,
             )
 
     async def stream(

@@ -51,6 +51,7 @@ class VLLMInference(BaseInferenceService):
         response_schema: dict[str, Any] | None = None,
         options: dict[str, Any] | None = None,
         model_name: str = "",
+        request_timeout: float | None = None,
     ) -> str:
         run_opts = _map_options(options)
 
@@ -58,6 +59,8 @@ class VLLMInference(BaseInferenceService):
         create_kwargs: dict[str, Any] = {"messages": messages, **run_opts}
         if model_name:
             create_kwargs["model"] = model_name
+        if request_timeout is not None:
+            create_kwargs["timeout"] = request_timeout
 
         if response_schema:
             create_kwargs["response_format"] = {

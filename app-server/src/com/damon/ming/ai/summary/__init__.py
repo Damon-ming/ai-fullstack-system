@@ -14,6 +14,7 @@ class _SummaryAssemblyConfig(Protocol):
     pipeline: dict[str, Any]
     prompt: dict[str, Any]
     options: dict[str, Any]
+    request_timeout: float
 
 
 def create_summary_service(
@@ -28,6 +29,7 @@ def create_summary_service(
         summary_inference=summary_inference,
         config=SummaryConfig.from_mapping(config.pipeline, config.prompt),
         options=config.options,
+        request_timeout=config.request_timeout,
     )
 
 
