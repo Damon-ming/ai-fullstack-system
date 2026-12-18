@@ -1,0 +1,29 @@
+# model-gateway/config/docker/maximum/vllm-vision.yaml
+# 视觉语言模型服务 —— 为 source 的图片降级描述提供 VLM 推理。
+#
+# 用途：文档/PDF/PPTX 内嵌图片经 PaddleOCR 提取文字后，若文字过少
+# （图表、流程图、照片），由该服务生成语义描述补充。
+#
+# 属于 maximum 档位的可选服务，默认不写入 docker-compose.yaml 的 include。
+# 需要启用时，在 model-gateway/docker-compose.yaml 的 include 中追加：
+#   - config/docker/maximum/vllm-vision.yaml
+# 并在 model-gateway.depends_on 中补充 vllm-vision。
+#
+# 显存：Qwen2.5-VL-3B 权重约 7GB（fp16）。当前按独占一张卡配置 0.70；
+# 若与 006（30B 摘要）共用一张卡，需下调 006 的 gpu-memory-utilization，
+# 并把本值降到 0.25~0.35 区间。
+services:
+  vllm-vision:
+    extends:
+      file: ../vllm-common.yaml
+      service: vllm-base
+    container_name: vllm-vision
+    command: >
+      --host 0.0.0.0 --port 8000
+      --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-VL-3B-Instruct
+      --served-model-name Qwen2.5-VL-3B-Instruct
+      --max-model-len ${QWEN2_5_VL_3B_INSTRUCT_MAX_MODEL_LEN}
+      --gpu-memory-utilization 0.70
+      --api-key uk_vision_001
+    healthcheck:
+      start_period: 300s

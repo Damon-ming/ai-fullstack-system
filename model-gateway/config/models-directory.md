@@ -17,7 +17,8 @@
 # │   ├── Qwen2.5-14B-Instruct/
 # │   ├── Qwen2.5-32B-Instruct-AWQ/       ← 005 旧摘要服务
 # │   ├── Qwen3-30B-A3B-Instruct-2507/     ← 006 摘要试用服务
-# │   └── Qwen3Guard-Gen-0.6B/
+# │   ├── Qwen3Guard-Gen-0.6B/
+# │   └── Qwen2.5-VL-3B-Instruct/          ← VLM 图片描述服务（默认未启用容器）
 # ├── embedding/              ← HuggingFace Hub 缓存
 # │   ├── BAAI/
 # │   │   └── bge-m3/

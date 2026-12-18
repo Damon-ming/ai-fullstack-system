@@ -18,6 +18,9 @@ models:
     max_model_len: 16384
   Qwen3Guard-Gen-0.6B:
     max_model_len: 4096
+  # 视觉语言模型：source 的图片降级描述（OCR 文字过少时补图表/流程图语义）
+  Qwen2.5-VL-3B-Instruct:
+    max_model_len: 32768
   BAAI/bge-m3:
     max_model_len: 8192
     dimension: 1024

@@ -5,6 +5,7 @@ scripts/download-models.py —— 一键下载所有 AI 模型（Python 版，�
 用法：
     python scripts/download-models.py                # 下载全部
     python scripts/download-models.py --inference    # 仅下载推理模型
+    python scripts/download-models.py --vlm          # 仅下载 VLM 模型
     python scripts/download-models.py --embedding    # 仅 Embedding 模型
     python scripts/download-models.py --rerank       # 仅 Rerank 模型
 
@@ -64,6 +65,15 @@ INFERENCE_MODELS = [
     # ),
 ]
 
+# VLM 模型：文档内嵌图片的语义描述（OCR 文字过少时的降级路径）。
+VLM_MODELS = [
+    (
+        "Qwen/Qwen2.5-VL-3B-Instruct",
+        "inference/Qwen2.5-VL-3B-Instruct",
+        "VLM 图片描述模型 (3B)",
+    ),
+]
+
 # embedding 使用 Hub 缓存目录，供容器中的模型服务和 app-server tokenizer 复用。
 EMBEDDING_MODELS = [
     ("BAAI/bge-m3", "embedding", "BGE-M3 多语言嵌入"),
@@ -88,7 +98,12 @@ DOWNLOAD_MARKER_NAME = ".initial-model-download-complete"
 
 def get_download_manifest() -> str:
     """Return the unified model catalog so catalog changes trigger downloads."""
-    models = [*INFERENCE_MODELS, *EMBEDDING_MODELS, *RERANK_MODELS]
+    models = [
+        *INFERENCE_MODELS,
+        *VLM_MODELS,
+        *EMBEDDING_MODELS,
+        *RERANK_MODELS,
+    ]
     return "\n".join(f"{repo_id}:{local_subdir}" for repo_id, local_subdir, _ in models)
 
 
@@ -181,6 +196,7 @@ def main():
     parser = argparse.ArgumentParser(description="AI Fullstack System 模型下载脚本")
     parser.add_argument("--all", action="store_true", help="下载全部模型")
     parser.add_argument("--inference", action="store_true", help="仅下载推理模型")
+    parser.add_argument("--vlm", action="store_true", help="仅下载 VLM 模型")
     parser.add_argument(
         "--embedding", action="store_true", help="仅下载 Embedding 模型"
     )
@@ -197,7 +213,9 @@ def main():
     except ValueError as exc:
         parser.error(str(exc))
 
-    if args.if_missing and (args.inference or args.embedding or args.rerank):
+    if args.if_missing and (
+        args.inference or args.vlm or args.embedding or args.rerank
+    ):
         parser.error("--if-missing 不能与分类筛选参数同时使用")
 
     marker_path = models_dir / DOWNLOAD_MARKER_NAME
@@ -211,7 +229,9 @@ def main():
         return 0
 
     # 如果没有任何 --xxx 标记，下载全部
-    no_filter = args.all or not (args.inference or args.embedding or args.rerank)
+    no_filter = args.all or not (
+        args.inference or args.vlm or args.embedding or args.rerank
+    )
 
     print("=" * 60)
     print("  AI Fullstack System —— 模型一键下载")
@@ -242,6 +262,8 @@ def main():
         download_category("Rerank 模型", RERANK_MODELS, _download)
     if no_filter or args.inference:
         download_category("推理模型", INFERENCE_MODELS, _download)
+    if no_filter or args.vlm:
+        download_category("VLM 模型", VLM_MODELS, _download)
     print(f"\n{'=' * 60}")
     print(f"  下载完毕 —— 成功: {results['success']}  失败: {results['fail']}")
     print(f"{'=' * 60}")

@@ -62,6 +62,11 @@ routes:
     upstream: http://vllm-embeddings-002:8000
     upstream_key: uk_embedding_qwen3_4b
 
+  # 视觉语言模型：source 的图片降级描述（OCR 文字过少时补图表语义）
+  ak_vision_001:
+    upstream: http://vllm-vision:8000
+    upstream_key: uk_vision_001
+
   ak_guardrail:
     upstream: http://vllm-guardrail:8000
     upstream_key: uk_guardrail
