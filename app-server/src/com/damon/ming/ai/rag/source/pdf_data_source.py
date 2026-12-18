@@ -43,11 +43,13 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         min_avg_chars_per_page: int,
         enable_image_extract: bool = False,
         vlm_model: str | None = None,
+        vlm_fallback_threshold: int | None = None,
     ):
         super().__init__(folder_path)
         self.min_avg_chars_per_page = min_avg_chars_per_page
         self.enable_image_extract = enable_image_extract
         self.vlm_model = vlm_model
+        self.vlm_fallback_threshold = vlm_fallback_threshold
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
 
     def _process_single_file(self, file_path: str) -> list[Document]:
@@ -59,6 +61,7 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
             images_dir=self._images_dir,
             enable_image_extract=self.enable_image_extract,
             vlm_model=self.vlm_model,
+            vlm_fallback_threshold=self.vlm_fallback_threshold,
             min_avg_chars_per_page=self.min_avg_chars_per_page,
         )
 

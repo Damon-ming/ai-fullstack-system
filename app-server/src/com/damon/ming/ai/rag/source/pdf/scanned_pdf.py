@@ -33,11 +33,13 @@ class ScannedPdfParser(BasePdfParser):
         self,
         images_dir: str,
         vlm_model: str | None = None,
+        vlm_fallback_threshold: int | None = None,
         opened_doc=None,
     ):
         super().__init__(opened_doc=opened_doc)
         self.images_dir = images_dir
         self.vlm_model = vlm_model
+        self.vlm_fallback_threshold = vlm_fallback_threshold
         self.logger = pin("ScannedPdfParser")
 
     def parse(self, file_path: str) -> list[Document]:
@@ -83,7 +85,9 @@ class ScannedPdfParser(BasePdfParser):
                     with open(image_path, "wb") as f:
                         f.write(image_bytes)
 
-                    img_text = extract_image_text(image_path, self.vlm_model)
+                    img_text = extract_image_text(
+                        image_path, self.vlm_model, self.vlm_fallback_threshold
+                    )
                     if img_text:
                         page_text_parts.append(img_text)
                     image_paths.append(image_path)

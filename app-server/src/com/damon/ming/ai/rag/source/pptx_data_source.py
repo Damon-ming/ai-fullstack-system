@@ -75,10 +75,12 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         include_notes: bool,
         extract_images: bool,
         vlm_model: str | None = None,
+        vlm_fallback_threshold: int | None = None,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
         self.vlm_model = vlm_model
+        self.vlm_fallback_threshold = vlm_fallback_threshold
 
         self._include_tables = include_tables
         self._include_notes = include_notes
@@ -205,7 +207,9 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                     image_paths.append(image_path)
 
                     # OCR
-                    img_text = extract_image_text(image_path, self.vlm_model)
+                    img_text = extract_image_text(
+                        image_path, self.vlm_model, self.vlm_fallback_threshold
+                    )
                     if img_text:
                         image_texts.append(img_text)
 

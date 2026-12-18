@@ -34,12 +34,14 @@ class TextPdfParser(BasePdfParser):
         images_dir: str,
         enable_image_extract: bool = False,
         vlm_model: str | None = None,
+        vlm_fallback_threshold: int | None = None,
         opened_doc=None,
     ):
         super().__init__(opened_doc=opened_doc)
         self.images_dir = images_dir
         self.enable_image_extract = enable_image_extract
         self.vlm_model = vlm_model
+        self.vlm_fallback_threshold = vlm_fallback_threshold
         self.logger = pin("TextPdfParser")
 
     def parse(self, file_path: str) -> list[Document]:
@@ -90,7 +92,9 @@ class TextPdfParser(BasePdfParser):
                         doc=doc,
                     )
                     for img_path in page_images:
-                        img_text = extract_image_text(img_path, self.vlm_model)
+                        img_text = extract_image_text(
+                            img_path, self.vlm_model, self.vlm_fallback_threshold
+                        )
                         if img_text:
                             image_text += f"\n{img_text}"
                         image_paths.append(img_path)

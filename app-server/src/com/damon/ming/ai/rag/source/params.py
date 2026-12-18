@@ -37,9 +37,12 @@ class ImageSourceParams:
 
 @dataclass(frozen=True, kw_only=True)
 class OcrParams:
-    """OCR 推理设备配置。"""
+    """OCR 推理配置。"""
 
     device: str
+
+    # OCR 提取字符少于此值时触发 VLM 描述
+    vlm_fallback_threshold: int
 
 
 @dataclass(frozen=True, kw_only=True)

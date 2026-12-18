@@ -311,6 +311,7 @@ class DataSourceManager:
             "doc": {
                 "include_tables": config.doc_source.include_tables,
                 "enable_image_extract": config.doc_source.enable_image_extract,
+                "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
             },
             "html": {
                 "include_links": config.html_source.include_links,
@@ -321,10 +322,12 @@ class DataSourceManager:
                 "include_tables": config.pptx_source.include_tables,
                 "include_notes": config.pptx_source.include_notes,
                 "extract_images": config.pptx_source.extract_images,
+                "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
             },
             "pdf": {
                 "enable_image_extract": config.pdf_source.enable_image_extract,
                 "min_avg_chars_per_page": config.pdf_source.min_avg_chars_per_page,
+                "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
             },
             "text": {
                 "supported_extensions": config.text_source.extensions,

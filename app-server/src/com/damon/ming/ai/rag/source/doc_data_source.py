@@ -71,11 +71,13 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         include_tables: bool,
         enable_image_extract: bool = False,
         vlm_model: str | None = None,
+        vlm_fallback_threshold: int | None = None,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
         self.enable_image_extract = enable_image_extract
         self.vlm_model = vlm_model
+        self.vlm_fallback_threshold = vlm_fallback_threshold
 
         self._include_tables = include_tables
 
@@ -243,7 +245,9 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             )
 
             for img_path, paragraph_index in docx_images:
-                img_text = extract_image_text(img_path, self.vlm_model)
+                img_text = extract_image_text(
+                    img_path, self.vlm_model, self.vlm_fallback_threshold
+                )
                 if img_text:
                     image_texts.append(img_text)
                     # extract_images_from_docx 返回的是 body 递归顺序索引

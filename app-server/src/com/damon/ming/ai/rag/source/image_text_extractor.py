@@ -34,9 +34,6 @@ _ocr_device: str | None = None
 # PaddleOCR predictor 非线程安全：共享单例的推理必须串行执行
 _ocr_infer_lock = threading.Lock()
 
-# VLM 降级阈值：OCR 文字少于此值时启用 VLM
-VLM_FALLBACK_THRESHOLD = 20
-
 
 def get_embedded_image_path(
     source_path: str,
@@ -123,7 +120,11 @@ def _create_ocr(use_gpu: bool):
     )
 
 
-def extract_image_text(image_path: str, vlm_model: str | None = None) -> str:
+def extract_image_text(
+    image_path: str,
+    vlm_model: str | None = None,
+    vlm_fallback_threshold: int | None = None,
+) -> str:
     """从图片中提取可检索文本。
 
     策略：
@@ -133,13 +134,18 @@ def extract_image_text(image_path: str, vlm_model: str | None = None) -> str:
     Args:
         image_path: 图片文件路径。
         vlm_model: VLM 模型名（None 则不启用 VLM 降级）。
+        vlm_fallback_threshold: OCR 字符数低于此值时触发 VLM（None 则不触发）。
 
     Returns:
         提取的文本，无内容时返回空字符串。
     """
     ocr_text = _ocr_extract(image_path)
 
-    if len(ocr_text.strip()) < VLM_FALLBACK_THRESHOLD and vlm_model:
+    if (
+        vlm_fallback_threshold is not None
+        and len(ocr_text.strip()) < vlm_fallback_threshold
+        and vlm_model
+    ):
         vlm_text = _vlm_describe(image_path, vlm_model)
         if vlm_text:
             return vlm_text

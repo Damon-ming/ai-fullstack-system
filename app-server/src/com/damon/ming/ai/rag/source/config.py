@@ -88,7 +88,12 @@ class SourceConfigParser:
                 ),
             ),
             image_source=ImageSourceParams(extensions=image_extensions),
-            ocr=OcrParams(device=ocr_device),
+            ocr=OcrParams(
+                device=ocr_device,
+                vlm_fallback_threshold=cls._required_positive_int(
+                    ocr_section, "vlm_fallback_threshold", "ocr"
+                ),
+            ),
             legacy_office_source=LegacyOfficeSourceParams(
                 conversion_timeout_seconds=cls._required_positive_int(
                     legacy_office_section,
