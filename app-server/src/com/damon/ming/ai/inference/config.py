@@ -10,13 +10,10 @@ from src.com.damon.ming.ai.inference.params import InferenceRoleParams
 
 @dataclass(frozen=True, kw_only=True)
 class InferenceConfig:
-    max_concurrency: int
     engine_options: dict[str, Any]
     roles: dict[str, InferenceRoleParams]
 
     def __post_init__(self) -> None:
-        if type(self.max_concurrency) is not int or self.max_concurrency < 1:
-            raise ValueError("max_concurrency 必须是正整数")
         if not isinstance(self.engine_options, dict):
             raise TypeError("engine_options 必须是键值对")
         if not isinstance(self.roles, dict) or not self.roles:
@@ -58,7 +55,6 @@ class InferenceConfig:
         if not isinstance(engine_options, dict):
             raise TypeError("engine_options 必须是键值对")
         return cls(
-            max_concurrency=raw.get("max_concurrency"),
             engine_options=dict(engine_options),
             roles=roles,
         )

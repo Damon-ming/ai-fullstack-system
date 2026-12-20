@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import Any
@@ -25,13 +24,11 @@ class InferenceGateway:
         self,
         roles: dict[str, InferenceRoleParams],
         engines: dict[str, BaseInferenceService],
-        inference_semaphore: asyncio.Semaphore,
     ):
         if not roles:
             raise ValueError("InferenceGateway 至少需要一个已配置 role")
         self._roles = dict(roles)
         self._engines = dict(engines)
-        self._inference_semaphore = inference_semaphore
 
     @classmethod
     def from_mapping(
@@ -62,7 +59,7 @@ class InferenceGateway:
                     extra=dict(config.engine_options),
                 )
             )
-        return cls(config.roles, engines, asyncio.Semaphore(config.max_concurrency))
+        return cls(config.roles, engines)
 
     def get(self, role: str) -> RoleInference:
         """按配置名称获取推理入口，供动态角色使用。"""
@@ -102,15 +99,14 @@ class InferenceGateway:
         engine, model_name, role_options = self._resolve(role)
         role_options.update(options or {})
 
-        async with self._inference_semaphore:
-            return await engine.text_generation(
-                model_name=model_name,
-                messages=messages,
-                reason=reason,
-                response_schema=response_schema,
-                options=role_options,
-                request_timeout=request_timeout,
-            )
+        return await engine.text_generation(
+            model_name=model_name,
+            messages=messages,
+            reason=reason,
+            response_schema=response_schema,
+            options=role_options,
+            request_timeout=request_timeout,
+        )
 
     async def stream(
         self,
@@ -124,18 +120,15 @@ class InferenceGateway:
         engine, model_name, role_options = self._resolve(role)
         role_options.update(options or {})
 
-        async with (
-            self._inference_semaphore,
-            aclosing(
-                engine.stream_generate(
-                    model_name=model_name,
-                    messages=messages,
-                    reason=reason,
-                    options=role_options,
-                    request_timeout=request_timeout,
-                )
-            ) as stream,
-        ):
+        async with aclosing(
+            engine.stream_generate(
+                model_name=model_name,
+                messages=messages,
+                reason=reason,
+                options=role_options,
+                request_timeout=request_timeout,
+            )
+        ) as stream:
             async for token in stream:
                 yield token
 
