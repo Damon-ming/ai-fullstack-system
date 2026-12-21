@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from typing import Any
 
-from openai import APIError, AsyncOpenAI
+from openai import APIError, AsyncOpenAI, OpenAI
 from src.com.damon.ming.ai.errors.openai_adapter import from_openai_error
 from src.com.damon.ming.ai.inference.base_inference import (
     STREAM_TYPE_CONTENT,
@@ -42,6 +42,8 @@ class VLLMInference(BaseInferenceService):
             api_key=params.api_key,
             timeout=params.timeout,
         )
+        # 同步客户端懒加载，仅供线程池内的同步调用方使用
+        self._sync_client: OpenAI | None = None
         logger.info(f"VLLM推理客户端初始化 | url={params.base_url}")
 
     async def text_generation(
@@ -79,6 +81,46 @@ class VLLMInference(BaseInferenceService):
         except APIError as exc:
             raise from_openai_error(exc) from exc
         return resp.choices[0].message.content
+
+    def _get_sync_client(self) -> OpenAI:
+        """懒加载同步客户端；仅线程池内的同步调用方使用。"""
+        if self._sync_client is None:
+            self._sync_client = OpenAI(
+                base_url=self.params.base_url,
+                api_key=self.params.api_key,
+                timeout=self.params.timeout,
+            )
+        return self._sync_client
+
+    def text_generation_sync(
+        self,
+        messages: list[dict[str, Any]],
+        reason: bool = False,
+        response_schema: dict[str, Any] | None = None,
+        options: dict[str, Any] | None = None,
+        model_name: str = "",
+        request_timeout: float | None = None,
+    ) -> str:
+        """同步一次性生成，逻辑与 text_generation 一致；供数据源线程池调用。"""
+        run_opts = _map_options(options)
+        create_kwargs: dict[str, Any] = {"messages": messages, **run_opts}
+        if model_name:
+            create_kwargs["model"] = model_name
+        if request_timeout is not None:
+            create_kwargs["timeout"] = request_timeout
+        if response_schema:
+            create_kwargs["response_format"] = {
+                "type": "json_object",
+                "schema": response_schema,
+            }
+        create_kwargs["extra_body"] = {
+            "chat_template_kwargs": {"enable_thinking": reason}
+        }
+        try:
+            resp = self._get_sync_client().chat.completions.create(**create_kwargs)
+        except APIError as exc:
+            raise from_openai_error(exc) from exc
+        return resp.choices[0].message.content or ""
 
     @asynccontextmanager
     async def _managed_stream(self, **create_kwargs):

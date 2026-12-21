@@ -79,6 +79,10 @@ class InferenceGateway:
         """获取摘要模型的推理入口。"""
         return self.get("summary")
 
+    def get_vision(self) -> RoleInference:
+        """获取视觉模型的推理入口。"""
+        return self.get("vision")
+
     def _resolve(self, role: str) -> tuple[BaseInferenceService, str, dict[str, Any]]:
         try:
             entry = self._roles[role]
@@ -104,6 +108,24 @@ class InferenceGateway:
             messages=messages,
             reason=reason,
             response_schema=response_schema,
+            options=role_options,
+            request_timeout=request_timeout,
+        )
+
+    def generate_sync(
+        self,
+        role: str,
+        messages: list[dict[str, Any]],
+        *,
+        options: dict[str, Any] | None = None,
+        request_timeout: float | None = None,
+    ) -> str:
+        """同步生成，供线程池内的同步调用方使用。"""
+        engine, model_name, role_options = self._resolve(role)
+        role_options.update(options or {})
+        return engine.text_generation_sync(
+            model_name=model_name,
+            messages=messages,
             options=role_options,
             request_timeout=request_timeout,
         )
@@ -156,6 +178,10 @@ class RoleInference:
 
     async def generate(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
         return await self._gateway.generate(self._role, messages, **kwargs)
+
+    def generate_sync(self, messages: list[dict[str, Any]], **kwargs: Any) -> str:
+        """同步生成，供线程池内的同步调用方使用。"""
+        return self._gateway.generate_sync(self._role, messages, **kwargs)
 
     async def stream(
         self, messages: list[dict[str, str]], **kwargs: Any

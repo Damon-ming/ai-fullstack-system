@@ -84,6 +84,18 @@ class BaseInferenceService(ABC):
         不做 JSON 约束。model_name 由角色配置传入。
         """
 
+    def text_generation_sync(
+        self,
+        messages: list[dict[str, Any]],
+        reason: bool = False,
+        response_schema: dict[str, Any] | None = None,
+        options: dict[str, Any] | None = None,
+        model_name: str = "",
+        request_timeout: float | None = None,
+    ) -> str:
+        """同步一次性生成，供线程池内的同步调用方使用；默认不支持。"""
+        raise NotImplementedError(f"{type(self).__name__} 不支持同步调用")
+
     @abstractmethod
     def get_model_info(self) -> dict[str, Any]:
         """监控、日志模型信息。"""
