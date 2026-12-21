@@ -2,26 +2,31 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, StrictStr, field_validator
 from src.com.damon.ming.ai.rag.rerank.params import RerankerParams
 
 
-@dataclass(frozen=True, kw_only=True)
-class RerankConfig:
-    model_dir: str
+class RerankConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    model_dir: StrictStr
     roles: dict[str, RerankerParams]
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.model_dir, str) or not self.model_dir.strip():
+    @field_validator("model_dir")
+    @classmethod
+    def _non_empty_dir(cls, value: str) -> str:
+        if not value.strip():
             raise ValueError("RAG rerank.model_dir 必须是非空字符串")
-        if not isinstance(self.roles, dict) or not self.roles:
+        return value
+
+    @field_validator("roles")
+    @classmethod
+    def _has_roles(cls, value: dict[str, RerankerParams]) -> dict[str, RerankerParams]:
+        if not value:
             raise ValueError("RAG rerank 配置必须包含至少一个 role")
-        if not all(
-            isinstance(params, RerankerParams) for params in self.roles.values()
-        ):
-            raise TypeError("RAG rerank roles 必须使用 RerankerParams")
+        return value
 
     @classmethod
     def from_mapping(cls, raw: Any) -> RerankConfig:
@@ -36,7 +41,7 @@ class RerankConfig:
         if not isinstance(raw_roles, dict) or not raw_roles:
             raise ValueError("RAG rerank 配置缺少 roles")
 
-        known_fields = set(RerankerParams.__dataclass_fields__)
+        known_fields = set(RerankerParams.model_fields)
         roles: dict[str, RerankerParams] = {}
         for name, values in raw_roles.items():
             if not isinstance(values, dict):
@@ -52,8 +57,7 @@ class RerankConfig:
                 for key, value in merged_values.items()
                 if key not in known_fields
             }
-            try:
-                roles[name] = RerankerParams(**base_kwargs, extra=extra_kwargs)
-            except (TypeError, ValueError) as exc:
-                raise type(exc)(f"重排器配置 '{name}' 无效: {exc}") from exc
+            roles[name] = RerankerParams.model_validate(
+                {**base_kwargs, "extra": extra_kwargs}
+            )
         return cls(model_dir=raw.get("model_dir"), roles=roles)

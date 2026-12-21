@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, field_validator
 from src.com.damon.ming.ai.rag.retriever.params import RetrieverRoleParams
 
 
-@dataclass(frozen=True, kw_only=True)
-class RetrieverConfig:
+class RetrieverConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
     roles: dict[str, RetrieverRoleParams]
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.roles, dict) or not self.roles:
+    @field_validator("roles")
+    @classmethod
+    def _has_hybrid(
+        cls, value: dict[str, RetrieverRoleParams]
+    ) -> dict[str, RetrieverRoleParams]:
+        if not value:
             raise ValueError("RAG retriever 配置缺少 roles")
-        if "hybrid" not in self.roles:
+        if "hybrid" not in value:
             raise ValueError("RAG retriever 配置缺少 hybrid role")
+        return value
 
     @classmethod
     def from_mapping(cls, raw: Any) -> RetrieverConfig:
@@ -33,21 +39,22 @@ class RetrieverConfig:
             params = section.get("params", {})
             if not isinstance(params, dict):
                 raise TypeError(f"检索器配置 '{name}' 的 params 必须是键值对象")
-            try:
-                roles[name] = RetrieverRoleParams(
-                    name=name,
-                    retrieve_top_k=section["retrieve_top_k"],
-                    dense_top_k=section["dense_top_k"],
-                    sparse_top_k=section["sparse_top_k"],
-                    dedup_by_section=section["dedup_by_section"],
-                    dense_weight=section["dense_weight"],
-                    sparse_weight=section["sparse_weight"],
-                    fuse_k=section["fuse_k"],
-                    max_section_oversample_multiplier=params[
+            roles[name] = RetrieverRoleParams.model_validate(
+                {
+                    "name": name,
+                    "retrieve_top_k": section.get("retrieve_top_k"),
+                    "dense_top_k": section.get("dense_top_k"),
+                    "sparse_top_k": section.get("sparse_top_k"),
+                    "dedup_by_section": section.get("dedup_by_section"),
+                    "dense_weight": section.get("dense_weight"),
+                    "sparse_weight": section.get("sparse_weight"),
+                    "fuse_k": section.get("fuse_k"),
+                    "max_section_oversample_multiplier": params.get(
                         "max_section_oversample_multiplier"
-                    ],
-                    rrf_oversample_multiplier=params["rrf_oversample_multiplier"],
-                )
-            except KeyError as exc:
-                raise ValueError(f"检索器配置 '{name}' 缺少必填字段: {exc}") from exc
+                    ),
+                    "rrf_oversample_multiplier": params.get(
+                        "rrf_oversample_multiplier"
+                    ),
+                }
+            )
         return cls(roles=roles)

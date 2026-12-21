@@ -2,47 +2,39 @@
 
 from __future__ import annotations
 
-import math
-from dataclasses import dataclass
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictStr,
+    field_validator,
+    model_validator,
+)
 
 
-@dataclass(frozen=True, kw_only=True)
-class RetrieverRoleParams:
-    name: str
-    retrieve_top_k: int
-    dense_top_k: int
-    sparse_top_k: int
-    dedup_by_section: bool
-    dense_weight: float
-    sparse_weight: float
-    fuse_k: int
-    max_section_oversample_multiplier: int
-    rrf_oversample_multiplier: int
+class RetrieverRoleParams(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.name, str) or not self.name.strip():
+    name: StrictStr
+    retrieve_top_k: int = Field(gt=0, strict=True)
+    dense_top_k: int = Field(gt=0, strict=True)
+    sparse_top_k: int = Field(gt=0, strict=True)
+    dedup_by_section: bool = Field(strict=True)
+    dense_weight: float = Field(ge=0, strict=True, allow_inf_nan=False)
+    sparse_weight: float = Field(ge=0, strict=True, allow_inf_nan=False)
+    fuse_k: int = Field(gt=0, strict=True)
+    max_section_oversample_multiplier: int = Field(gt=0, strict=True)
+    rrf_oversample_multiplier: int = Field(gt=0, strict=True)
+
+    @field_validator("name")
+    @classmethod
+    def _non_empty(cls, value: str) -> str:
+        if not value.strip():
             raise ValueError("retriever role 名称不能为空")
-        for name in (
-            "retrieve_top_k",
-            "dense_top_k",
-            "sparse_top_k",
-            "fuse_k",
-            "max_section_oversample_multiplier",
-            "rrf_oversample_multiplier",
-        ):
-            value = getattr(self, name)
-            if type(value) is not int or value <= 0:
-                raise ValueError(f"retriever.{self.name}.{name} 必须是正整数")
-        if not isinstance(self.dedup_by_section, bool):
-            raise TypeError(f"retriever.{self.name}.dedup_by_section 必须是布尔值")
-        for name in ("dense_weight", "sparse_weight"):
-            value = getattr(self, name)
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                or value < 0
-            ):
-                raise ValueError(f"retriever.{self.name}.{name} 必须是有限非负数")
+        return value
+
+    @model_validator(mode="after")
+    def _weights_not_both_zero(self) -> RetrieverRoleParams:
         if self.dense_weight == 0 and self.sparse_weight == 0:
             raise ValueError("dense_weight 和 sparse_weight 不能同时为 0")
+        return self

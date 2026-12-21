@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, field_validator
 from src.com.damon.ming.ai.rag.embedding.params import (
     EmbeddingGatewayParams,
     EmbeddingParams,
@@ -12,17 +12,19 @@ from src.com.damon.ming.ai.rag.embedding.params import (
 )
 
 
-@dataclass(frozen=True, kw_only=True)
-class EmbeddingConfig:
+class EmbeddingConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
     roles: dict[str, EmbeddingRoleParams]
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.roles, dict) or not self.roles:
+    @field_validator("roles")
+    @classmethod
+    def _has_roles(
+        cls, value: dict[str, EmbeddingRoleParams]
+    ) -> dict[str, EmbeddingRoleParams]:
+        if not value:
             raise ValueError("RAG embedding 配置缺少 roles")
-        if not all(
-            isinstance(params, EmbeddingRoleParams) for params in self.roles.values()
-        ):
-            raise TypeError("RAG embedding roles 必须使用 EmbeddingRoleParams")
+        return value
 
     @classmethod
     def from_mapping(
@@ -48,23 +50,24 @@ class EmbeddingConfig:
         for role, entry in roles_raw.items():
             if not isinstance(entry, dict):
                 raise TypeError(f"Embedding role '{role}' 配置必须是 YAML 对象")
-            try:
-                roles[role] = EmbeddingRoleParams(
-                    embedding=EmbeddingParams(
-                        model_name=entry.get("model_name"),
-                        dimension=entry.get("dimension"),
-                        max_model_len=entry.get("max_model_len"),
-                        batch_size=entry.get("batch_size"),
-                        query_prefix=entry.get("query_prefix", ""),
-                        passage_prefix=entry.get("passage_prefix", ""),
-                        cache_folder=cache_folder,
-                    ),
-                    gateway=EmbeddingGatewayParams(
-                        base_url=base_url,
-                        api_key=entry.get("api_key"),
-                        timeout_seconds=transport.get("timeout_seconds"),
-                    ),
-                )
-            except (TypeError, ValueError) as exc:
-                raise type(exc)(f"Embedding role '{role}' 配置无效: {exc}") from exc
+            roles[role] = EmbeddingRoleParams(
+                embedding=EmbeddingParams.model_validate(
+                    {
+                        "model_name": entry.get("model_name"),
+                        "dimension": entry.get("dimension"),
+                        "max_model_len": entry.get("max_model_len"),
+                        "batch_size": entry.get("batch_size"),
+                        "query_prefix": entry.get("query_prefix", ""),
+                        "passage_prefix": entry.get("passage_prefix", ""),
+                        "cache_folder": cache_folder,
+                    }
+                ),
+                gateway=EmbeddingGatewayParams.model_validate(
+                    {
+                        "base_url": base_url,
+                        "api_key": entry.get("api_key"),
+                        "timeout_seconds": transport.get("timeout_seconds"),
+                    }
+                ),
+            )
         return cls(roles=roles)

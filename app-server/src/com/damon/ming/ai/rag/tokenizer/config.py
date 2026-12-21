@@ -2,30 +2,31 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, field_validator
 from src.com.damon.ming.ai.rag.tokenizer.params import (
     HuggingFaceTokenizerParams,
     JiebaTokenizerParams,
     TiktokenTokenizerParams,
-    TokenizerParams,
     TokenizerRoleParams,
 )
 
 
-@dataclass(frozen=True, kw_only=True)
-class TokenizerConfig:
+class TokenizerConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
     roles: dict[str, TokenizerRoleParams]
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.roles, dict) or not self.roles:
+    @field_validator("roles")
+    @classmethod
+    def _has_roles(
+        cls, value: dict[str, TokenizerRoleParams]
+    ) -> dict[str, TokenizerRoleParams]:
+        if not value:
             raise ValueError("RAG tokenizer 配置缺少 roles")
-        if not all(
-            isinstance(role, TokenizerRoleParams) for role in self.roles.values()
-        ):
-            raise TypeError("RAG tokenizer roles 必须使用 TokenizerRoleParams")
+        return value
 
     @classmethod
     def from_mapping(cls, raw: Any) -> TokenizerConfig:
@@ -38,32 +39,35 @@ class TokenizerConfig:
         for name, entry in raw_roles.items():
             if not isinstance(entry, dict):
                 raise TypeError(f"分词器配置 '{name}' 必须是键值对象")
-            try:
-                engine = entry.get("tokenizer_engine")
-                params = cls._parse_params(engine, entry.get("params", {}))
-                roles[name] = TokenizerRoleParams(
-                    tokenizer_engine=engine,
-                    params=params,
-                )
-            except (TypeError, ValueError, FileNotFoundError) as exc:
-                raise type(exc)(f"分词器配置 '{name}' 无效: {exc}") from exc
+            engine = entry.get("tokenizer_engine")
+            params = cls._parse_params(engine, entry.get("params", {}))
+            roles[name] = TokenizerRoleParams(
+                tokenizer_engine=engine,
+                params=params,
+            )
         return cls(roles=roles)
 
     @staticmethod
-    def _parse_params(engine: Any, raw: Any) -> TokenizerParams:
+    def _parse_params(engine: Any, raw: Any) -> Any:
         if not isinstance(engine, str) or not engine.strip():
             raise ValueError("配置缺少有效的 tokenizer_engine 字段")
         if not isinstance(raw, dict):
             raise TypeError("分词器 params 必须是键值对象")
         if engine == "tiktoken":
-            return TiktokenTokenizerParams(encoding_name=raw.get("encoding_name"))
+            return TiktokenTokenizerParams.model_validate(
+                {"encoding_name": raw.get("encoding_name")}
+            )
         if engine == "huggingface":
-            return HuggingFaceTokenizerParams(model_dir=raw.get("model_dir"))
+            return HuggingFaceTokenizerParams.model_validate(
+                {"model_dir": raw.get("model_dir")}
+            )
         if engine == "jieba":
-            return JiebaTokenizerParams(
-                user_dict_paths=TokenizerConfig._discover_jieba_dict_paths(
-                    raw.get("dicts_dir")
-                )
+            return JiebaTokenizerParams.model_validate(
+                {
+                    "user_dict_paths": TokenizerConfig._discover_jieba_dict_paths(
+                        raw.get("dicts_dir")
+                    )
+                }
             )
         raise ValueError(f"分词器引擎 '{engine}' 尚未配置对应的参数解析器")
 
