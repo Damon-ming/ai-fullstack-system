@@ -118,40 +118,39 @@ async def generate_answer(
     CancelledError 不加内层捕获，直接穿透到外层统一处理，
     确保 infer_service 内部 finally 能正确关闭推理流。
     """
-    async with asyncio.timeout(app_state.ai.rag.config.execution_timeout):
-        async with app_state.ai.rag.rag_sem:
-            prompt_messages, references = await _build_prompt_messages(app_state, query)
-            if references_out is not None:
-                references_out.extend(references)
-            if prompt_messages is None:
-                no_materials_response = t("rag.no_relevant_materials")
-                logger.debug(
-                    "RAG inference 诊断 | references=0 | 使用无资料固定回复:\n%s",
-                    no_materials_response,
-                )
-                yield StreamToken(content=no_materials_response)
-                return
-            answer_parts: list[str] = []
-            rag_config = app_state.ai.rag.config
-            async with aclosing(
-                app_state.ai.inference.gateway.get_inference().stream(
-                    messages=prompt_messages,
-                    reason=reason,
-                    options=rag_config.inference.options,
-                    request_timeout=rag_config.inference.request_timeout,
-                )
-            ) as stream:
-                async for token in stream:
-                    if token.type == STREAM_TYPE_CONTENT:
-                        answer_parts.append(token.content)
-                    yield token
+    async with (
+        asyncio.timeout(app_state.ai.rag.config.execution_timeout),
+        app_state.ai.rag.rag_sem,
+    ):
+        prompt_messages, references = await _build_prompt_messages(app_state, query)
+        if references_out is not None:
+            references_out.extend(references)
+        if prompt_messages is None:
+            no_materials_response = t("rag.no_relevant_materials")
             logger.debug(
-                "RAG inference 诊断 | reference_count=%d | references=%s "
-                "| final_answer:\n%s",
-                len(references),
-                [
-                    f"{reference.fileName} | {reference.snippet}"
-                    for reference in references
-                ],
-                "".join(answer_parts),
+                "RAG inference 诊断 | references=0 | 使用无资料固定回复:\n%s",
+                no_materials_response,
             )
+            yield StreamToken(content=no_materials_response)
+            return
+        answer_parts: list[str] = []
+        rag_config = app_state.ai.rag.config
+        async with aclosing(
+            app_state.ai.inference.gateway.get_inference().stream(
+                messages=prompt_messages,
+                reason=reason,
+                options=rag_config.inference.options,
+                request_timeout=rag_config.inference.request_timeout,
+            )
+        ) as stream:
+            async for token in stream:
+                if token.type == STREAM_TYPE_CONTENT:
+                    answer_parts.append(token.content)
+                yield token
+        logger.debug(
+            "RAG inference 诊断 | reference_count=%d | references=%s "
+            "| final_answer:\n%s",
+            len(references),
+            [f"{reference.fileName} | {reference.snippet}" for reference in references],
+            "".join(answer_parts),
+        )
