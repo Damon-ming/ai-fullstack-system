@@ -2,59 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
 from src.com.damon.ming.ai.inference.params import InferenceRoleParams
 
 
-@dataclass(frozen=True, kw_only=True)
-class InferenceConfig:
-    engine_options: dict[str, Any]
-    roles: dict[str, InferenceRoleParams]
+class InferenceConfig(BaseModel):
+    """推理配置：引擎选项、模型配置读取超时与各 role 身份。"""
 
-    def __post_init__(self) -> None:
-        if not isinstance(self.engine_options, dict):
-            raise TypeError("engine_options 必须是键值对")
-        if not isinstance(self.roles, dict) or not self.roles:
-            raise ValueError("推理配置缺少 roles 段")
-        if not all(
-            isinstance(role, InferenceRoleParams) for role in self.roles.values()
-        ):
-            raise TypeError("推理 roles 必须使用 InferenceRoleParams")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    read_model_config_timeout: float = Field(gt=0, strict=True)
+    engine_options: dict[str, Any] = Field(default_factory=dict)
+    roles: dict[str, InferenceRoleParams]
 
     @classmethod
     def from_mapping(cls, raw: Any) -> InferenceConfig:
         if not isinstance(raw, dict):
             raise TypeError("推理配置必须是 YAML 对象")
-        raw_roles = raw.get("roles")
-        if not isinstance(raw_roles, dict) or not raw_roles:
-            raise ValueError("推理配置缺少 roles 段")
-        roles: dict[str, InferenceRoleParams] = {}
-        for name, values in raw_roles.items():
-            if not isinstance(values, dict):
-                raise TypeError(f"角色 '{name}' 配置格式错误")
-            options = values.get("options")
-            if options is None:
-                options = {}
-            if not isinstance(options, dict):
-                raise TypeError(f"roles.{name}.options 必须是键值对")
-            try:
-                roles[name] = InferenceRoleParams(
-                    model_name=values.get("model_name"),
-                    api_key=values.get("api_key"),
-                    options=dict(options),
-                    request_timeout=values.get("request_timeout"),
-                    max_model_len=values.get("max_model_len"),
-                )
-            except (TypeError, ValueError) as exc:
-                raise type(exc)(f"roles.{name} 配置无效: {exc}") from exc
-        engine_options = raw.get("engine_options")
-        if engine_options is None:
-            engine_options = {}
-        if not isinstance(engine_options, dict):
-            raise TypeError("engine_options 必须是键值对")
-        return cls(
-            engine_options=dict(engine_options),
-            roles=roles,
-        )
+        return cls.model_validate(raw)

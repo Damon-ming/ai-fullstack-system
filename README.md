@@ -410,8 +410,48 @@ UA 指纹来自客户端提供的信息。SHA-256 让摘要难以直接反推，
 
 ## 配置说明
 
-`app-server` 的 `inference-config.yaml` 使用 `model_name` 指定各推理角色的模型，
-`options` 保存生成参数。推理模型的 `model_name`、vLLM 的
+### YAML 配置解析约定
+
+所有 YAML 配置解析统一使用 **pydantic `BaseModel` + `model_validate`**，
+不再使用 `@dataclass(frozen=True, kw_only=True)` + `__post_init__` 手写校验。
+
+原因：dataclass 只能声明字段，校验必须手写，且无法拒绝未知字段；
+pydantic 用声明式约束完成同样的严格校验，写错字段名或类型在启动时即报错。
+
+标准写法：
+
+```python
+class OcrParams(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    device: Literal["cpu", "gpu"]
+    vlm_fallback_threshold: int = Field(gt=0, strict=True)
+```
+
+必须遵守：
+
+| 规则 | 写法 | 作用 |
+|---|---|---|
+| 不可变 | `ConfigDict(frozen=True)` | 等价 dataclass 的 `frozen=True` |
+| 拒绝未知字段 | `ConfigDict(extra="forbid")` | 字段名拼错启动即报错（dataclass 做不到） |
+| 拒绝 inf/nan | `ConfigDict(allow_inf_nan=False)` | 含 float 的模型必须加 |
+| 整数 | `Field(gt=0, strict=True)` 或 `ge=0` | 拒绝 `"50"`、`1.0`、`True` |
+| 字符串 | `StrictStr` + 非空 `field_validator` | 拒绝数字被转成字符串 |
+| 布尔 | `Field(strict=True)` | 拒绝 `"true"`、`1` |
+| 枚举 | `Literal[...]` | 等价手写 `value in {...}` |
+| 跨字段/业务校验 | `field_validator` / `model_validator` | 替代 `__post_init__` |
+| 对外入口 | `from_mapping(raw)` 内部调用 `model_validate` | 保持 loader 调用方式不变 |
+
+注意：pydantic 默认是 lax 模式，会做隐式类型转换（`"50"` → `50`、`"true"` → `True`）。
+不加 `strict=True` 会比原手写校验更宽松，因此 `strict=True` 是硬要求。
+
+变量占位符（`${MODEL_DIR}`、`${model.max_model_len}`）必须先展开，再交给 `model_validate`；
+pydantic 不参与占位符解析。
+
+`app-server` 的 `inference-config.yaml` 只配置各推理角色的身份
+（`api_key`、`model_name`、`max_model_len`），生成参数由业务配置提供
+（RAG 见 `rag-runtime.yaml` 的 `rag.{inference,guardrail,vision}`，摘要见 `summary-config.yaml`）。
+推理模型的 `model_name`、vLLM 的
 `--served-model-name`、`model-gateway/config/models.yaml` 中的键和
 `inference/` 下的本地目录名保持一致。
 网关只按 API key 路由，不会改写请求中的模型名。
@@ -471,9 +511,9 @@ python -m src.com.damon.ming.main
 
 - API 请求模型继承 `src/com/damon/ming/schemas/request.py` 中的 `BaseBizRequest`，保留统一的 `extra="forbid"` 配置；不要为单个请求重复定义基础配置。
 - API 响应模型按成功或失败类型继承 `src/com/damon/ming/schemas/response.py` 中的 `BaseSuccessResponse[T]` 或 `BaseFailedResponse[T]`；无业务结果时使用对应的 `EmptySuccessResponse` / `EmptyFailedResponse`。不要在路由或 feature 中重新包装一套响应信封。
-- 请求字段按实际业务约束使用 Pydantic 的 `Field(max_length=..., pattern=...)` 等声明式约束；只有声明式约束不足以表达时才使用 `field_validator`。不要添加没有业务依据的限制，也不要重复实现已有的校验。
-- dataclass bean 默认采用关键字参数构造（`kw_only=True`），避免调用方依赖字段位置。不可变的值对象、配置对象和快照使用 `frozen=True`；确实需要修改状态的对象保持可变，不为统一形式强行冻结。
-- 仅在 dataclass 需要执行构造后的规范化、派生字段计算或对象不变量校验时实现 `__post_init__`；没有这些需求时不添加空方法。Pydantic 请求校验优先使用字段约束和 `field_validator`，不要把同一校验重复放到 `__post_init__`。
+- 字段优先使用 Pydantic 声明式约束（`Field(max_length=..., pattern=...)`、`Literal`、`StrictStr`）；声明式约束不足以表达时才使用 `field_validator` / `model_validator`。不要添加没有业务依据的限制，也不要重复实现已有的校验。
+- **YAML 配置对象一律使用 Pydantic `BaseModel`**，规则见「配置说明 → YAML 配置解析约定」；配置类不再使用 dataclass + `__post_init__`。
+- 非配置的内部值对象、快照可使用 dataclass：默认 `kw_only=True`，不可变对象用 `frozen=True`；仅在需要构造后规范化、派生字段或对象不变量校验时实现 `__post_init__`，没有这些需求时不添加空方法。
 - 新增通用逻辑前先检查项目已有的 `util`、`security` 和公共模块。通用格式解析、编码、时间等技术能力复用 `util`；密码学、签名、随机令牌等安全能力复用 `security`；已有业务公共能力通过其所属模块复用。确需新增时放在职责合适的公共模块，避免调用方各自复制实现；`util` 和 `security` 不应反向依赖具体业务模块。
 
 ### 前端（web-app）
@@ -495,11 +535,12 @@ python -m uvicorn src.com.damon.ming.model_gateway.gateway:app --host 0.0.0.0 --
 
 ### 添加新推理后端
 
-1. 新建 `model-gateway/config/docker/docker-{name}.yaml`（容器编排）
-2. `gateway.yaml` 添加路由条目
-3. `.env` 设置 `INFERENCE_API_KEYS` 映射
-4. `rag-runtime.yaml` 的 `rag.roles` 添加角色的 `model_name` 和 `options` 参数
-5. `INFERENCE_SERVER={name}` 部署
+1. 在 `model-gateway/config/docker/` 新建模型服务配置（容器编排）
+2. `model-gateway/config/gateway.yaml` 添加路由条目（`api_key` → `upstream`）
+3. `model-gateway/config/models.yaml` 登记模型规格（`max_model_len` 等）
+4. `app-server` 的 `inference-config.yaml` 在 `roles` 下添加角色身份（`api_key` / `model_name` / `max_model_len`）
+5. 在调用方的业务配置中提供调用参数：RAG 相关角色放 `rag-runtime.yaml` 的 `rag.{inference,guardrail,vision}`，摘要放 `summary-config.yaml`
+6. `.env` 设置 `INFERENCE_SERVER={name}` 部署
 
 ## 并发控制模型
 
@@ -507,13 +548,14 @@ python -m uvicorn src.com.damon.ming.model_gateway.gateway:app --host 0.0.0.0 --
 
 ### 第 1 层：信号量（asyncio.Semaphore）
 
-| 信号量 | 默认值 | 保护目标 |
-|--------|--------|----------|
-| `infer_sem` | 16 | LLM 推理调用（主推理 + 摘要/压缩共享） |
-| `retrieval_sem` | 3 | RAG 检索阶段（反压控制） |
-| `guardrail_sem` | 2 | 护栏 LLM 调用（4B 小模型，2 足够） |
+| 信号量 | 来源配置 | 保护目标 |
+|--------|----------|----------|
+| `rag_sem` | `rag.max_concurrency`（默认 3） | RAG Phase 2 全流程：检索、上下文构造和主推理 |
+| `summary_sem` | `summary.max_concurrency`（默认 2） | 文件摘要任务 |
 
-信号量在 `lifespan` 内创建，绑定到正确的事件循环。RAG 和推理信号量嵌套使用：RAG 先释放信号量，推理再获取，避免 RAG 等待期间占用推理槽位。
+推理网关 `InferenceGateway` 不持有全局推理信号量，并发由各入口自己声明。
+护栏检测是每请求一次的轻量调用，由 `request_timeout` 限制，不单独占用上述信号量。
+信号量在 `lifespan` 内创建，绑定到正确的事件循环。
 
 ### 第 2 层：模块级锁
 
@@ -534,7 +576,7 @@ ThreadPoolManager（进程单例）
 └── bm25       pool(1)    ← BM25 全量重建（串行，防检索池饿死）
 ```
 
-应用配置控制资源组和全局 worker 预算；需要多个命名池的资源组可在 `groups` 下嵌套声明各池 worker 数，线程管理器启动时统一创建。AI 配置直接以线程池名称映射 worker 数，控制 RAG 组内部的命名池分配。当前 RAG 池容量合计 15，与 rag 预算一致；I/O 组预算 4，上传和文件下载各使用独立的 2 worker 池，避免下载与上传互相占用线程。各模块通过 `ThreadPoolManager` 获取线程池，管理器统一校验预算、统计并在关闭时回收。主推理和摘要使用异步调用及共享信号量，不配置专用线程池。BM25 池仅用于后台串行重建，BM25 查询使用 retrieval 池。
+应用配置控制资源组和全局 worker 预算；需要多个命名池的资源组可在 `groups` 下嵌套声明各池 worker 数，线程管理器启动时统一创建。AI 配置直接以线程池名称映射 worker 数，控制 RAG 组内部的命名池分配。当前 RAG 池容量合计 15，与 rag 预算一致；I/O 组预算 4，上传和文件下载各使用独立的 2 worker 池，避免下载与上传互相占用线程。各模块通过 `ThreadPoolManager` 获取线程池，管理器统一校验预算、统计并在关闭时回收。主推理和摘要使用异步调用，分别受 `rag_sem` / `summary_sem` 限流，不配置专用线程池。BM25 池仅用于后台串行重建，BM25 查询使用 retrieval 池。
 
 ## RAG 流水线
 

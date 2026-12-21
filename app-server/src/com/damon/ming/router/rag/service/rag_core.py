@@ -39,16 +39,12 @@ async def _build_prompt_messages(
     消息标签从 YAML 配置读取，与 system prompt 同文件管理。
     """
 
-    # RAG 上下文处理在推理信号量外执行，由 rag_sem 做反压。
-    async with app_state.ai.rag.rag_sem:
-        logger.debug("开始执行 RAG 检索")
-        rag_context = await app_state.ai.rag.choreographer.build_rag_context(
-            query,
-            context_max_tokens=app_state.ai.rag.config.context_max_tokens,
-            context_summary_prompt=(
-                app_state.ai.rag.config.prompt.context_summary_prompt
-            ),
-        )
+    logger.debug("开始执行 RAG 检索")
+    rag_context = await app_state.ai.rag.choreographer.build_rag_context(
+        query,
+        context_max_tokens=app_state.ai.rag.config.context_max_tokens,
+        context_summary_prompt=(app_state.ai.rag.config.prompt.context_summary_prompt),
+    )
 
     if not rag_context.text.strip():
         logger.info("RAG 未检索到可用资料，跳过主推理，返回固定提示")
@@ -118,40 +114,44 @@ async def generate_answer(
     """Phase 2 全流程：RAG 检索 → prompt 组装 → 推理，逐 token 产出。
 
     超时预算覆盖检索、上下文构造、主推理及并发槽等待，不含前置护栏检测；
-    仅推理段进入推理信号量，释放 RAG 等待期间的并发槽。
+    整个 Phase 2 由 rag_sem 限流（rag.max_concurrency）。
     CancelledError 不加内层捕获，直接穿透到外层统一处理，
     确保 infer_service 内部 finally 能正确关闭推理流。
     """
     async with asyncio.timeout(app_state.ai.rag.config.execution_timeout):
-        prompt_messages, references = await _build_prompt_messages(app_state, query)
-        if references_out is not None:
-            references_out.extend(references)
-        if prompt_messages is None:
-            no_materials_response = t("rag.no_relevant_materials")
+        async with app_state.ai.rag.rag_sem:
+            prompt_messages, references = await _build_prompt_messages(app_state, query)
+            if references_out is not None:
+                references_out.extend(references)
+            if prompt_messages is None:
+                no_materials_response = t("rag.no_relevant_materials")
+                logger.debug(
+                    "RAG inference 诊断 | references=0 | 使用无资料固定回复:\n%s",
+                    no_materials_response,
+                )
+                yield StreamToken(content=no_materials_response)
+                return
+            answer_parts: list[str] = []
+            rag_config = app_state.ai.rag.config
+            async with aclosing(
+                app_state.ai.inference.gateway.get_inference().stream(
+                    messages=prompt_messages,
+                    reason=reason,
+                    options=rag_config.inference.options,
+                    request_timeout=rag_config.inference.request_timeout,
+                )
+            ) as stream:
+                async for token in stream:
+                    if token.type == STREAM_TYPE_CONTENT:
+                        answer_parts.append(token.content)
+                    yield token
             logger.debug(
-                "RAG inference 诊断 | references=0 | 使用无资料固定回复:\n%s",
-                no_materials_response,
+                "RAG inference 诊断 | reference_count=%d | references=%s "
+                "| final_answer:\n%s",
+                len(references),
+                [
+                    f"{reference.fileName} | {reference.snippet}"
+                    for reference in references
+                ],
+                "".join(answer_parts),
             )
-            yield StreamToken(content=no_materials_response)
-            return
-        answer_parts: list[str] = []
-        rag_config = app_state.ai.rag.config
-        async with aclosing(
-            app_state.ai.inference.gateway.get_inference().stream(
-                messages=prompt_messages,
-                reason=reason,
-                options=rag_config.inference.options,
-                request_timeout=rag_config.inference.request_timeout,
-            )
-        ) as stream:
-            async for token in stream:
-                if token.type == STREAM_TYPE_CONTENT:
-                    answer_parts.append(token.content)
-                yield token
-        logger.debug(
-            "RAG inference 诊断 | reference_count=%d | references=%s "
-            "| final_answer:\n%s",
-            len(references),
-            [f"{reference.fileName} | {reference.snippet}" for reference in references],
-            "".join(answer_parts),
-        )

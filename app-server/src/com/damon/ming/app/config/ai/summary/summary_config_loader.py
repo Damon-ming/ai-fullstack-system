@@ -2,23 +2,53 @@
 """读取并缓存应用侧摘要 YAML 配置。"""
 
 import math
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 
-@dataclass(frozen=True, kw_only=True)
-class SummaryRuntimeConfig:
-    max_summary_token: int
-    execution_timeout: float
-    request_timeout: float
-    max_concurrency: int
+class SummaryRuntimeConfig(BaseModel):
+    """摘要运行时配置。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    max_summary_token: int = Field(gt=0, strict=True)
+    execution_timeout: float = Field(gt=0, strict=True)
+    request_timeout: float = Field(gt=0, strict=True)
+    max_concurrency: int = Field(gt=0, strict=True)
     options: dict[str, Any]
     tokenizer: dict[str, Any]
     pipeline: dict[str, Any]
     prompt: dict[str, Any]
+
+    @field_validator("options")
+    @classmethod
+    def _valid_options(cls, value: dict[str, Any]) -> dict[str, Any]:
+        for field, lower, upper in (("temperature", 0, 2), ("top_p", 0, 1)):
+            if field not in value:
+                continue
+            item = value[field]
+            if (
+                isinstance(item, bool)
+                or not isinstance(item, (int, float))
+                or not math.isfinite(item)
+                or not lower <= item <= upper
+                or (field == "top_p" and item == 0)
+            ):
+                raise ValueError(f"options.{field} 超出有效数值范围")
+        return value
+
+    @field_validator("prompt")
+    @classmethod
+    def _valid_prompt(cls, value: dict[str, Any]) -> dict[str, Any]:
+        file_summary_prompt = value.get("file_summary_prompt")
+        if not isinstance(file_summary_prompt, str) or not file_summary_prompt.strip():
+            raise ValueError("prompt.file_summary_prompt 必须是非空字符串")
+        if "{max_tokens}" not in file_summary_prompt:
+            raise ValueError("prompt.file_summary_prompt 必须包含 {max_tokens}")
+        return value
 
 
 class SummaryConfigLoader:
@@ -32,51 +62,6 @@ class SummaryConfigLoader:
     def load(self) -> SummaryRuntimeConfig:
         if self._config is None:
             self._config = load_yaml(self._config_dir)
-        max_summary_token = self._config.get("max_summary_token")
-        if type(max_summary_token) is not int or max_summary_token <= 0:
-            raise ValueError("summary.max_summary_token 必须是正整数")
-        timeout = self._config.get("execution_timeout")
-        if (
-            isinstance(timeout, bool)
-            or not isinstance(timeout, (int, float))
-            or not math.isfinite(timeout)
-            or timeout <= 0
-        ):
-            raise ValueError("summary.execution_timeout 必须是有限正数")
-        concurrency = self._config.get("max_concurrency")
-        if type(concurrency) is not int or concurrency <= 0:
-            raise ValueError("summary.max_concurrency 必须是正整数")
-        request_timeout = self._config.get("request_timeout")
-        if (
-            isinstance(request_timeout, bool)
-            or not isinstance(request_timeout, (int, float))
-            or not math.isfinite(request_timeout)
-            or request_timeout <= 0
-        ):
-            raise ValueError("summary.request_timeout 必须是有限正数")
-        options = self._config.get("options")
-        if not isinstance(options, dict):
-            raise TypeError("summary.options 必须是配置映射")
-        for field, lower, upper in (("temperature", 0, 2), ("top_p", 0, 1)):
-            if field not in options:
-                continue
-            value = options[field]
-            if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                or not lower <= value <= upper
-                or (field == "top_p" and value == 0)
-            ):
-                raise ValueError(f"summary.options.{field} 超出有效数值范围")
-        prompt = self._config.get("prompt")
-        if not isinstance(prompt, dict):
-            raise TypeError("summary.prompt 必须是配置映射")
-        file_summary_prompt = prompt.get("file_summary_prompt")
-        if not isinstance(file_summary_prompt, str) or not file_summary_prompt.strip():
-            raise ValueError("summary.prompt.file_summary_prompt 必须是非空字符串")
-        if "{max_tokens}" not in file_summary_prompt:
-            raise ValueError("summary.prompt.file_summary_prompt 必须包含 {max_tokens}")
         tokenizer = self._config.get("tokenizer")
         if not isinstance(tokenizer, dict):
             raise TypeError("summary.tokenizer 必须是配置映射")
@@ -90,13 +75,15 @@ class SummaryConfigLoader:
         pipeline = self._config.get("pipeline")
         if not isinstance(pipeline, dict):
             raise TypeError("summary.pipeline 必须是配置映射")
-        return SummaryRuntimeConfig(
-            max_summary_token=max_summary_token,
-            execution_timeout=float(timeout),
-            request_timeout=float(request_timeout),
-            max_concurrency=concurrency,
-            options=dict(options),
-            tokenizer=resolved_tokenizer,
-            pipeline=pipeline,
-            prompt=prompt,
+        return SummaryRuntimeConfig.model_validate(
+            {
+                "max_summary_token": self._config.get("max_summary_token"),
+                "execution_timeout": self._config.get("execution_timeout"),
+                "request_timeout": self._config.get("request_timeout"),
+                "max_concurrency": self._config.get("max_concurrency"),
+                "options": self._config.get("options"),
+                "tokenizer": resolved_tokenizer,
+                "pipeline": pipeline,
+                "prompt": self._config.get("prompt"),
+            }
         )

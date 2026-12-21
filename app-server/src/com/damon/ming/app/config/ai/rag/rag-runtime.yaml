@@ -5,7 +5,7 @@ rag:
   # 返回给主推理模型的参考上下文 token 上限；超限时摘要或截断。
   context_max_tokens: 2048
   execution_timeout: 120  # 检索、上下文构造与主推理预算，含等待并发槽；不含护栏
-  max_concurrency: 3  # RAG 上下文处理阶段最大并发数
+  max_concurrency: 3  # RAG 请求并发上限（Phase 2 全流程，含推理）
   retry_ms: 3000  # SSE 断连重连间隔（毫秒）
   query_max_chars: 8000  # 用户输入长度上限（字符数），超限直接拒绝；资源保护
   # 各推理角色的调用参数；inference-config.yaml 只负责 api_key / model_name / max_model_len。

@@ -5,117 +5,79 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 from src.com.damon.ming.utils.yaml_loader import load_yaml
 
 
-@dataclass(frozen=True, kw_only=True)
-class RagPromptConfig:
+class RagPromptConfig(BaseModel):
     """rag.prompt 段：标签、系统提示词和参考上下文摘要提示词。"""
 
-    ref_label: str
-    query_label: str
-    context_summary_prompt: str
-    system_prompt: str
+    model_config = ConfigDict(frozen=True, extra="forbid")
 
-    def __post_init__(self) -> None:
-        for name in (
-            "ref_label",
-            "query_label",
-            "context_summary_prompt",
-            "system_prompt",
-        ):
-            value = getattr(self, name)
-            if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"rag.prompt.{name} 必须是非空字符串")
-        if "{max_tokens}" not in self.context_summary_prompt:
-            raise ValueError("rag.prompt.context_summary_prompt 必须包含 {max_tokens}")
+    ref_label: StrictStr
+    query_label: StrictStr
+    context_summary_prompt: StrictStr
+    system_prompt: StrictStr
 
+    @field_validator(
+        "ref_label",
+        "query_label",
+        "context_summary_prompt",
+        "system_prompt",
+    )
     @classmethod
-    def from_mapping(cls, raw: Any) -> RagPromptConfig:
-        if not isinstance(raw, dict):
-            raise TypeError("rag.prompt 必须是配置映射")
-        try:
-            return cls(
-                ref_label=raw["ref_label"],
-                query_label=raw["query_label"],
-                context_summary_prompt=raw["context_summary_prompt"],
-                system_prompt=raw["system_prompt"],
-            )
-        except KeyError as exc:
-            raise ValueError(f"rag.prompt 缺少必填字段: {exc}") from exc
+    def _non_empty(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("必须是非空字符串")
+        return value
+
+    @field_validator("context_summary_prompt")
+    @classmethod
+    def _has_max_tokens_placeholder(cls, value: str) -> str:
+        if "{max_tokens}" not in value:
+            raise ValueError("必须包含 {max_tokens}")
+        return value
 
 
-@dataclass(frozen=True, kw_only=True)
-class RagRoleParams:
+class RagRoleParams(BaseModel):
     """RAG 流程中某个推理角色的调用参数。"""
 
-    request_timeout: float
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    request_timeout: float = Field(gt=0, strict=True)
     options: dict[str, Any]
 
-    def __post_init__(self) -> None:
-        if (
-            isinstance(self.request_timeout, bool)
-            or not isinstance(self.request_timeout, (int, float))
-            or not math.isfinite(self.request_timeout)
-            or self.request_timeout <= 0
-        ):
-            raise ValueError("request_timeout 必须是有限正数")
-        if not isinstance(self.options, dict):
-            raise TypeError("options 必须是键值对")
+    @field_validator("options")
+    @classmethod
+    def _valid_options(cls, value: dict[str, Any]) -> dict[str, Any]:
         for field, lower, upper in (("temperature", 0, 2), ("top_p", 0, 1)):
-            if field not in self.options:
+            if field not in value:
                 continue
-            value = self.options[field]
+            item = value[field]
             if (
-                isinstance(value, bool)
-                or not isinstance(value, (int, float))
-                or not math.isfinite(value)
-                or not lower <= value <= upper
-                or (field == "top_p" and value == 0)
+                isinstance(item, bool)
+                or not isinstance(item, (int, float))
+                or not math.isfinite(item)
+                or not lower <= item <= upper
+                or (field == "top_p" and item == 0)
             ):
                 raise ValueError(f"options.{field} 超出有效数值范围")
-
-    @classmethod
-    def from_mapping(cls, raw: Any, path: str) -> RagRoleParams:
-        if not isinstance(raw, dict):
-            raise TypeError(f"{path} 必须是配置映射")
-        try:
-            request_timeout = raw["request_timeout"]
-            options = raw["options"]
-        except KeyError as exc:
-            raise ValueError(f"{path} 缺少必填字段: {exc}") from exc
-        if not isinstance(options, dict):
-            raise TypeError(f"{path}.options 必须是键值对")
-        return cls(
-            request_timeout=cls._positive_number(
-                request_timeout, f"{path}.request_timeout"
-            ),
-            options=dict(options),
-        )
-
-    @staticmethod
-    def _positive_number(value: object, path: str) -> float:
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise TypeError(f"{path} 必须是有限正数")
-        number = float(value)
-        if not math.isfinite(number) or number <= 0:
-            raise ValueError(f"{path} 必须是有限正数")
-        return number
+        return value
 
 
-@dataclass(frozen=True, kw_only=True)
-class RagConfig:
+class RagConfig(BaseModel):
     """rag 段。"""
 
-    execution_timeout: float  # 检索、上下文构造和主推理预算（秒），不含护栏
-    context_max_tokens: int  # 返回给主推理模型的参考上下文 token 上限
-    max_concurrency: int
-    retry_ms: int
-    query_max_chars: int  # 用户输入长度上限（字符数），超限直接拒绝
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    execution_timeout: float = Field(gt=0, strict=True)
+    context_max_tokens: int = Field(gt=0, strict=True)
+    max_concurrency: int = Field(gt=0, strict=True)
+    retry_ms: int = Field(ge=0, strict=True)
+    query_max_chars: int = Field(gt=0, strict=True)
     inference: RagRoleParams
     guardrail: RagRoleParams
     vision: RagRoleParams
@@ -125,53 +87,7 @@ class RagConfig:
     def from_mapping(cls, rag: Any) -> RagConfig:
         if not isinstance(rag, dict):
             raise TypeError("运行时配置缺少 rag 段")
-
-        try:
-            return cls(
-                context_max_tokens=cls._integer(
-                    rag["context_max_tokens"], "rag.context_max_tokens"
-                ),
-                execution_timeout=cls._positive_number(
-                    rag["execution_timeout"],
-                    "rag.execution_timeout",
-                ),
-                max_concurrency=cls._integer(
-                    rag["max_concurrency"],
-                    "rag.max_concurrency",
-                ),
-                retry_ms=cls._integer(
-                    rag["retry_ms"],
-                    "rag.retry_ms",
-                    minimum=0,
-                ),
-                query_max_chars=cls._integer(
-                    rag["query_max_chars"], "rag.query_max_chars"
-                ),
-                inference=RagRoleParams.from_mapping(rag["inference"], "rag.inference"),
-                guardrail=RagRoleParams.from_mapping(rag["guardrail"], "rag.guardrail"),
-                vision=RagRoleParams.from_mapping(rag["vision"], "rag.vision"),
-                prompt=RagPromptConfig.from_mapping(rag["prompt"]),
-            )
-        except KeyError as e:
-            raise ValueError(f"rag 缺少必填字段: {e}") from e
-
-    @staticmethod
-    def _positive_number(value: object, path: str) -> float:
-        """超时必须是有限正数，不做字符串或布尔值转换。"""
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
-            raise TypeError(f"{path} 必须是有限正数")
-        timeout = float(value)
-        if not math.isfinite(timeout) or timeout <= 0:
-            raise ValueError(f"{path} 必须是有限正数")
-        return timeout
-
-    @staticmethod
-    def _integer(value: object, path: str, *, minimum: int = 1) -> int:
-        if isinstance(value, bool) or not isinstance(value, int):
-            raise TypeError(f"{path} 必须是大于等于 {minimum} 的整数")
-        if value < minimum:
-            raise ValueError(f"{path} 必须是大于等于 {minimum} 的整数")
-        return value
+        return cls.model_validate(rag)
 
 
 class RagConfigLoader:
