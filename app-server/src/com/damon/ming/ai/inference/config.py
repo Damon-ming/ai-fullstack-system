@@ -1,3 +1,5 @@
+# app-server/src/com/damon/ming/ai/inference/config.py
+
 """映射 inference YAML 并构造内部角色参数。"""
 
 from __future__ import annotations

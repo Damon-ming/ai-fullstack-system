@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/ai/vision/vision_service.py
 """视觉模型能力：封装图片描述的提示词、编码与调用参数。"""
 
 from __future__ import annotations

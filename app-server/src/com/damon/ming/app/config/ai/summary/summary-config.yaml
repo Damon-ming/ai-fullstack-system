@@ -13,6 +13,8 @@ tokenizer:
 pipeline:
   context_margin_ratio: 0.02
   context_overlap_ratio: 0.1
+  # 摘要模型至少需要容纳的输入 token 数；窗口不足时放弃摘要，直接截断兜底。
+  min_input_tokens: 256
   # 单段或最终汇总失败时，是否把输入截断后作为摘要返回；中间分段由结果收集器单独兜底。
   fallback_to_truncated_input: true
 prompt:

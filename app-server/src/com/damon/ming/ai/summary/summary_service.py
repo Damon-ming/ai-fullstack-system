@@ -111,12 +111,15 @@ class SummaryService:
             max_tokens,
         )
 
-        if input_limit <= 0:
+        if input_limit < self.config.min_input_tokens:
             logger.warning(
-                "摘要模型窗口不足，降级到硬截断 | 窗口=%d | 提示词=%d | 输出目标=%d | 余量比例=%.2f%%",
+                "摘要模型窗口不足，降级到硬截断 | 窗口=%d | 提示词=%d | 输出目标=%d | "
+                "输入上限=%d | 最低输入=%d | 余量比例=%.2f%%",
                 num_ctx,
                 prompt_tokens,
                 max_tokens,
+                input_limit,
+                self.config.min_input_tokens,
                 margin_ratio * 100,
             )
             return self.truncate_by_token(text, max_tokens)
@@ -139,7 +142,7 @@ class SummaryService:
     def _fit_output_budget(
         self, requested_tokens: int, *, final_prompt_template: str
     ) -> int:
-        """将输出目标限制在模型窗口内，并为提示词和至少一个输入 token 留空间。"""
+        """将输出目标限制在模型窗口内，并为提示词和最低输入预算留空间。"""
         upper = min(requested_tokens, self.summary_inference.context_window)
         lower = 1
         best = 0
@@ -152,7 +155,7 @@ class SummaryService:
                     final_summary=True,
                     final_prompt_template=final_prompt_template,
                 )
-                > 0
+                >= self.config.min_input_tokens
             ):
                 best = candidate
                 lower = candidate + 1
