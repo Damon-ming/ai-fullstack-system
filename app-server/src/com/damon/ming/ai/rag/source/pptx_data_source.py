@@ -21,7 +21,7 @@ import os
 from pathlib import Path
 
 from llama_index.core import Document
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
+from src.com.damon.ming.ai.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
@@ -74,12 +74,12 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         include_tables: bool,
         include_notes: bool,
         include_images: bool,
-        vlm_model: str | None = None,
+        vision_service=None,
         vlm_fallback_threshold: int | None = None,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
-        self.vlm_model = vlm_model
+        self.vision_service = vision_service
         self.vlm_fallback_threshold = vlm_fallback_threshold
 
         self._include_tables = include_tables
@@ -208,7 +208,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
 
                     # OCR
                     img_text = extract_image_text(
-                        image_path, self.vlm_model, self.vlm_fallback_threshold
+                        image_path, self.vision_service, self.vlm_fallback_threshold
                     )
                     if img_text:
                         image_texts.append(img_text)

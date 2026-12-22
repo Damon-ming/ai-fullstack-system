@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import ClassVar
 
 from llama_index.core import Document
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
+from src.com.damon.ming.ai.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
@@ -50,14 +50,21 @@ class DataSourceManager:
     def __init__(self) -> None:
         self._corpus_dir: Path | None = None
         self._config: SourceConfig | None = None
+        self._vision_service = None
 
-    def initialize(self, corpus_dir: Path, config: dict[str, object]) -> None:
-        """初始化知识库目录和数据源配置。"""
+    def initialize(
+        self, corpus_dir: Path, config: dict[str, object], *, vision_service=None
+    ) -> None:
+        """初始化知识库目录和数据源配置。
+
+        注入 VisionService 后，仅在 ocr.device=gpu 时启用 VLM 降级。
+        """
         if self._config is not None:
             raise RuntimeError("数据源管理器已经初始化")
         config = SourceConfig.parse(config)
         self._check_extension_conflicts(config)
         configure_ocr(config.ocr.device)
+        self._vision_service = vision_service if config.ocr.device == "gpu" else None
         self._corpus_dir = Path(corpus_dir)
         self._corpus_dir.mkdir(parents=True, exist_ok=True)
         self._config = config
@@ -302,14 +309,15 @@ class DataSourceManager:
                 grouped.setdefault(engine, []).append(file_path)
         return grouped
 
-    @staticmethod
-    def _engine_config(engine: str, config: SourceConfig) -> dict:
+    def _engine_config(self, engine: str, config: SourceConfig) -> dict:
         """将已加载的不可变配置注入本次调用使用的数据源实例。"""
+        vision_service = self._vision_service
         configs = {
             "csv": {"batch_rows": config.csv_source.batch_rows},
             "doc": {
                 "include_tables": config.doc_source.include_tables,
                 "include_images": config.doc_source.include_images,
+                "vision_service": vision_service,
                 "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
             },
             "html": {
@@ -321,11 +329,13 @@ class DataSourceManager:
                 "include_tables": config.pptx_source.include_tables,
                 "include_notes": config.pptx_source.include_notes,
                 "include_images": config.pptx_source.include_images,
+                "vision_service": vision_service,
                 "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
             },
             "pdf": {
                 "include_images": config.pdf_source.include_images,
                 "min_avg_chars_per_page": config.pdf_source.min_avg_chars_per_page,
+                "vision_service": vision_service,
                 "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
             },
             "text": {

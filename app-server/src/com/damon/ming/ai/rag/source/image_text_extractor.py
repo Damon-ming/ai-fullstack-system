@@ -22,7 +22,6 @@ from src.com.damon.ming.corpus.file_naming import (
     normalize_image_extension,
 )
 from src.com.damon.ming.log import pin
-from src.com.damon.ming.utils import encode_base64
 
 logger = pin("ImageTextExtractor")
 
@@ -122,18 +121,18 @@ def _create_ocr(use_gpu: bool):
 
 def extract_image_text(
     image_path: str,
-    vlm_model: str | None = None,
+    vision_service=None,
     vlm_fallback_threshold: int | None = None,
 ) -> str:
     """从图片中提取可检索文本。
 
     策略：
       1. PaddleOCR 提取文字
-      2. 若 OCR 文字少于阈值且配置了 VLM，用 VLM 生成描述补充
+      2. 若 OCR 文字少于阈值且提供了视觉能力，用 VLM 生成描述补充
 
     Args:
         image_path: 图片文件路径。
-        vlm_model: VLM 模型名（None 则不启用 VLM 降级）。
+        vision_service: VisionService 能力对象（None 则不启用 VLM 降级）。
         vlm_fallback_threshold: OCR 字符数低于此值时触发 VLM（None 则不触发）。
 
     Returns:
@@ -142,11 +141,17 @@ def extract_image_text(
     ocr_text = _ocr_extract(image_path)
 
     if (
-        vlm_fallback_threshold is not None
+        vision_service is not None
+        and vlm_fallback_threshold is not None
         and len(ocr_text.strip()) < vlm_fallback_threshold
-        and vlm_model
     ):
-        vlm_text = _vlm_describe(image_path, vlm_model)
+        try:
+            vlm_text = vision_service.describe_image(image_path)
+        except Exception as e:
+            logger.exception(
+                f"[ImageTextExtractor] VLM 描述失败: {image_path} | error={e!s}"
+            )
+            vlm_text = ""
         if vlm_text:
             return vlm_text
 
@@ -174,38 +179,6 @@ def _ocr_extract(image_path: str) -> str:
 
     except Exception as e:
         logger.exception(f"[ImageTextExtractor] OCR 失败: {image_path} | error={e!s}")
-        return ""
-
-
-def _vlm_describe(image_path: str, model_name: str) -> str:
-    """VLM 生成图片描述。"""
-    try:
-         # todo 需要改
-        import ollama
-
-        with open(image_path, "rb") as f:
-            image_bytes = f.read()
-
-        b64_image = encode_base64(image_bytes)
-
-        response = ollama.chat(
-            model=model_name,
-            messages=[
-                {
-                    "role": "user",
-                    "content": "请用中文描述这张图片的内容，包括所有可见的文字、数据、图表信息。",
-                    "images": [b64_image],
-                }
-            ],
-            options={"temperature": 0.1},
-        )
-
-        return response.get("message", {}).get("content", "").strip()
-
-    except Exception as e:
-        logger.exception(
-            f"[ImageTextExtractor] VLM 描述失败: {image_path} | model={model_name} | error={e!s}"
-        )
         return ""
 
 

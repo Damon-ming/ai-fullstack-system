@@ -29,7 +29,7 @@ from llama_index.core import Document
 if TYPE_CHECKING:
     from bs4 import BeautifulSoup, Tag
 
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
+from src.com.damon.ming.ai.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,

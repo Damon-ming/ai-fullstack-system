@@ -430,6 +430,7 @@ class AppInitializer:
         from src.com.damon.ming.ai.rag.embedding import EmbeddingGateway
         from src.com.damon.ming.ai.rag.rag_tool import get_rag_choreographer
         from src.com.damon.ming.ai.summary import create_summary_service
+        from src.com.damon.ming.ai.vision import create_vision_service
         from src.com.damon.ming.app.config.ai.ai_config_loader import (
             AiConfigLoader,
         )
@@ -473,10 +474,16 @@ class AppInitializer:
             config=ai_config.summary,
         )
 
+        # 视觉能力：与 summary_service 同构，装配后注入 RAG。
+        self.vision_service = create_vision_service(
+            vision_inference=self.inference_gateway.get_vision(),
+            config=ai_config.rag_runtime_config.vision,
+        )
+
         self.rag_choreographer = get_rag_choreographer(
             pools=get_rag_pool_group(),
             corpus_dir=self.system_config.corpus_dir,
-            inference_gateway=self.inference_gateway,
+            vision_service=self.vision_service,
             embedding_gateway=self.embedding_gateway,
             summary_service=self.summary_service,
             vector_db_url=self.db_config.get_sqlalchemy_url(),

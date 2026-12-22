@@ -22,7 +22,7 @@ def route_pdf_parser(
     *,
     min_avg_chars_per_page: int,
     include_images: bool = False,
-    vlm_model: str | None = None,
+    vision_service=None,
     vlm_fallback_threshold: int | None = None,
 ):
     """根据 PDF 特征路由到对应的解析器。
@@ -49,13 +49,13 @@ def route_pdf_parser(
         return TextPdfParser(
             images_dir=images_dir,
             include_images=include_images,
-            vlm_model=vlm_model,
+            vision_service=vision_service,
             vlm_fallback_threshold=vlm_fallback_threshold,
             opened_doc=opened_doc,
         )
     return ScannedPdfParser(
         images_dir=images_dir,
-        vlm_model=vlm_model,
+        vision_service=vision_service,
         vlm_fallback_threshold=vlm_fallback_threshold,
         opened_doc=opened_doc,
     )

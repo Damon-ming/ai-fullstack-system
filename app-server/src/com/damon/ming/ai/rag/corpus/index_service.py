@@ -10,15 +10,15 @@ from contextlib import AbstractContextManager
 from pathlib import Path
 
 from llama_index.core.schema import Document, TextNode
-from src.com.damon.ming.ai.rag.corpus.bootstrap import (
-    IndexSyncFailure,
-    KnowledgeBootstrapResult,
-)
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
+from src.com.damon.ming.ai.metadata_keys import (
     FILE_ID,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
+)
+from src.com.damon.ming.ai.rag.corpus.bootstrap import (
+    IndexSyncFailure,
+    KnowledgeBootstrapResult,
 )
 from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
     BaseEmbeddingService,
@@ -99,8 +99,7 @@ class KnowledgeIndexService:
         for doc in load_result.documents:
             docs_by_path.setdefault(doc.metadata[FILE_PATH], []).append(doc)
         errors_by_path = {
-            str(Path(error.file_path).resolve()): error
-            for error in load_result.errors
+            str(Path(error.file_path).resolve()): error for error in load_result.errors
         }
         parsed: list[tuple[list[TextNode], str]] = []
         skipped: list[dict] = []

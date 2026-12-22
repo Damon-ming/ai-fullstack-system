@@ -9,7 +9,7 @@ header_path 生成和 token 切分统一由下游 splitter 负责。
 import os
 
 from llama_index.core import Document
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
+from src.com.damon.ming.ai.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,

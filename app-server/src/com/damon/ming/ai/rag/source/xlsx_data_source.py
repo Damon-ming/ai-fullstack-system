@@ -14,7 +14,7 @@ page 语义：每个 sheet 的每个 batch = 一"页"，sheet_name 写入 metada
 import os
 
 from llama_index.core import Document
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
+from src.com.damon.ming.ai.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,

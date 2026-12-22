@@ -9,7 +9,7 @@
 import os
 
 from llama_index.core import Document
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
+from src.com.damon.ming.ai.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
@@ -32,13 +32,13 @@ class ScannedPdfParser(BasePdfParser):
     def __init__(
         self,
         images_dir: str,
-        vlm_model: str | None = None,
+        vision_service=None,
         vlm_fallback_threshold: int | None = None,
         opened_doc=None,
     ):
         super().__init__(opened_doc=opened_doc)
         self.images_dir = images_dir
-        self.vlm_model = vlm_model
+        self.vision_service = vision_service
         self.vlm_fallback_threshold = vlm_fallback_threshold
         self.logger = pin("ScannedPdfParser")
 
@@ -86,7 +86,7 @@ class ScannedPdfParser(BasePdfParser):
                         f.write(image_bytes)
 
                     img_text = extract_image_text(
-                        image_path, self.vlm_model, self.vlm_fallback_threshold
+                        image_path, self.vision_service, self.vlm_fallback_threshold
                     )
                     if img_text:
                         page_text_parts.append(img_text)

@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from llama_index.core import Document
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import (
+from src.com.damon.ming.ai.metadata_keys import (
     CONTENT_TYPE,
     FILE_NAME,
     FILE_PATH,

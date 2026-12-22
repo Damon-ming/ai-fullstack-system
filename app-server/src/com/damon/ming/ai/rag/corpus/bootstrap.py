@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import FILE_PATH, FILE_SHA256
+from src.com.damon.ming.ai.metadata_keys import FILE_PATH, FILE_SHA256
 from src.com.damon.ming.ai.rag.index.index_text import node_text_for_search
 from src.com.damon.ming.ai.rag.source.manager import DataSourceManager
 from src.com.damon.ming.log import pin

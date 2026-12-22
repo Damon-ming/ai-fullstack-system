@@ -9,7 +9,7 @@ PDF 数据源 —— 路由层，线程编排由上层 RagChoreographer 负责�
 import os
 
 from llama_index.core import Document
-from src.com.damon.ming.ai.rag.corpus.metadata_keys import TOTAL_PAGES
+from src.com.damon.ming.ai.metadata_keys import TOTAL_PAGES
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
@@ -42,13 +42,13 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         folder_path: str,
         min_avg_chars_per_page: int,
         include_images: bool = False,
-        vlm_model: str | None = None,
+        vision_service=None,
         vlm_fallback_threshold: int | None = None,
     ):
         super().__init__(folder_path)
         self.min_avg_chars_per_page = min_avg_chars_per_page
         self.include_images = include_images
-        self.vlm_model = vlm_model
+        self.vision_service = vision_service
         self.vlm_fallback_threshold = vlm_fallback_threshold
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
 
@@ -60,7 +60,7 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
             file_path=file_path,
             images_dir=self._images_dir,
             include_images=self.include_images,
-            vlm_model=self.vlm_model,
+            vision_service=self.vision_service,
             vlm_fallback_threshold=self.vlm_fallback_threshold,
             min_avg_chars_per_page=self.min_avg_chars_per_page,
         )

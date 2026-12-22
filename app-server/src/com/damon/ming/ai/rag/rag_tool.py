@@ -26,7 +26,6 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
 from src.com.damon.ming.ai.rag.config import RagModuleConfig
 from src.com.damon.ming.ai.rag.constructor.constructor import SectionReconstructor
 from src.com.damon.ming.ai.rag.corpus.bootstrap import (
@@ -49,6 +48,7 @@ from src.com.damon.ming.ai.rag.thread_pools import RagThreadPools
 from src.com.damon.ming.ai.rag.tokenizer import create_tokenizers
 from src.com.damon.ming.ai.summary import SummaryService
 from src.com.damon.ming.ai.vector_db import BaseVectorStore, create_vector_stores
+from src.com.damon.ming.ai.vision import VisionService
 from src.com.damon.ming.app.thread_pools import run_in_pool
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.thread import ThreadPoolGroup
@@ -62,7 +62,7 @@ _rag_choreographer_lock = threading.Lock()
 def get_rag_choreographer(
     pools: ThreadPoolGroup,
     corpus_dir: str,
-    inference_gateway: InferenceGateway,
+    vision_service: VisionService,
     embedding_gateway: EmbeddingGateway,
     summary_service: SummaryService,
     vector_db_url: str,
@@ -73,7 +73,7 @@ def get_rag_choreographer(
     Args:
         pools: 仅限 RAG 资源组的线程池能力，由 AppInitializer 注入。
         corpus_dir: 知识库语料目录绝对路径（由 app.config 注入，必填）。
-        inference_gateway: 启动时装配的统一推理入口（必填）。
+        vision_service: 视觉模型能力（图片描述），由 AppInitializer 注入（必填）。
         embedding_gateway: 启动时装配的统一 embedding 入口（必填）。
         summary_service: 应用初始化的共享摘要服务。
         vector_db_url: AppInitializer 从 DbConfig 注入的数据库连接串（必填）。
@@ -86,7 +86,7 @@ def get_rag_choreographer(
                 _rag_choreographer_instance = RagChoreographer(
                     pools=pools,
                     corpus_dir=corpus_dir,
-                    inference_gateway=inference_gateway,
+                    vision_service=vision_service,
                     embedding_gateway=embedding_gateway,
                     summary_service=summary_service,
                     vector_db_url=vector_db_url,
@@ -102,7 +102,7 @@ class RagChoreographer:
         pools: ThreadPoolGroup,
         vector_db_url: str,
         corpus_dir: str = "",
-        inference_gateway: InferenceGateway | None = None,
+        vision_service: VisionService | None = None,
         embedding_gateway: EmbeddingGateway | None = None,
         summary_service: SummaryService | None = None,
         config: dict[str, Any] | None = None,
@@ -114,8 +114,8 @@ class RagChoreographer:
             raise ValueError("RagChoreographer 初始化失败：corpus_dir 不能为空")
         corpus_path = Path(corpus_dir)
 
-        if inference_gateway is None:
-            raise ValueError("RagChoreographer 初始化失败：inference_gateway 不能为空")
+        if vision_service is None:
+            raise ValueError("RagChoreographer 初始化失败：vision_service 不能为空")
 
         if embedding_gateway is None:
             raise ValueError("RagChoreographer 初始化失败：embedding_gateway 不能为空")
@@ -124,6 +124,12 @@ class RagChoreographer:
             raise ValueError("RagChoreographer 初始化失败：摘要服务不能为空")
 
         self.config = RagModuleConfig(config)
+        self.source_manager = DataSourceManager()
+        self.source_manager.initialize(
+            corpus_path,
+            self.config.get_source_config(),
+            vision_service=vision_service,
+        )
 
         self.thread_pools = RagThreadPools()
         self.thread_pools.initialize(pools, self.config.get_thread_pool_config())
@@ -184,8 +190,6 @@ class RagChoreographer:
         )
         self.splitter = self.splitter_manager.get_structured()
 
-        self.source_manager = DataSourceManager()
-        self.source_manager.initialize(corpus_path, self.config.get_source_config())
         self.reference_builder = ReferenceBuilder()
         self.reference_builder.initialize(
             self.source_manager.get_extension_engine_map()
