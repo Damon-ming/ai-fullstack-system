@@ -80,7 +80,6 @@ class RagConfig(BaseModel):
     query_max_chars: int = Field(gt=0, strict=True)
     inference: RagRoleParams
     guardrail: RagRoleParams
-    vision: RagRoleParams
     prompt: RagPromptConfig
 
     @classmethod

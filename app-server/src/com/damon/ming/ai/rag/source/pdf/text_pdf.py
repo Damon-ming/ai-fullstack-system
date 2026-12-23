@@ -18,7 +18,7 @@ from src.com.damon.ming.ai.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source.image_text_extractor import (
-    extract_image_text,
+    extract_image_texts,
     extract_images_from_pdf_page,
 )
 from src.com.damon.ming.log import pin
@@ -34,14 +34,14 @@ class TextPdfParser(BasePdfParser):
         images_dir: str,
         include_images: bool = False,
         vision_service=None,
-        vlm_fallback_threshold: int | None = None,
+        vision_pool=None,
         opened_doc=None,
     ):
         super().__init__(opened_doc=opened_doc)
         self.images_dir = images_dir
         self.include_images = include_images
         self.vision_service = vision_service
-        self.vlm_fallback_threshold = vlm_fallback_threshold
+        self.vision_pool = vision_pool
         self.logger = pin("TextPdfParser")
 
     def parse(self, file_path: str) -> list[Document]:
@@ -91,13 +91,15 @@ class TextPdfParser(BasePdfParser):
                         file_sha256,
                         doc=doc,
                     )
-                    for img_path in page_images:
-                        img_text = extract_image_text(
-                            img_path, self.vision_service, self.vlm_fallback_threshold
-                        )
-                        if img_text:
-                            image_text += f"\n{img_text}"
-                        image_paths.append(img_path)
+                    page_texts = extract_image_texts(
+                        page_images,
+                        self.vision_service,
+                        self.vision_pool,
+                    )
+                    image_text = "".join(
+                        f"\n{text}" for text in page_texts if text
+                    )
+                    image_paths = list(page_images)
 
                 full_text = (page_text + image_text).strip()
                 if not full_text:

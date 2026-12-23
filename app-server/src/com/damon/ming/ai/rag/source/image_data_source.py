@@ -25,13 +25,19 @@ class LocalImageDataSource(LocalDirectoryDataSource):
     _logger_name = "LocalImageDataSource"
     _skip_warning = "跳过非图片/不存在文件"
 
-    def __init__(self, folder_path: str, supported_extensions: set[str]) -> None:
+    def __init__(
+        self,
+        folder_path: str,
+        supported_extensions: set[str],
+        vision_service=None,
+    ) -> None:
         super().__init__(folder_path)
         self._extensions = tuple(supported_extensions)
+        self.vision_service = vision_service
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """解析单张图片；没有识别出文字的图片不创建空文档。"""
-        extracted_text = extract_image_text(file_path).strip()
+        extracted_text = extract_image_text(file_path, self.vision_service).strip()
         if not extracted_text:
             # 无文字时返回空列表，由模板基类统一记录 reason="empty"
             return []

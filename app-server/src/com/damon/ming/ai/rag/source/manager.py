@@ -51,13 +51,20 @@ class DataSourceManager:
         self._corpus_dir: Path | None = None
         self._config: SourceConfig | None = None
         self._vision_service = None
+        self._vision_pool = None
 
     def initialize(
-        self, corpus_dir: Path, config: dict[str, object], *, vision_service=None
+        self,
+        corpus_dir: Path,
+        config: dict[str, object],
+        *,
+        vision_service=None,
+        vision_pool=None,
     ) -> None:
         """初始化知识库目录和数据源配置。
 
-        注入 VisionService 后，仅在 ocr.device=gpu 时启用 VLM 降级。
+        注入 VisionService 后，仅在 ocr.device=gpu 时启用 VLM 降级；
+        vision_pool 用于单文件内多张图片的 VLM 并发。
         """
         if self._config is not None:
             raise RuntimeError("数据源管理器已经初始化")
@@ -65,6 +72,7 @@ class DataSourceManager:
         self._check_extension_conflicts(config)
         configure_ocr(config.ocr.device)
         self._vision_service = vision_service if config.ocr.device == "gpu" else None
+        self._vision_pool = vision_pool
         self._corpus_dir = Path(corpus_dir)
         self._corpus_dir.mkdir(parents=True, exist_ok=True)
         self._config = config
@@ -312,31 +320,35 @@ class DataSourceManager:
     def _engine_config(self, engine: str, config: SourceConfig) -> dict:
         """将已加载的不可变配置注入本次调用使用的数据源实例。"""
         vision_service = self._vision_service
+        vision_pool = self._vision_pool
         configs = {
             "csv": {"batch_rows": config.csv_source.batch_rows},
             "doc": {
                 "include_tables": config.doc_source.include_tables,
                 "include_images": config.doc_source.include_images,
                 "vision_service": vision_service,
-                "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
+                "vision_pool": vision_pool,
             },
             "html": {
                 "include_links": config.html_source.include_links,
                 "include_tables": config.html_source.include_tables,
             },
-            "image": {"supported_extensions": config.image_source.extensions},
+            "image": {
+                "supported_extensions": config.image_source.extensions,
+                "vision_service": vision_service,
+            },
             "pptx": {
                 "include_tables": config.pptx_source.include_tables,
                 "include_notes": config.pptx_source.include_notes,
                 "include_images": config.pptx_source.include_images,
                 "vision_service": vision_service,
-                "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
+                "vision_pool": vision_pool,
             },
             "pdf": {
                 "include_images": config.pdf_source.include_images,
                 "min_avg_chars_per_page": config.pdf_source.min_avg_chars_per_page,
                 "vision_service": vision_service,
-                "vlm_fallback_threshold": config.ocr.vlm_fallback_threshold,
+                "vision_pool": vision_pool,
             },
             "text": {
                 "supported_extensions": config.text_source.extensions,

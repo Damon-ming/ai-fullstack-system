@@ -4,5 +4,7 @@
 retrieval: 4
 document: 8
 rerank: 2
+# 图片 VLM 描述并发池；OCR 仍串行（PaddleOCR predictor 非线程安全）。
+vision: 4
 # 后台全量重建串行执行；BM25 查询使用 retrieval 池。
 bm25: 1

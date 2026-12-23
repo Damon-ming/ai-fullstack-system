@@ -67,10 +67,8 @@ class ImageSourceParams(_SourceParams):
 class OcrParams(_SourceParams):
     """OCR 推理配置。"""
 
+    # gpu 时同时启用 VLM 图片描述（OCR 文字作为上下文，输出 VLM 描述 + 未覆盖的 OCR 行）
     device: Literal["cpu", "gpu"]
-
-    # OCR 提取字符少于此值时触发 VLM 描述
-    vlm_fallback_threshold: int = Field(gt=0, strict=True)
 
 
 class LegacyOfficeSourceParams(_SourceParams):

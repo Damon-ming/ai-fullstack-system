@@ -477,7 +477,7 @@ class AppInitializer:
         # 视觉能力：与 summary_service 同构，装配后注入 RAG。
         self.vision_service = create_vision_service(
             vision_inference=self.inference_gateway.get_vision(),
-            config=ai_config.rag_runtime_config.vision,
+            config=ai_config.vision,
         )
 
         self.rag_choreographer = get_rag_choreographer(

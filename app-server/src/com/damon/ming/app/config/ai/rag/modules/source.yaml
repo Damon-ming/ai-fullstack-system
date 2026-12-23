@@ -18,11 +18,9 @@ xlsx_source:
 
 ocr:
   # OCR 推理设备：cpu 或 gpu。
-  # gpu = PaddleOCR 使用 GPU，并启用 VLM 图片描述（经 model-gateway 的 vision role）；
+  # gpu = PaddleOCR 使用 GPU，并启用 VLM 图片描述（OCR 文字作为上下文交给 VLM，输出描述 + 未覆盖的 OCR 行）；
   # cpu = PaddleOCR 使用 CPU，不启用 VLM。
   device: cpu
-  # OCR 提取字符少于此值时触发 VLM 描述（仅 device=gpu 生效）
-  vlm_fallback_threshold: 20
 
 image_source:
   # 独立图片 OCR 支持的文件扩展名（带点号，小写）

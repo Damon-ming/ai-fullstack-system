@@ -119,43 +119,109 @@ def _create_ocr(use_gpu: bool):
     )
 
 
-def extract_image_text(
-    image_path: str,
-    vision_service=None,
-    vlm_fallback_threshold: int | None = None,
-) -> str:
+def _normalize_for_match(text: str) -> str:
+    """去空白并统一全角/半角，用于判断 OCR 行是否已被 VLM 描述覆盖。"""
+    import unicodedata
+
+    normalized = unicodedata.normalize("NFKC", text)
+    return "".join(normalized.split()).lower()
+
+
+def _is_covered(line: str, vlm_norm: str, *, min_ratio: float = 0.8) -> bool:
+    """OCR 行的大部分字符 n-gram 出现在 VLM 描述中即视为已覆盖。"""
+    line_norm = _normalize_for_match(line)
+    if not line_norm:
+        return True
+    if line_norm in vlm_norm:
+        return True
+    if len(line_norm) <= 3:
+        return line_norm in vlm_norm
+    grams = {line_norm[i : i + 2] for i in range(len(line_norm) - 1)}
+    if not grams:
+        return True
+    hits = sum(1 for gram in grams if gram in vlm_norm)
+    return hits / len(grams) >= min_ratio
+
+
+def _merge_vlm_ocr(vlm_text: str, ocr_text: str) -> str:
+    """VLM 描述在前；OCR 只保留未被描述覆盖的行，避免重复文本。"""
+    if not ocr_text.strip():
+        return vlm_text
+    if not vlm_text.strip():
+        return ocr_text
+    vlm_norm = _normalize_for_match(vlm_text)
+    kept_lines = [
+        line
+        for line in ocr_text.splitlines()
+        if line.strip() and not _is_covered(line, vlm_norm)
+    ]
+    if not kept_lines:
+        return vlm_text
+    return f"{vlm_text}\n" + "\n".join(kept_lines)
+
+
+def extract_image_text(image_path: str, vision_service=None) -> str:
     """从图片中提取可检索文本。
 
     策略：
       1. PaddleOCR 提取文字
-      2. 若 OCR 文字少于阈值且提供了视觉能力，用 VLM 生成描述补充
+      2. 提供 vision_service 时，OCR 文字作为上下文交给 VLM 生成描述；
+         输出 = VLM 描述 + OCR 中未被描述覆盖的行；VLM 失败则回退 OCR 文字
 
     Args:
         image_path: 图片文件路径。
-        vision_service: VisionService 能力对象（None 则不启用 VLM 降级）。
-        vlm_fallback_threshold: OCR 字符数低于此值时触发 VLM（None 则不触发）。
+        vision_service: VisionService 能力对象（None 则仅 OCR）。
 
     Returns:
         提取的文本，无内容时返回空字符串。
     """
     ocr_text = _ocr_extract(image_path)
+    if vision_service is None:
+        return ocr_text
 
-    if (
-        vision_service is not None
-        and vlm_fallback_threshold is not None
-        and len(ocr_text.strip()) < vlm_fallback_threshold
-    ):
+    try:
+        vlm_text = vision_service.describe_image(image_path, ocr_text)
+    except Exception as e:
+        logger.exception(
+            f"[ImageTextExtractor] VLM 描述失败: {image_path} | error={e!s}"
+        )
+        return ocr_text
+    return _merge_vlm_ocr(vlm_text, ocr_text)
+
+
+def extract_image_texts(
+    image_paths: list[str],
+    vision_service=None,
+    vision_pool=None,
+) -> list[str]:
+    """批量提取：OCR 串行，VLM 并发，返回与 image_paths 等长的文本列表。
+
+    Args:
+        image_paths: 图片文件路径列表。
+        vision_service: VisionService 能力对象（None 则仅 OCR）。
+        vision_pool: VLM 并发线程池（None 则串行）。
+
+    Returns:
+        与 image_paths 顺序一致的文本列表；单张 VLM 失败回退该图的 OCR 结果。
+    """
+    ocr_texts = [_ocr_extract(path) for path in image_paths]
+    if vision_service is None or not image_paths:
+        return ocr_texts
+
+    def _describe(index: int) -> str:
+        path = image_paths[index]
         try:
-            vlm_text = vision_service.describe_image(image_path)
+            vlm_text = vision_service.describe_image(path, ocr_texts[index])
         except Exception as e:
             logger.exception(
-                f"[ImageTextExtractor] VLM 描述失败: {image_path} | error={e!s}"
+                f"[ImageTextExtractor] VLM 描述失败: {path} | error={e!s}"
             )
-            vlm_text = ""
-        if vlm_text:
-            return vlm_text
+            return ocr_texts[index]
+        return _merge_vlm_ocr(vlm_text, ocr_texts[index])
 
-    return ocr_text
+    if vision_pool is None:
+        return [_describe(index) for index in range(len(image_paths))]
+    return list(vision_pool.map(_describe, range(len(image_paths))))
 
 
 def _ocr_extract(image_path: str) -> str:

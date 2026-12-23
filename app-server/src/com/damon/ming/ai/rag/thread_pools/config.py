@@ -22,7 +22,7 @@ class RagThreadPoolConfig(BaseModel):
                 raise ValueError("RAG 线程池名称必须是非空字符串")
             if count <= 0:
                 raise ValueError(f"RAG 线程池 {name} 的 worker 数必须是正整数")
-        missing = {"retrieval", "document", "rerank", "bm25"} - value.keys()
+        missing = {"retrieval", "document", "rerank", "bm25", "vision"} - value.keys()
         if missing:
             raise ValueError(
                 f"RAG thread_pools 缺少线程池: {', '.join(sorted(missing))}"

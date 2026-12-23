@@ -573,10 +573,11 @@ ThreadPoolManager（进程单例）
 ├── retrieval  pool(4)    ← HybridRetriever 稠密+稀疏并发
 ├── document   pool(8)    ← PDF 加载 / 文档分割
 ├── rerank     pool(2)    ← CrossEncoder 重排专用（与 retrieval 隔离）
+├── vision     pool(4)    ← 图片 VLM 描述并发（OCR 仍串行）
 └── bm25       pool(1)    ← BM25 全量重建（串行，防检索池饿死）
 ```
 
-应用配置控制资源组和全局 worker 预算；需要多个命名池的资源组可在 `groups` 下嵌套声明各池 worker 数，线程管理器启动时统一创建。AI 配置直接以线程池名称映射 worker 数，控制 RAG 组内部的命名池分配。当前 RAG 池容量合计 15，与 rag 预算一致；I/O 组预算 4，上传和文件下载各使用独立的 2 worker 池，避免下载与上传互相占用线程。各模块通过 `ThreadPoolManager` 获取线程池，管理器统一校验预算、统计并在关闭时回收。主推理和摘要使用异步调用，分别受 `rag_sem` / `summary_sem` 限流，不配置专用线程池。BM25 池仅用于后台串行重建，BM25 查询使用 retrieval 池。
+应用配置控制资源组和全局 worker 预算；需要多个命名池的资源组可在 `groups` 下嵌套声明各池 worker 数，线程管理器启动时统一创建。AI 配置直接以线程池名称映射 worker 数，控制 RAG 组内部的命名池分配。当前 RAG 池容量合计 19，与 rag 预算一致；I/O 组预算 4，上传和文件下载各使用独立的 2 worker 池，避免下载与上传互相占用线程。各模块通过 `ThreadPoolManager` 获取线程池，管理器统一校验预算、统计并在关闭时回收。主推理和摘要使用异步调用，分别受 `rag_sem` / `summary_sem` 限流，不配置专用线程池。BM25 池仅用于后台串行重建，BM25 查询使用 retrieval 池。
 
 ## RAG 流水线
 

@@ -1,0 +1,13 @@
+# app-server/src/com/damon/ming/app/config/ai/vision/vision-config.yaml
+# 视觉能力配置：图片描述的调用参数与提示词。
+# 模型身份（api_key / model_name / max_model_len）在 inference-config.yaml 的 vision role。
+request_timeout: 120
+options:
+  temperature: 0.1
+  top_p: 0.9
+# OCR 上下文模板：{ocr_text} 替换为图片 OCR 识别到的文字；仅在 OCR 有结果时发送。
+ocr_context_template: "图片中 OCR 识别到的文字：\n{ocr_text}"
+prompt: |
+  请用中文描述这张图片的内容，包括图表类型、数据趋势、关键结论，以及所有可见的文字、数字、编号和单位。
+  如果提供了 OCR 识别到的文字，请结合图片理解其含义并自然融入描述，不要逐行罗列或重复 OCR 原文；OCR 文字以图为准，发现明显识别错误时按图片内容纠正。
+  直接输出描述，不要加"这张图片显示了"之类的前言。

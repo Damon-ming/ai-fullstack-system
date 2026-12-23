@@ -45,3 +45,6 @@ class RagThreadPools:
 
     def get_bm25_pool(self) -> ThreadPoolExecutor:
         return self._get_pool("bm25")
+
+    def get_vision_pool(self) -> ThreadPoolExecutor:
+        return self._get_pool("vision")

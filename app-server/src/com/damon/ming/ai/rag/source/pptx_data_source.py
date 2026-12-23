@@ -75,12 +75,12 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         include_notes: bool,
         include_images: bool,
         vision_service=None,
-        vlm_fallback_threshold: int | None = None,
+        vision_pool=None,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
         self.vision_service = vision_service
-        self.vlm_fallback_threshold = vlm_fallback_threshold
+        self.vision_pool = vision_pool
 
         self._include_tables = include_tables
         self._include_notes = include_notes
@@ -150,7 +150,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         try:
             from pptx.oxml.ns import qn
             from src.com.damon.ming.ai.rag.source.image_text_extractor import (
-                extract_image_text,
+                extract_image_texts,
                 get_embedded_image_path,
             )
 
@@ -206,19 +206,23 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
 
                     image_paths.append(image_path)
 
-                    # OCR
-                    img_text = extract_image_text(
-                        image_path, self.vision_service, self.vlm_fallback_threshold
-                    )
-                    if img_text:
-                        image_texts.append(img_text)
-
                 except Exception as e:
                     self.logger.debug(
                         f"[PptxDataSource] 图片提取失败 slide{slide_idx + 1} "
                         f"img{image_number}: {e!s}"
                     )
                     continue
+
+            # OCR + VLM：OCR 串行，VLM 使用 vision 池并发
+            image_texts = [
+                text
+                for text in extract_image_texts(
+                    image_paths,
+                    self.vision_service,
+                    self.vision_pool,
+                )
+                if text
+            ]
 
         except Exception as e:
             self.logger.exception(

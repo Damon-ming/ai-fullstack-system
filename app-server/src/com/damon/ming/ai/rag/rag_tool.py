@@ -124,15 +124,17 @@ class RagChoreographer:
             raise ValueError("RagChoreographer 初始化失败：摘要服务不能为空")
 
         self.config = RagModuleConfig(config)
+
+        self.thread_pools = RagThreadPools()
+        self.thread_pools.initialize(pools, self.config.get_thread_pool_config())
+
         self.source_manager = DataSourceManager()
         self.source_manager.initialize(
             corpus_path,
             self.config.get_source_config(),
             vision_service=vision_service,
+            vision_pool=self.thread_pools.get_vision_pool(),
         )
-
-        self.thread_pools = RagThreadPools()
-        self.thread_pools.initialize(pools, self.config.get_thread_pool_config())
 
         # 步骤1：使用 AppInitializer 装配并注入的 embedding gateway。
         self.embedding_gateway = embedding_gateway

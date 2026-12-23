@@ -71,13 +71,13 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         include_tables: bool,
         include_images: bool = False,
         vision_service=None,
-        vlm_fallback_threshold: int | None = None,
+        vision_pool=None,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
         self.include_images = include_images
         self.vision_service = vision_service
-        self.vlm_fallback_threshold = vlm_fallback_threshold
+        self.vision_pool = vision_pool
 
         self._include_tables = include_tables
 
@@ -236,18 +236,22 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         image_documents: list[tuple[str, str, int]] = []
         if self.include_images:
             from src.com.damon.ming.ai.rag.source.image_text_extractor import (
-                extract_image_text,
+                extract_image_texts,
                 extract_images_from_docx,
             )
 
             docx_images = extract_images_from_docx(
                 doc, self._images_dir, file_path, file_sha256
             )
+            image_text_results = extract_image_texts(
+                [img_path for img_path, _ in docx_images],
+                self.vision_service,
+                self.vision_pool,
+            )
 
-            for img_path, paragraph_index in docx_images:
-                img_text = extract_image_text(
-                    img_path, self.vision_service, self.vlm_fallback_threshold
-                )
+            for (img_path, paragraph_index), img_text in zip(
+                docx_images, image_text_results
+            ):
                 if img_text:
                     image_texts.append(img_text)
                     # extract_images_from_docx 返回的是 body 递归顺序索引

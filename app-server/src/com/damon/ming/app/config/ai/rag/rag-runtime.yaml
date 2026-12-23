@@ -19,11 +19,6 @@ rag:
     options:
       temperature: 0.0
       top_p: 0.9
-  vision:
-    request_timeout: 120
-    options:
-      temperature: 0.1
-      top_p: 0.9
   prompt:
     ref_label: "参考资料："
     query_label: "问题："

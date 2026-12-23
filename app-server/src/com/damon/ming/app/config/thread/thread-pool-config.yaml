@@ -1,9 +1,9 @@
 # app-server/src/com/damon/ming/app/config/thread/thread-pool-config.yaml
 # 全局线程资源预算；嵌套资源组的子项表示该组内各命名池 worker 数。
-max_total_workers: 23
+max_total_workers: 27
 
 groups:
-  rag: 15
+  rag: 19
   database: 3
   io:
     upload: 2

@@ -20,6 +20,10 @@ from src.com.damon.ming.app.config.ai.summary.summary_config_loader import (
     SummaryConfigLoader,
     SummaryRuntimeConfig,
 )
+from src.com.damon.ming.app.config.ai.vision.vision_config_loader import (
+    VisionConfigLoader,
+    VisionRuntimeConfig,
+)
 
 
 def _merge_model_metadata(
@@ -76,6 +80,7 @@ class AiConfig:
 
     inference: dict[str, Any]
     summary: SummaryRuntimeConfig
+    vision: VisionRuntimeConfig
     embedding: dict[str, Any]
     rag_runtime_config: RagConfig
     rag_module_configs: dict[str, dict[str, Any]]
@@ -124,6 +129,7 @@ class AiConfigLoader:
         return AiConfig(
             inference=_merge_model_metadata(inference_config, model_catalog),
             summary=SummaryConfigLoader(model_root_dir=self._model_root_dir).load(),
+            vision=VisionConfigLoader().load(),
             embedding=merged_embedding,
             rag_runtime_config=RagConfig.from_mapping(rag_loader.get_rag_config()),
             rag_module_configs=resolved_modules,
