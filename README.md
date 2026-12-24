@@ -702,7 +702,7 @@ flowchart TD
             └─ 成功 →
                  ├─ 结果 ≤ max_output_tokens → 直接返回
                  └─ 结果 > max_output_tokens → 截断到 max_output_tokens + warning 日志
-
+```
 
 ### 图形流程图
 
