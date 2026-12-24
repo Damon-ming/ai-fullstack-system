@@ -305,14 +305,21 @@ class SummaryService:
                 options={**self._options, "max_tokens": max_output_tokens},
                 request_timeout=self._request_timeout,
             )
+            summary_tokens = self.tokenizer.count_tokens(summary)
             logger.info(
                 "单段摘要请求完成 | input_tokens=%d | max_output_tokens=%d | "
                 "elapsed_seconds=%.1f | output_tokens=%d",
                 input_tokens,
                 max_output_tokens,
                 time.monotonic() - started_at,
-                self.tokenizer.count_tokens(summary),
+                summary_tokens,
             )
+            if summary_tokens > max_output_tokens:
+                logger.warning(
+                    "摘要结果超过输出预算，已截断 | output_tokens=%d | max_output_tokens=%d",
+                    summary_tokens,
+                    max_output_tokens,
+                )
             return self.truncate_by_token(summary, max_output_tokens)
         except asyncio.CancelledError:
             logger.warning("_run_single_summary | 摘要生成被取消")
@@ -465,6 +472,14 @@ class SummaryService:
             summaries.append(summary)
 
         combined = "\n".join(summaries)
+        combined_tokens = self.tokenizer.count_tokens(combined)
+        if combined_tokens > merged_budget:
+            logger.warning(
+                "分段摘要合并结果超过预算，已截断 | combined_tokens=%d | merged_budget=%d | 超出=%d",
+                combined_tokens,
+                merged_budget,
+                combined_tokens - merged_budget,
+            )
         return self.truncate_by_token(combined, merged_budget)
 
     def _allocate_output_budgets(
