@@ -631,6 +631,103 @@ flowchart TD
 响应组装（SSE delta 事件流 / 非流式完整 JSON）
 ```
 
+## 摘要服务（SummaryService）
+
+摘要服务负责把超长文本压缩到模型窗口可接受的范围，供 RAG 上下文构造和文件综合摘要复用。对外提供两个入口：
+
+| 入口 | 用途 | 合并结果够短时 |
+|------|------|---------------|
+| `run_summary` | 生成一段摘要 | 必过最终 LLM，输出连贯文字 |
+| `compress_context` | 压缩上下文 | 跳过最终 LLM，直接返回拼接文本 |
+
+### 流程说明
+
+```
+摘要(text, request_output_tokens)
+│
+├─ 第一步：二分查找 max_output_tokens
+│     搜索区间: [min_output_tokens, min(request_output_tokens, W(window-size))]
+│     循环二分，找最大的输出预算使输入空间 ≥ min_input_tokens
+│     ├─ 找到 → max_output_tokens = best（< request 时打 warning）
+│     └─ 找不到 → 抛 ValueError（窗口装不下提示词 + 两条底线）
+│
+├─ 第二步：算 max_input_tokens
+│     W(window-size) − max_output_tokens − 提示词 − context_margin_ratio(容错量)
+│
+├─ 第三步：原文 token 数 ≤ max_input_tokens？
+│     ├─ 是 → 单段摘要（一次 LLM 调用）
+│     └─ 否 → 分段摘要（单层）
+│
+└─ 分段摘要：
+      ├─ max_input_tokens 作为所有段合并的压缩目标
+      ├─ 循环切段直到所有段都放得下：
+      │     ① 按章节/段落/句子边界切段，带 context_overlap_ratio(10%) 上文
+      │     ② 每段 max_output_tokens = max_input_tokens / 段数
+      │     ③ 校验每段输入 ≤ _input_limit(该段 max_output_tokens)
+      │     放不下 → 段大小减小重试；减到 1 还不行 → 抛 ValueError
+      ├─ 并发调用模型，每段独立生成摘要
+      │     max_output_tokens_segment1 + ... ≤ max_input_tokens
+      │     某段失败 → 抛异常中止所有
+      ├─ 拼接所有段摘要，结果 > max_input_tokens 时截断 + warning
+      └─ 最终汇总（一次 LLM 调用）
+```
+
+### 图形流程图
+
+```mermaid
+flowchart TD
+    A["摘要(text, request_output_tokens)"] --> B{"二分查找 max_output_tokens<br/>区间: [min_output_tokens, min(request_output_tokens, W)]"}
+    B -->|"找到 best"| C{"best < request_output_tokens?"}
+    C -->|"是"| D["打 warning：要求被压缩"]
+    C -->|"否"| E["max_output_tokens = best"]
+    D --> E
+    B -->|"找不到"| F["抛 ValueError"]
+    E --> G["算 max_input_tokens<br/>W − max_output_tokens − 提示词 − 容错量"]
+    G --> H{"原文 token 数 ≤ max_input_tokens?"}
+    H -->|"是"| I["单段摘要<br/>一次 LLM 调用"]
+    H -->|"否"| J["分段摘要（单层）"]
+    I --> K{"LLM 成功?"}
+    K -->|"失败"| L["抛异常"]
+    K -->|"成功"| M{"结果 ≤ max_output_tokens?"}
+    M -->|"是"| N["直接返回"]
+    M -->|"否"| O["截断到 max_output_tokens<br/>+ warning 日志"]
+    O --> N
+    J --> P["循环切段直到所有段放得下"]
+    P --> Q["并发调用模型<br/>每段独立生成摘要"]
+    Q --> R{"某段失败?"}
+    R -->|"是"| S["抛异常中止所有"]
+    R -->|"否"| T["拼接所有段摘要"]
+    T --> U{"拼接结果 > max_input_tokens?"}
+    U -->|"是"| V["截断到 max_input_tokens<br/>+ warning 日志"]
+    U -->|"否"| W{"compress_context<br/>且结果 ≤ max_output_tokens?"}
+    V --> W
+    W -->|"是"| X["直接返回拼接文本"]
+    W -->|"否"| Y["最终汇总<br/>一次 LLM 调用"]
+    Y --> Z{"LLM 成功?"}
+    Z -->|"失败"| AA["抛异常"]
+    Z -->|"成功"| AB{"结果 ≤ max_output_tokens?"}
+    AB -->|"是"| AC["直接返回"]
+    AB -->|"否"| AD["截断到 max_output_tokens<br/>+ warning 日志"]
+    AD --> AC
+```
+
+### 关键参数
+
+| 参数 | 配置位置 | 说明 |
+|------|---------|------|
+| `min_input_tokens` | `summary-config.yaml` → `pipeline.min_input_tokens` | 输入空间最低保障，默认 256 |
+| `min_output_tokens` | `summary-config.yaml` → `pipeline.min_output_tokens` | 输出预算最低值，默认 256 |
+| `context_margin_ratio` | `summary-config.yaml` → `pipeline.context_margin_ratio` | 容错量比例，默认 0.02 |
+| `context_overlap_ratio` | `summary-config.yaml` → `pipeline.context_overlap_ratio` | 分段上下文重叠比例，默认 0.1 |
+| `max_summary_token` | `summary-config.yaml` → `max_summary_token` | 文件摘要的 request_output_tokens，默认 512 |
+
+### 失败策略
+
+- **LLM 调用失败** → 直接抛异常，不做截断兜底
+- **窗口不足**（`_fit_output_budget` 返回 `None`）→ 抛 `ValueError`
+- **分段放不下**（`segment_size` 缩到 1 还不行）→ 抛 `ValueError`
+- **截断只发生在 LLM 返回结果超过 `max_output_tokens` 时**
+
 ## 加密协议
 
 ### 密钥交换流程
