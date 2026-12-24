@@ -15,11 +15,8 @@ class SummaryConfig:
     context_overlap_ratio: float | None
     min_input_tokens: int
     min_output_tokens: int
-    fallback_to_truncated_input: bool
 
     def __post_init__(self) -> None:
-        if type(self.fallback_to_truncated_input) is not bool:
-            raise TypeError("summary.fallback_to_truncated_input 必须是布尔值")
         if type(self.min_input_tokens) is not int or self.min_input_tokens <= 0:
             raise ValueError("summary.min_input_tokens 必须是正整数")
         if type(self.min_output_tokens) is not int or self.min_output_tokens <= 0:
@@ -77,5 +74,4 @@ class SummaryConfig:
             context_overlap_ratio=pipeline.get("context_overlap_ratio"),
             min_input_tokens=pipeline.get("min_input_tokens"),
             min_output_tokens=pipeline.get("min_output_tokens"),
-            fallback_to_truncated_input=pipeline.get("fallback_to_truncated_input"),
         )
