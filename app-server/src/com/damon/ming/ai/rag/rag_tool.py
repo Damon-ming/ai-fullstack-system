@@ -18,7 +18,7 @@ RAG 容器 —— 检索线程编排层。
 线程模型：
   - 全局线程预算由 app/config/thread 控制，RAG 内部池分配由 rag-runtime.yaml 控制
   - 所属组件通过 RAG 线程池接口获取本组件需要的池
-  - 异步 AI 函数（SummaryService.run_summary）直接调用
+  - 异步 AI 函数（SummaryService.compress_context）直接调用
 """
 
 import asyncio
@@ -290,7 +290,7 @@ class RagChoreographer:
           2. 章节重构（SectionReconstructor 使用 retrieval 池）
           3. rerank 重排（长节点由 reranker 内部滑动窗口处理）
           4. 拼接
-          5. 全局超限摘要（run_summary 或 truncate_by_token）
+          5. 全局超限摘要（compress_context 或 truncate_by_token）
           6. 取消由 asyncio.CancelledError 统一处理——任何 await 点立即中断
 
         线程池由统一管理器统计和回收；组件通过 RAG 专属接口获取需要的池。
@@ -368,7 +368,7 @@ class RagChoreographer:
             # ── 阶段 5: 全局超限摘要 ──
             total_tokens = self.summary.tokenizer.count_tokens(full_text)
             if total_tokens > context_max_tokens:
-                full_text = await self.summary.run_summary(
+                full_text = await self.summary.compress_context(
                     full_text,
                     context_max_tokens,
                     final_prompt_template=context_summary_prompt,

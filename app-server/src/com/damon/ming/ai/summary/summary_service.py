@@ -8,7 +8,7 @@
 
 取消策略：
   - 不感知取消——由上层 RagChoreographer 通过 asyncio.CancelledError 统一处理
-  - run_summary 中的 await 点被 CancelledError 自然中断
+  - run_summary / compress_context 中的 await 点被 CancelledError 自然中断
   - 中断时直接抛弃所有中间结果（副本、压缩文本等），不做任何保存/恢复
 """
 
@@ -61,6 +61,37 @@ class SummaryService:
         *,
         final_prompt_template: str,
     ) -> str:
+        """生成一段连贯的摘要压缩文本；分段摘要合并后必定经过最终 LLM 汇总。"""
+        return await self._run(
+            text,
+            max_tokens,
+            final_prompt_template=final_prompt_template,
+            raw_merge=False,
+        )
+
+    async def compress_context(
+        self,
+        text: str,
+        max_tokens: int,
+        *,
+        final_prompt_template: str,
+    ) -> str:
+        """把文本压进 max_tokens 预算；分段摘要合并结果已足够短时直接返回拼接文本。"""
+        return await self._run(
+            text,
+            max_tokens,
+            final_prompt_template=final_prompt_template,
+            raw_merge=True,
+        )
+
+    async def _run(
+        self,
+        text: str,
+        max_tokens: int,
+        *,
+        final_prompt_template: str,
+        raw_merge: bool,
+    ) -> str:
         """单文本摘要压缩。超长自动分段，失败降级硬截断。"""
         if max_tokens <= 0:
             raise ValueError("摘要输出目标 max_tokens 必须大于 0")
@@ -73,9 +104,20 @@ class SummaryService:
             raise ValueError("最终摘要提示词必须包含 {max_tokens}")
 
         requested_max_tokens = max_tokens
-        max_tokens = self._fit_output_budget(
+        fitted = self._fit_output_budget(
             max_tokens, final_prompt_template=final_prompt_template
         )
+        if fitted is None:
+            logger.warning(
+                "摘要模型窗口不足，降级到硬截断 | requested=%d | model_context_tokens=%d | "
+                "min_input_tokens=%d | min_output_tokens=%d",
+                requested_max_tokens,
+                self.summary_inference.context_window,
+                self.config.min_input_tokens,
+                self.config.min_output_tokens,
+            )
+            return self.truncate_by_token(text, requested_max_tokens)
+        max_tokens = fitted
         if max_tokens < requested_max_tokens:
             logger.warning(
                 "摘要输出目标超过模型上下文可用上限，已自动调整 | requested=%d | effective=%d | model_context_tokens=%d",
@@ -85,14 +127,6 @@ class SummaryService:
             )
 
         num_ctx = self.summary_inference.context_window
-        prompt_tokens = self.tokenizer.count_tokens(
-            self._build_system_prompt(
-                max_tokens,
-                final_summary=True,
-                final_prompt_template=final_prompt_template,
-            )
-        )
-        margin_ratio = self.config.context_margin_ratio or 0.0
         input_limit = self._input_limit(
             max_tokens,
             final_summary=True,
@@ -111,24 +145,12 @@ class SummaryService:
             max_tokens,
         )
 
-        if input_limit < self.config.min_input_tokens:
-            logger.warning(
-                "摘要模型窗口不足，降级到硬截断 | 窗口=%d | 提示词=%d | 输出目标=%d | "
-                "输入上限=%d | 最低输入=%d | 余量比例=%.2f%%",
-                num_ctx,
-                prompt_tokens,
-                max_tokens,
-                input_limit,
-                self.config.min_input_tokens,
-                margin_ratio * 100,
-            )
-            return self.truncate_by_token(text, max_tokens)
-
         if text_tokens > input_limit:
             return await self._run_segmented_summary(
                 text,
                 max_tokens,
                 final_prompt_template=final_prompt_template,
+                raw_merge=raw_merge,
             )
 
         return await self._run_single_summary(
@@ -141,11 +163,15 @@ class SummaryService:
 
     def _fit_output_budget(
         self, requested_tokens: int, *, final_prompt_template: str
-    ) -> int:
-        """将输出目标限制在模型窗口内，并为提示词和最低输入预算留空间。"""
+    ) -> int | None:
+        """将输出目标限制在模型窗口内，并为提示词和最低输入预算留空间。
+
+        窗口不足以同时容纳 min_output_tokens 和 min_input_tokens 时返回 None，
+        由调用方直接走截断降级，而不是把无效的输出预算传给推理接口。
+        """
         upper = min(requested_tokens, self.summary_inference.context_window)
-        lower = 1
-        best = 0
+        lower = self.config.min_output_tokens
+        best: int | None = None
 
         while lower <= upper:
             candidate = (lower + upper) // 2
@@ -162,9 +188,7 @@ class SummaryService:
             else:
                 upper = candidate - 1
 
-        # 即使提示词本身已占满模型窗口，也保持正数输出预算，让既有的窗口不足
-        # 降级路径处理该请求，而不是把无效的 0 传给推理接口。
-        return max(best, 1)
+        return best
 
     def truncate_by_token(self, text: str, max_tokens: int) -> str:
         """二分法按 token 截断文本: 按 token 上限截取原文前缀，避免 token decode 切断 UTF-8 字符。"""
@@ -335,57 +359,36 @@ class SummaryService:
         max_tokens: int,
         *,
         final_prompt_template: str,
+        raw_merge: bool,
     ) -> str:
-        """分层摘要：中间层先保留更多内容，再逐层压到最终输入窗口。"""
+        """单层分段摘要：切段、并发摘要、合并，合并结果直接进最终汇总。"""
         final_input_limit = self._input_limit(
             max_tokens,
             final_summary=True,
             final_prompt_template=final_prompt_template,
         )
-        current_text = text
-        level = 0
+        merged_text = await self._summarize_level(
+            text,
+            final_input_limit,
+            self._input_limit(self.config.min_output_tokens),
+        )
 
-        while self.tokenizer.count_tokens(current_text) > final_input_limit:
-            level += 1
-            input_tokens = self.tokenizer.count_tokens(current_text)
-            # 每层至少压缩一半；中间结果最多达到最终输入窗口的两倍，
-            # 避免大上下文模型一次生成数万 token，导致 72B 摘要请求长时间不结束。
-            aggregate_output_budget = min(
-                (input_tokens + 1) // 2,
-                final_input_limit * 2,
-            )
-            if aggregate_output_budget <= 0 or aggregate_output_budget >= input_tokens:
-                logger.warning("分层摘要预算无法继续收敛，降级到原文截断")
-                return self.truncate_by_token(current_text, max_tokens)
-
+        if raw_merge and self.tokenizer.count_tokens(merged_text) <= max_tokens:
             logger.info(
-                "执行分层摘要 | level=%d | 输入tokens=%d | 中间结果预算=%d | "
-                "最终输入上限=%d | 最终输出目标=%d",
-                level,
-                input_tokens,
-                aggregate_output_budget,
-                final_input_limit,
+                "分段摘要合并结果已满足输出预算，跳过最终汇总 | merged_tokens=%d | max_tokens=%d",
+                self.tokenizer.count_tokens(merged_text),
                 max_tokens,
             )
-            next_text = await self._summarize_level(
-                current_text,
-                aggregate_output_budget,
-                self._input_limit(1),
-            )
-            next_tokens = self.tokenizer.count_tokens(next_text)
-            if next_tokens >= input_tokens:
-                logger.warning("分层摘要未缩短，截断到本层预算以继续收敛")
-                next_text = self.truncate_by_token(next_text, aggregate_output_budget)
-            current_text = next_text
+            return merged_text
 
         logger.info(
             "执行最终汇总摘要 | 中间摘要tokens=%d | 输入上限=%d | 输出上限=%d",
-            self.tokenizer.count_tokens(current_text),
+            self.tokenizer.count_tokens(merged_text),
             final_input_limit,
             max_tokens,
         )
         return await self._run_single_summary(
-            current_text,
+            merged_text,
             max_tokens,
             fallback_to_truncated_input=self.config.fallback_to_truncated_input,
             final_summary=True,
