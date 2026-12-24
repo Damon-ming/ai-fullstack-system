@@ -642,35 +642,67 @@ flowchart TD
 
 ### 流程说明
 
+#### 整体流程
+
 ```
 摘要(text, request_output_tokens)
 │
 ├─ 第一步：二分查找 max_output_tokens
 │     搜索区间: [min_output_tokens, min(request_output_tokens, W(window-size))]
 │     循环二分，找最大的输出预算使输入空间 ≥ min_input_tokens
-│     ├─ 找到 → max_output_tokens = best（< request 时打 warning）
-│     └─ 找不到 → 抛 ValueError（窗口装不下提示词 + 两条底线）
+│     ├─ 找到 → max_output_tokens = best
+│     │     └─ best < request_output_tokens 时打 warning（要求被压缩了）
+│     └─ 找不到 → 抛 ValueError（窗口装不下「提示词 + min_input_tokens + min_output_tokens」）
 │
 ├─ 第二步：算 max_input_tokens
-│     W(window-size) − max_output_tokens − 提示词 − context_margin_ratio(容错量)
+│     W(window-size) − max_output_tokens − 提示词 − context_margin_ratio(容错量) = max_input_tokens
 │
 ├─ 第三步：原文 token 数 ≤ max_input_tokens？
 │     ├─ 是 → 单段摘要（一次 LLM 调用）
 │     └─ 否 → 分段摘要（单层）
 │
-└─ 分段摘要：
+└─ 分段摘要（单层）：
       ├─ max_input_tokens 作为所有段合并的压缩目标
-      ├─ 循环切段直到所有段都放得下：
-      │     ① 按章节/段落/句子边界切段，带 context_overlap_ratio(10%) 上文
-      │     ② 每段 max_output_tokens = max_input_tokens / 段数
-      │     ③ 校验每段输入 ≤ _input_limit(该段 max_output_tokens)
-      │     放不下 → 段大小减小重试；减到 1 还不行 → 抛 ValueError
+      │
+      ├─ 循环切段（直到所有段都放得下为止）:
+      │     │
+      │     ├─ 初始段大小 = 假设 每段的 max_output_tokens = min_output_tokens 时的输入上限
+      │     │     （每段输出预算越小 → 该段输入空间越大 → 段可以切得越大）
+      │     │
+      │     ├─ ① 按章节/段落/句子边界切段，每段带前一段末尾约 context_overlap_ratio(10%) 作上下文
+      │     │     → 得到段数 N
+      │     │
+      │     ├─ ② 分配每段 max_output_tokens（每次循环重新计算）:
+      │     │     每段 max_output_tokens = max_input_tokens / N（均分，余数给前几段）
+      │     │
+      │     ├─ ③ 校验每段能否放进窗口:
+      │     │     该段输入（原文段+上下文）≤ _input_limit(该段 max_output_tokens)
+      │     │     ├─ 全部放得下 → 跳出循环
+      │     │     └─ 有放不下 → 段大小减小，回到①重新切段
+      │     │           └─ 段大小减到1还放不下 → 抛 ValueError 中止
+      │     │
+      │     └─ 循环直到 ③ 全部放得下
+      │
       ├─ 并发调用模型，每段独立生成摘要
-      │     max_output_tokens_segment1 + ... ≤ max_input_tokens
-      │     某段失败 → 抛异常中止所有
-      ├─ 拼接所有段摘要，结果 > max_input_tokens 时截断 + warning
-      └─ 最终汇总（一次 LLM 调用）
-```
+      │     max_output_tokens_segment1 + max_output_tokens_segment2 + ... ≤ max_input_tokens
+      │     每段结果截断到各自的 max_output_tokens
+      │     某段失败 → 打 warning，抛异常中止所有
+      │
+      ├─ 拼接所有段摘要，用换行符连接
+      │     ├─ 每段摘要已 ≤ 各自的 max_output_tokens
+      │     └─ 如果拼接结果 > max_input_tokens → 截断到 max_input_tokens + warning 日志
+      │
+      ├─ 开关为「压缩上下文」且中间摘要 ≤ max_output_tokens？
+      │     ├─ 是 → 直接返回拼接文本，不调模型
+      │     └─ 否 ↓
+      │
+      └─ 最终汇总（只调一次）
+            中间摘要 + 提示词 → 一次模型调用进行 summary
+            ├─ 失败 → 抛异常
+            └─ 成功 →
+                 ├─ 结果 ≤ max_output_tokens → 直接返回
+                 └─ 结果 > max_output_tokens → 截断到 max_output_tokens + warning 日志
+
 
 ### 图形流程图
 
