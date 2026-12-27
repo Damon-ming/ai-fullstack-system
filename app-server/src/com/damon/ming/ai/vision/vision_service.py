@@ -43,10 +43,12 @@ class VisionService:
             image_path: 图片文件路径。
             ocr_text: 图片 OCR 识别文字，作为上下文帮助模型准确引用图中文字。
         """
+        mime = _VLM_MIME_BY_SUFFIX.get(Path(image_path).suffix.lower())
+        if mime is None:
+            raise ValueError(f"不支持的图片格式: {image_path}")
+
         with open(image_path, "rb") as f:
             image_bytes = f.read()
-
-        mime = _VLM_MIME_BY_SUFFIX.get(Path(image_path).suffix.lower(), "image/png")
         b64_image = encode_base64(image_bytes)
 
         text_blocks: list[dict[str, str]] = []
