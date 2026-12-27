@@ -24,28 +24,88 @@
 │  │ 加密中间件│ │ 速率限制 │ │ 输入验证 │ │ 多语言 i18n │ │
 │  └─────────┘ └──────────┘ └──────────┘ └─────────────┘ │
 │  ┌─────────────────────────────────────────────────────┐│
-│  │              RAG Pipeline (RAGContainer)             ││
+│  │              RAG Pipeline (RagChoreographer)         ││
 │  │  检索(Dense+Sparse+Hybrid) → 重排 → LLM 推理        ││
 │  └─────────────────────────────────────────────────────┘│
 │  线程池: document_pool / retrieval_pool / rerank_pool    │
-│  信号量: infer_sem=16 / retrieval_sem=3 / guardrail_sem=2 │
+│  推理路由: InferenceRouter / EmbeddingRouter              │
+│  信号量: rag_sem=3 / summary_sem=2                        │
 └──────────┬──────────────────┬───────────────────────────┘
            │                  │
            │ HTTP             │ 文件上传 / 知识库管理
            │                  ▼
            ▼           ┌─────────────┐
 ┌──────────────────┐   │ PostgreSQL  │
-│ Inference Gateway│   │  + pgvector │
-│  按 api_key 路由  │   │ 用户/会话/  │
-│  流式 SSE 透传    │   │ 历史/审计   │
-│  重试 + 错误兜底  │   └─────────────┘
-└────────┬─────────┘
+│  model-gateway   │   │  + pgvector │
+│ api_key→upstream │   │ 用户/会话/  │
+│ SSE 透传+错误归一 │   │ 历史/审计   │
+└────────┬─────────┘   └─────────────┘
          │
-    ┌────┴────────────┬────────────┬───────────┐
-    ▼                ▼            ▼           ▼
-vllm-inferences-001 vllm-inferences-002 vllm-guardrail vllm-embeddings-001
-  Qwen2.5-1.5B       Qwen2.5-0.5B     Qwen3Guard     BGE-M3
-    (主推理)           (摘要)           (护栏)       (向量)
+    ┌────┴────────────┬────────────┬───────────┬───────────┐
+    ▼                ▼            ▼           ▼           ▼
+vllm-inferences-* vllm-inferences-* vllm-guardrail vllm-embeddings-* vllm-vision
+  主推理池          摘要池           (护栏)        embedding 池  (视觉)
+  多实例           多实例                          BGE-M3/      Qwen2.5-VL-3B
+                                             Qwen3-Emb
+```
+
+## 推理服务架构
+
+app-server 内部按角色路由：`InferenceRouter` 管生成式推理（inference / summary / guardrail / vision 四个 role），
+`EmbeddingRouter` 管 embedding（bge_m3 / qwen3_embedding_4b）。两者都是进程内门面，
+对外只经 `model-gateway` 一个反向代理容器，网关按 api_key 分发到各 vLLM 实例。
+注意区分两个 "gateway"：`InferenceRouter` / `EmbeddingRouter` 是 app-server 进程内的角色路由，
+`model-gateway` 是独立容器里的 HTTP 反向代理。
+
+```
+┌─ app-server（FastAPI 业务进程）────────────────────────────────────────┐
+│                                                                          │
+│  L1 业务消费层   rag_core / preflight / summary_service / vision_service │
+│                  只声明 role：get_inference() / get_guardrail() / ...     │
+│                        │                                                 │
+│  L2 角色门面层   InferenceRouter ──► RoleInference（generate/stream）     │
+│                  model_name · context_window · options()                 │
+│                        │                                                 │
+│  L3 引擎抽象层   BaseInferenceService(ABC) ◄── register_engine("vllm")    │
+│                  VLLMInference：num_ctx→max_tokens，reason→模板变量       │
+│                  StreamToken(type=reasoning|content)                     │
+│                        │                                                 │
+│  L4 协议客户端   openai.AsyncOpenAI ──► http://model-gateway:8080/v1      │
+└────────────────────────┬───────────────────────────────────────────────┘
+                         │  ai-network
+┌─ model-gateway（独立容器）▼──────────────────────────────────────────────┐
+│  L5 反向代理     proxy.py  /{path:path}  全路径透传                       │
+│                  api_key ─► routes[api_key].upstream                     │
+│                  换 Authorization 为 upstream_key                         │
+│                  stream? → _forward_stream : _forward_buffered            │
+│                  SSE 分帧 → 只改写 vLLM error 事件 → 稳定错误码             │
+│  L6 内部接口     GET /v1/internal/model-config ← models.yaml              │
+└──────────┬──────────────┬──────────────┬──────────────┬──────────────────┘
+           ▼              ▼              ▼              ▼
+   vllm-inferences-*  vllm-inferences-*  vllm-embeddings-*  vllm-guardrail  vllm-vision
+   主推理池            摘要池             embedding 池       Qwen3Guard     Qwen2.5-VL-3B
+   (1.5B/14B…)        (3B/30B/32B…)     (BGE-M3/Qwen3)    (护栏)          (视觉)
+```
+
+### 请求链路
+
+以 `inference` role 为例，一次 chat 请求的完整路径：
+
+```
+app-server (VLLMInference)
+  │  AsyncOpenAI(base_url="http://model-gateway:8080/v1", api_key="ak_inference_001")
+  │  POST /v1/chat/completions  {model: "Qwen2.5-1.5B-Instruct", messages: [...]}
+  ▼
+model-gateway (proxy.py)
+  │  1. 从 Authorization: Bearer ak_inference_001 提取 api_key
+  │  2. 查 gateway.yaml: ak_inference_001 → upstream=http://vllm-inferences-001:8000
+  │     upstream_key=uk_inference_001
+  │  3. 换掉 Authorization 为 upstream_key，转发请求（path 原样透传）
+  ▼
+vllm-inferences-001 (vLLM)
+  │  用 uk_inference_001 鉴权，按请求体里的 model 字段加载对应模型
+  ▼
+返回 OpenAI 兼容响应（非流式）或 SSE 流（stream=true）
 ```
 
 ## 核心特性
@@ -70,14 +130,17 @@ ai-fullstack-system/
 │   ├── docker-compose.yaml
 │   ├── requirements.txt
 │   └── src/com/damon/ming/
-│       ├── ai/                  # AI 模块（RAG + 推理）
-│       │   ├── config/          # AI 配置加载器
-│       │   ├── inference/       # 推理引擎（Ollama/vLLM/LiteLLM）
-│       │   ├── registry/        # 引擎自注册
-│       │   ├── retriever/       # 检索器（Dense/Sparse/Hybrid）
-│       │   └── rag_tool.py      # RAGContainer 主入口
+│       ├── ai/                  # AI 模块（RAG + 推理 + 摘要 + 视觉）
+│       │   ├── errors/          # model-gateway 错误码与 OpenAI 异常适配
+│       │   ├── inference/       # InferenceRouter 角色路由 + vLLM 引擎
+│       │   ├── rag/             # RAG 全流程，rag_tool.py 为入口：
+│       │   │                    #   source/spliter/embedding/retriever/
+│       │   │                    #   rerank/constructor/summary/tokenizer…
+│       │   ├── summary/         # 文件摘要服务
+│       │   ├── vector_db/       # pgvector 向量存储
+│       │   └── vision/          # 视觉模型能力（图片描述）
 │       ├── app/                 # 应用配置 + 初始化
-│       │   ├── config/          # YAML 配置加载器
+│       │   ├── config/          # YAML 配置加载器（ai/ 下为推理与 RAG 配置）
 │       │   ├── tables/          # 全部业务表、索引、共享 metadata 和统一建表入口
 │       │   ├── encryption/      # 会话、应用密钥生命周期与 DB 存储，无会话密钥缓存
 │       │   └── app_initializer.py
