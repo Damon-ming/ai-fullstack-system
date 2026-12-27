@@ -4,7 +4,7 @@
 from pathlib import Path
 from typing import Any
 
-from src.com.damon.ming.ai.inference.inference_gateway import RoleInference
+from src.com.damon.ming.ai.inference.inference_router import RoleInference
 from src.com.damon.ming.utils import encode_base64
 
 _VLM_MIME_BY_SUFFIX = {

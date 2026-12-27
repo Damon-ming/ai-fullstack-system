@@ -28,7 +28,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import asyncio
 
-    from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
+    from src.com.damon.ming.ai.inference.inference_router import InferenceRouter
     from src.com.damon.ming.ai.rag.rag_tool import RagChoreographer
     from src.com.damon.ming.ai.summary import SummaryService
     from src.com.damon.ming.app.config.ai.rag.config import RagConfig
@@ -82,7 +82,7 @@ class RagRuntime:
 class InferenceRuntime:
     """统一推理入口。"""
 
-    gateway: InferenceGateway
+    router: InferenceRouter
 
 
 @dataclass(frozen=True, kw_only=True)

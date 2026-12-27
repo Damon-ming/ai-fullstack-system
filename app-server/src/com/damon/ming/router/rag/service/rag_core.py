@@ -136,7 +136,7 @@ async def generate_answer(
         answer_parts: list[str] = []
         rag_config = app_state.ai.rag.config
         async with aclosing(
-            app_state.ai.inference.gateway.get_inference().stream(
+            app_state.ai.inference.router.get_inference().stream(
                 messages=prompt_messages,
                 reason=reason,
                 options=rag_config.inference.options,

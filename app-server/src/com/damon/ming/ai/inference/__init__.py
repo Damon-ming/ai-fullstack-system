@@ -11,16 +11,16 @@ from src.com.damon.ming.ai.inference.base_inference import (
     resolve_engine,
 )
 from src.com.damon.ming.ai.inference.config import InferenceConfig
-from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
+from src.com.damon.ming.ai.inference.inference_router import InferenceRouter
 from src.com.damon.ming.ai.inference.params import InferenceRoleParams
 from src.com.damon.ming.ai.inference.vllm_inference import VLLMInference
 
 __all__ = [
     "BaseInferenceService",
     "InferenceConfig",
-    "InferenceGateway",
     "InferenceParams",
     "InferenceRoleParams",
+    "InferenceRouter",
     "ModelOptions",
     "StreamToken",
     "VLLMInference",

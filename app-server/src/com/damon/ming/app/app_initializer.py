@@ -45,8 +45,8 @@ class AppInitializer:
         self.pool_mgr = None
         self.background_tasks = None
         self.rag_choreographer = None
-        self.inference_gateway = None
-        self.embedding_gateway = None
+        self.inference_router = None
+        self.embedding_router = None
         self.summary_service = None
         self.summary_config = None
         self.summary_sem = None
@@ -110,7 +110,7 @@ class AppInitializer:
                 choreographer=self.rag_choreographer,
             ),
             inference=InferenceRuntime(
-                gateway=self.inference_gateway,
+                router=self.inference_router,
             ),
             summary=SummaryRuntime(
                 service=self.summary_service,
@@ -426,8 +426,8 @@ class AppInitializer:
         """加载 AI 配置，初始化 RAG 容器和统一推理入口。"""
         import asyncio
 
-        from src.com.damon.ming.ai.inference.inference_gateway import InferenceGateway
-        from src.com.damon.ming.ai.rag.embedding import EmbeddingGateway
+        from src.com.damon.ming.ai.inference.inference_router import InferenceRouter
+        from src.com.damon.ming.ai.rag.embedding import EmbeddingRouter
         from src.com.damon.ming.ai.rag.rag_tool import get_rag_choreographer
         from src.com.damon.ming.ai.summary import create_summary_service
         from src.com.damon.ming.ai.vision import create_vision_service
@@ -450,7 +450,7 @@ class AppInitializer:
 
         inference_gateway_url = ai_config_loader.get_inference_gateway_url()
 
-        self.embedding_gateway = EmbeddingGateway.from_mapping(
+        self.embedding_router = EmbeddingRouter.from_mapping(
             ai_config.embedding,
             base_url=inference_gateway_url,
             engine_type=get_inference_server(),
@@ -461,7 +461,7 @@ class AppInitializer:
         self.rag_runtime_config = ai_config.rag_runtime_config
 
         # 所有推理角色共享 Gateway 的并发限制。
-        self.inference_gateway = InferenceGateway.from_mapping(
+        self.inference_router = InferenceRouter.from_mapping(
             ai_config.inference,
             base_url=inference_gateway_url,
             engine_type=get_inference_server(),
@@ -470,13 +470,13 @@ class AppInitializer:
         self.summary_config = ai_config.summary
         self.summary_sem = asyncio.Semaphore(ai_config.summary.max_concurrency)
         self.summary_service = create_summary_service(
-            summary_inference=self.inference_gateway.get_summary(),
+            summary_inference=self.inference_router.get_summary(),
             config=ai_config.summary,
         )
 
         # 视觉能力：与 summary_service 同构，装配后注入 RAG。
         self.vision_service = create_vision_service(
-            vision_inference=self.inference_gateway.get_vision(),
+            vision_inference=self.inference_router.get_vision(),
             config=ai_config.vision,
         )
 
@@ -484,7 +484,7 @@ class AppInitializer:
             pools=get_rag_pool_group(),
             corpus_dir=self.system_config.corpus_dir,
             vision_service=self.vision_service,
-            embedding_gateway=self.embedding_gateway,
+            embedding_router=self.embedding_router,
             summary_service=self.summary_service,
             vector_db_url=self.db_config.get_sqlalchemy_url(),
             config=ai_config.rag_module_configs,

@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/ai/errors/openai_adapter.py
 """将 OpenAI SDK 异常转换为共享的 model-gateway 错误。"""
 
 from openai import APIConnectionError, APIError, APIStatusError, APITimeoutError

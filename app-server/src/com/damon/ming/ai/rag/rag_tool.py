@@ -34,7 +34,7 @@ from src.com.damon.ming.ai.rag.corpus.bootstrap import (
 )
 from src.com.damon.ming.ai.rag.corpus.index_service import KnowledgeIndexService
 from src.com.damon.ming.ai.rag.embedding import (
-    EmbeddingGateway,
+    EmbeddingRouter,
 )
 from src.com.damon.ming.ai.rag.reference import RagContext, ReferenceBuilder
 from src.com.damon.ming.ai.rag.rerank import create_rerankers
@@ -63,7 +63,7 @@ def get_rag_choreographer(
     pools: ThreadPoolGroup,
     corpus_dir: str,
     vision_service: VisionService,
-    embedding_gateway: EmbeddingGateway,
+    embedding_router: EmbeddingRouter,
     summary_service: SummaryService,
     vector_db_url: str,
     config: dict[str, Any],
@@ -74,7 +74,7 @@ def get_rag_choreographer(
         pools: 仅限 RAG 资源组的线程池能力，由 AppInitializer 注入。
         corpus_dir: 知识库语料目录绝对路径（由 app.config 注入，必填）。
         vision_service: 视觉模型能力（图片描述），由 AppInitializer 注入（必填）。
-        embedding_gateway: 启动时装配的统一 embedding 入口（必填）。
+        embedding_router: 启动时装配的统一 embedding 入口（必填）。
         summary_service: 应用初始化的共享摘要服务。
         vector_db_url: AppInitializer 从 DbConfig 注入的数据库连接串（必填）。
         config: AppInitializer 透传的 RAG YAML modules 配置段。
@@ -87,7 +87,7 @@ def get_rag_choreographer(
                     pools=pools,
                     corpus_dir=corpus_dir,
                     vision_service=vision_service,
-                    embedding_gateway=embedding_gateway,
+                    embedding_router=embedding_router,
                     summary_service=summary_service,
                     vector_db_url=vector_db_url,
                     config=config,
@@ -103,7 +103,7 @@ class RagChoreographer:
         vector_db_url: str,
         corpus_dir: str = "",
         vision_service: VisionService | None = None,
-        embedding_gateway: EmbeddingGateway | None = None,
+        embedding_router: EmbeddingRouter | None = None,
         summary_service: SummaryService | None = None,
         config: dict[str, Any] | None = None,
     ):
@@ -117,8 +117,8 @@ class RagChoreographer:
         if vision_service is None:
             raise ValueError("RagChoreographer 初始化失败：vision_service 不能为空")
 
-        if embedding_gateway is None:
-            raise ValueError("RagChoreographer 初始化失败：embedding_gateway 不能为空")
+        if embedding_router is None:
+            raise ValueError("RagChoreographer 初始化失败：embedding_router 不能为空")
 
         if summary_service is None:
             raise ValueError("RagChoreographer 初始化失败：摘要服务不能为空")
@@ -136,9 +136,9 @@ class RagChoreographer:
             vision_pool=self.thread_pools.get_vision_pool(),
         )
 
-        # 步骤1：使用 AppInitializer 装配并注入的 embedding gateway。
-        self.embedding_gateway = embedding_gateway
-        self.embedder = self.embedding_gateway.get_bge_m3()
+        # 步骤1：使用 AppInitializer 装配并注入的 embedding router。
+        self.embedding_router = embedding_router
+        self.embedder = self.embedding_router.get_bge_m3()
         embedding_max_document_tokens = self.embedder.max_document_tokens
         embedding_dimension = self.embedder.dimension
 

@@ -553,7 +553,7 @@ python -m uvicorn src.com.damon.ming.model_gateway.gateway:app --host 0.0.0.0 --
 | `rag_sem` | `rag.max_concurrency`（默认 3） | RAG Phase 2 全流程：检索、上下文构造和主推理 |
 | `summary_sem` | `summary.max_concurrency`（默认 2） | 文件摘要任务 |
 
-推理网关 `InferenceGateway` 不持有全局推理信号量，并发由各入口自己声明。
+推理路由 `InferenceRouter` 不持有全局推理信号量，并发由各入口自己声明。
 护栏检测是每请求一次的轻量调用，由 `request_timeout` 限制，不单独占用上述信号量。
 信号量在 `lifespan` 内创建，绑定到正确的事件循环。
 

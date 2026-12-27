@@ -9,7 +9,7 @@ from src.com.damon.ming.ai.rag.embedding.BaseEmbeddingService import (
     BaseEmbeddingService,
 )
 from src.com.damon.ming.ai.rag.embedding.config import EmbeddingConfig
-from src.com.damon.ming.ai.rag.embedding.embedding_gateway import EmbeddingGateway
+from src.com.damon.ming.ai.rag.embedding.embedding_router import EmbeddingRouter
 from src.com.damon.ming.ai.rag.embedding.huggingface import HuggingFaceEmbedding
 from src.com.damon.ming.ai.rag.embedding.params import (
     EmbeddingGatewayParams,
@@ -22,10 +22,10 @@ from src.com.damon.ming.ai.rag.embedding.vllm_embedding import VllmEmbedding
 __all__ = [
     "BaseEmbeddingService",
     "EmbeddingConfig",
-    "EmbeddingGateway",
     "EmbeddingGatewayParams",
     "EmbeddingParams",
     "EmbeddingRoleParams",
+    "EmbeddingRouter",
     "HuggingFaceEmbedding",
     "HuggingFaceEmbeddingParams",
     "VllmEmbedding",

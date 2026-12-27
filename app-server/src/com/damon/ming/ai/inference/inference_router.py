@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/inference/inference_gateway.py
+# app-server/src/com/damon/ming/ai/inference/inference_router.py
 """按业务 role 路由到已装配的推理引擎。"""
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from src.com.damon.ming.ai.inference.config import InferenceConfig
 from src.com.damon.ming.ai.inference.params import InferenceRoleParams
 
 
-class InferenceGateway:
+class InferenceRouter:
     """统一推理入口。引擎由启动配置装配；调用方只需声明 role。"""
 
     def __init__(
@@ -26,7 +26,7 @@ class InferenceGateway:
         engines: dict[str, BaseInferenceService],
     ):
         if not roles:
-            raise ValueError("InferenceGateway 至少需要一个已配置 role")
+            raise ValueError("InferenceRouter 至少需要一个已配置 role")
         self._roles = dict(roles)
         self._engines = dict(engines)
 
@@ -37,7 +37,7 @@ class InferenceGateway:
         *,
         base_url: str,
         engine_type: str,
-    ) -> InferenceGateway:
+    ) -> InferenceRouter:
         """解析配置并装配引擎，地址和引擎类型均由应用显式注入。"""
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("base_url 必须是非空字符串")
@@ -158,36 +158,36 @@ class InferenceGateway:
 class RoleInference:
     """绑定角色的生成接口。"""
 
-    def __init__(self, gateway: InferenceGateway, role: str):
-        self._gateway = gateway
+    def __init__(self, router: InferenceRouter, role: str):
+        self._router = router
         self._role = role
 
     def options(self) -> dict[str, Any]:
         """返回该角色的默认生成参数副本。"""
-        return self._gateway._resolve(self._role)[2]
+        return self._router._resolve(self._role)[2]
 
     @property
     def model_name(self) -> str:
         """返回该角色配置的服务模型名。"""
-        return self._gateway._roles[self._role].model_name
+        return self._router._roles[self._role].model_name
 
     @property
     def context_window(self) -> int:
         """返回该角色在 inference YAML 中配置的上下文窗口。"""
-        return self._gateway._roles[self._role].max_model_len
+        return self._router._roles[self._role].max_model_len
 
     async def generate(self, messages: list[dict[str, str]], **kwargs: Any) -> str:
-        return await self._gateway.generate(self._role, messages, **kwargs)
+        return await self._router.generate(self._role, messages, **kwargs)
 
     def generate_sync(self, messages: list[dict[str, Any]], **kwargs: Any) -> str:
         """同步生成，供线程池内的同步调用方使用。"""
-        return self._gateway.generate_sync(self._role, messages, **kwargs)
+        return self._router.generate_sync(self._role, messages, **kwargs)
 
     async def stream(
         self, messages: list[dict[str, str]], **kwargs: Any
     ) -> AsyncGenerator[StreamToken, None]:
         async with aclosing(
-            self._gateway.stream(self._role, messages, **kwargs)
+            self._router.stream(self._role, messages, **kwargs)
         ) as stream:
             async for token in stream:
                 yield token

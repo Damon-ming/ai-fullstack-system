@@ -3,7 +3,7 @@
 
 from typing import Any, Protocol
 
-from src.com.damon.ming.ai.inference.inference_gateway import RoleInference
+from src.com.damon.ming.ai.inference.inference_router import RoleInference
 from src.com.damon.ming.ai.summary.config import SummaryConfig
 from src.com.damon.ming.ai.summary.summary_service import SummaryService
 from src.com.damon.ming.ai.summary.tokenizer import create_summary_tokenizer

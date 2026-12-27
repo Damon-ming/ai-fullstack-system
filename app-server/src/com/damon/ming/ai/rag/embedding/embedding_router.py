@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/embedding/embedding_gateway.py
+# app-server/src/com/damon/ming/ai/rag/embedding/embedding_router.py
 """按角色提供已配置的 embedding 服务。"""
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ from src.com.damon.ming.ai.rag.embedding.config import EmbeddingConfig
 from src.com.damon.ming.ai.rag.embedding.params import EmbeddingRoleParams
 
 
-class EmbeddingGateway:
+class EmbeddingRouter:
     """统一 embedding 入口，按需实例化已配置的角色。"""
 
     def __init__(
@@ -33,7 +33,7 @@ class EmbeddingGateway:
         *,
         base_url: str,
         engine_type: str,
-    ) -> EmbeddingGateway:
+    ) -> EmbeddingRouter:
         """解析 RAG embedding 配置并保存各角色的服务参数。"""
         if not isinstance(base_url, str) or not base_url.strip():
             raise ValueError("base_url 必须是非空字符串")

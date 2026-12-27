@@ -2,7 +2,7 @@
 
 from typing import Any, Protocol
 
-from src.com.damon.ming.ai.inference.inference_gateway import RoleInference
+from src.com.damon.ming.ai.inference.inference_router import RoleInference
 from src.com.damon.ming.ai.vision.vision_service import VisionService
 
 
