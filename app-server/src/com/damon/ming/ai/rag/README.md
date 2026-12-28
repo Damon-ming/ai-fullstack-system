@@ -267,6 +267,17 @@ split(docs)
 └─ ③ 回填 source_details 到所有节点，按 char_start 换算逐节点 LINE_START
 ```
 
+**`_merge_documents_by_file`** (把「页」重新组织成「逻辑文档」)：source 解析后每页是一个 `Document`，但一个章节/话题会跨页，分块需要的是按逻辑章节的文本而不是物理页。这步做三件事：
+
+1. **页 → 逻辑文档**：先按 `file_sha256` 聚合、按 `PAGE` 排序，再决定分组边界——
+   - 有 `SECTION_GROUP`（PPT 的 slide、XLSX/CSV 的 batch 等数据源显式边界）→ 按 group 分；
+   - 没有 group 但全文有 Markdown 标题 → 归入无组，由后面的 `MarkdownNodeParser` 按标题切；
+   - 既没有 group 也没有标题 → 退化为 `page:N`，每页独立成章，防止无结构文档被错误合并。
+
+   如果不做这步直接对每页调 `MarkdownNodeParser`，标题识别会按页截断——第 1 页末尾的 `## 章节A` 和第 2 页开头的正文会被当成两个 section。
+2. **偏移 → 页码映射**：组内页面用 `"\n\n"` 拼接时记录每页字符区间，后面 chunk 的 `char_start/char_end` 靠 `_lookup_page` 反查出 `page_start`/`page_end`——chunk 级别的页码定位全靠这张表。
+3. **metadata 归一化**：统一取首个页面的 `file_*`、`SECTION_GROUP`、`SOURCE_METADATA_KEYS`，并把 `LINE_START` 按首行缩进换算成正确行号。
+
 要点：
 
 - `chunk_id = chunk_{file_sha256}_{sha256(section_id:section_seq:text)[:32]}`，同时写入 `node.node_id`。
