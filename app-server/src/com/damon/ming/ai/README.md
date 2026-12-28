@@ -387,10 +387,16 @@ flowchart TD
         J["入库分块 token 计数"]
         K["LLM 上下文计数（预留）"]
         L["SummaryService / Segmenter<br/>摘要 token 预算"]
+        N["rerank 输入序列构造<br/>query/doc 拼接与截断"]
     end
 
     subgraph JIEBA_DICT["jieba 自定义词典"]
         M["elderly_care_terms.txt<br/>养老照护领域术语"]
+    end
+
+    subgraph RERANK_MOD["rerank 内部 tokenizer（各自独立）"]
+        O["qwen3_reranker.py<br/>self.tokenizer"]
+        P["cross_encoder_reranker.py<br/>self.model.tokenizer"]
     end
 
     A --> C
@@ -407,11 +413,13 @@ flowchart TD
     G --> L
 
     M --> D
+
+    O --> N
+    P --> N
 ```
 
 **分工边界**：`rag/tokenizer` 管「检索与入库」，`summary/tokenizer` 管「摘要压缩预算」，
-各自按自己对齐的模型窗口计数，互不复用。reranker / cross_encoder 内部自带的 tokenizer
-（`qwen3_reranker.py`、`cross_encoder_reranker.py`）与上述两套均无关。
+rerank 内部的两套 tokenizer 管「重排模型输入构造」，各自按自己对齐的模型窗口计数，互不复用。
 
 ## 配置
 
