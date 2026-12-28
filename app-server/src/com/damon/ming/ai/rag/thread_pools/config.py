@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/ai/rag/thread_pools/config.py
 """Configuration contract for RAG-owned thread pools."""
 
 from __future__ import annotations

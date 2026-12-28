@@ -310,6 +310,103 @@ split(docs)
 <!-- 待补充：RagThreadPools 的 retrieval / document / rerank / vision / bm25
      五个命名池分工与预算来源 -->
 
+## 分词器（Tokenizer）
+
+app-server 内实际存在**两套相互独立**的 tokenizer，分工边界清晰、互不复用：
+
+| 模块 | 路径 | 角色 | 产物 |
+|------|------|------|------|
+| RAG 分词器 | `ai/rag/tokenizer/` | 检索与入库 | `RagTokenizers`（按角色懒加载） |
+| 摘要分词器 | `ai/summary/tokenizer.py` | 摘要压缩预算 | `SummaryTokenizer`（仅 `count_tokens`） |
+
+### RAG 分词器（`rag/tokenizer/`）
+
+纯技术底座模块：参数由 `AppInitializer` 注入，本模块只负责装配，不感知业务。
+通过 `register_engine` 注册表 + pydantic 配置，把引擎按「角色」懒加载成实例。
+
+**两种接口粒度**：
+
+- `BaseTokenizer`（token ID 级：`encode` / `decode` / `count_tokens`）→ 服务 LLM 上下文窗口管理
+- `BaseWordTokenizer`（词语级：`tokenize → list[str]`）→ 服务 BM25 等关键词检索
+
+**引擎实现**（`@register_engine` 自动注册）：
+
+| 引擎 | 基类 | 用途 |
+|------|------|------|
+| `tiktoken` | `BaseTokenizer` | OpenAI/GPT 系列 token 计数 |
+| `huggingface` | `BaseTokenizer` | 加载本地 HF 模型目录 tokenizer |
+| `jieba` | `BaseWordTokenizer` | 中文词语切分，支持自定义词典 |
+| `EmbeddingTokenizer` | `BaseTokenizer` | **包装 embedding 模型自带 tokenizer**，不走注册表 |
+
+**配置角色**（`tokenizer.yaml` → `roles` 段，`RagTokenizers._get()` 首次使用时实例化并缓存）：
+
+| 角色 | 引擎 | 当前状态 |
+|------|------|---------|
+| `llm_counter` | tiktoken | 保留备用，**暂无生产调用方** |
+| `bm25_searcher` | jieba | BM25 中文检索实际使用 |
+
+装配入口 `rag_tool.py`：`create_tokenizers(config, embedding_tokenizer=embedder.get_tokenizer())`。
+
+**下游消费**：
+
+- `bm25_tokenizer.tokenize` → `BM25Index`（稀疏检索建索引/查询）
+- `embedding_tokenizer` → `create_splitters` → `StructuredDocumentSplitter._count_tokens`（入库分块 token 计数）
+- `llm_counter`（`get_llm_tokenizer()`）→ 预留，暂无调用
+
+### 摘要分词器（`ai/summary/tokenizer.py`）
+
+独立实现，**不走** `register_engine` 注册表，也**不经过** `RagTokenizers` 装配。
+入口 `create_summary_tokenizer(config, model_name=...)`：按摘要推理角色的模型名，
+加载 `models_dir / model_name` 目录下的本地 HF tokenizer。
+
+- 只实现 `count_tokens`（`SummaryTokenizer` Protocol）
+- 服务于 `SummaryService` / `summary_segmenter` 的 token 预算计算
+  （`compress_context` 超限压缩、`run_summary` 文件摘要）
+- 必须和摘要模型窗口严格对齐，因此独立于 RAG 分词器
+
+### 全景图
+
+```mermaid
+flowchart TD
+    subgraph RAG_MOD["rag/tokenizer 模块"]
+        A["BaseTokenizer（token ID 级）"]
+        B["BaseWordTokenizer（词语级）"]
+        C["tiktoken / huggingface 引擎"]
+        D["jieba 引擎"]
+        E["EmbeddingTokenizer（包装 embedding 模型）"]
+        F["RagTokenizers 装配器<br/>tokenizer.yaml roles 懒加载"]
+    end
+
+    subgraph SUM_MOD["ai/summary/tokenizer.py（独立）"]
+        G["SummaryTokenizer Protocol<br/>仅 count_tokens"]
+        H["HuggingFaceSummaryTokenizer<br/>create_summary_tokenizer()"]
+    end
+
+    subgraph USE["下游用途"]
+        I["BM25Index 中文检索"]
+        J["入库分块 token 计数"]
+        K["LLM 上下文计数（预留）"]
+        L["SummaryService / Segmenter<br/>摘要 token 预算"]
+    end
+
+    A --> C
+    B --> D
+    F --> C
+    F --> D
+    F --> E
+
+    E --> J
+    D --> I
+    C -.-> K
+
+    H --> G
+    G --> L
+```
+
+**分工边界**：`rag/tokenizer` 管「检索与入库」，`summary/tokenizer` 管「摘要压缩预算」，
+各自按自己对齐的模型窗口计数，互不复用。reranker / cross_encoder 内部自带的 tokenizer
+（`qwen3_reranker.py`、`cross_encoder_reranker.py`）与上述两套均无关。
+
 ## 配置
 
 模块参数在 `app/config/ai/rag/modules/*.yaml`，由 `rag-runtime.yaml` 的 `modules.include` 引用：
