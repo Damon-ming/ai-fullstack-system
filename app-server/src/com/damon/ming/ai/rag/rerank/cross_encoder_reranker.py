@@ -9,7 +9,10 @@ from src.com.damon.ming.ai.metadata_keys import (
     HEADING_PATH,
 )
 from src.com.damon.ming.ai.rag.rerank import register_reranker
-from src.com.damon.ming.ai.rag.rerank.base_reranker import BaseReranker
+from src.com.damon.ming.ai.rag.rerank.base_reranker import (
+    BaseReranker,
+    resolve_max_seq_len,
+)
 from src.com.damon.ming.ai.rag.rerank.params import RerankerParams
 from src.com.damon.ming.log import pin
 
@@ -41,7 +44,9 @@ class CrossEncoderModel:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         self.logger.info(f"device: {device}")
         self.device = torch.device(device)
-        self.max_seq_len = params.max_seq_len
+        self.max_seq_len = resolve_max_seq_len(
+            params.model_name, params.max_seq_len, self.logger
+        )
         self.batch_size = params.batch_size
 
         self.logger.info(
@@ -265,9 +270,13 @@ class CrossEncoderReranker(BaseReranker):
     def _compute_window_size(
         self, query_token_count: int, prefix_token_count: int
     ) -> int:
-        """计算窗口 token 数：max_seq_len 扣除 query 和 special tokens。"""
+        """计算窗口 token 数：max_seq_len 扣除 query 和 special tokens。
+
+        用 self.model.max_seq_len（已按模型上限截断）而非 params 原值，
+        保证窗口预算与 score_pairs 的截断上限一致。
+        """
         return max(
-            self.params.max_seq_len
+            self.model.max_seq_len
             - query_token_count
             - prefix_token_count
             - self.model.pair_special_token_count,

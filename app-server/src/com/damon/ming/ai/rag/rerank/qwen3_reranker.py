@@ -4,7 +4,10 @@ import threading
 
 import torch
 from src.com.damon.ming.ai.rag.rerank import register_reranker
-from src.com.damon.ming.ai.rag.rerank.base_reranker import BaseReranker
+from src.com.damon.ming.ai.rag.rerank.base_reranker import (
+    BaseReranker,
+    resolve_max_seq_len,
+)
 from src.com.damon.ming.ai.rag.rerank.cross_encoder_reranker import (
     CrossEncoderReranker,
 )
@@ -33,7 +36,9 @@ class Qwen3RerankerModel:
         self.device = torch.device(
             params.device or ("cuda" if torch.cuda.is_available() else "cpu")
         )
-        self.max_seq_len = params.max_seq_len
+        self.max_seq_len = resolve_max_seq_len(
+            params.model_name, params.max_seq_len, self.logger
+        )
         self.batch_size = params.batch_size
         self.tokenizer = AutoTokenizer.from_pretrained(
             params.model_name, padding_side="left"
