@@ -45,28 +45,6 @@ RAG 全流程实现，`rag_tool.py` 中的 `RagChoreographer` 是进程级单例
 
 > Phase 0/1/4 在路由层与 `rag_tool.py` 之外；`build_rag_context` 覆盖 Phase 2 的检索、重构、重排、拼接与超限摘要（Phase 3 的预算内部分）。
 
-### 文档分块层级
-
-知识文件进入索引前，会先按来源边界或 Markdown 标题组织，再切成可独立嵌入的 chunk：
-
-```mermaid
-flowchart TD
-    F[文件] --> P[来源文档 / 页面]
-    P --> G[有 section_group 时<br/>按 slide、batch 等来源边界分组]
-    P --> U[没有 section_group 时<br/>有标题按标题组织，无标题按页分组]
-    G --> H[Markdown 标题章节或整段文本]
-    U --> H
-    H --> S[section_id 分组]
-    S --> C1[chunk_id：单个 chunk]
-    S --> C2[chunk_id：单个 chunk]
-    S --> C3[chunk_id：单个 chunk]
-```
-
-- `section_group` 是数据源提供的边界，例如 PPT 的 slide 或 XLSX/CSV 的 batch；它不是标题。没有该标记时，Splitter 使用 Markdown 标题；没有标题时按页分组。
-- `section_id` 是重建文本时归并 chunk 的分组标识。同一个 `section_group` 或标题章节可以对应多个 `section_id`。
-- `chunk_id` 唯一标识一个 chunk；`section_seq` 表示它在所属 `section_id` 中的顺序。
-- `max_chunks_per_grouped_section`（当前 2）和 `max_chunks_per_heading_section`（当前 5）配置每个 `section_id` 最多归并的 chunk 数；`chunk_token_size`（768）与 `chunk_overlap`（60）控制 chunk 粒度，配置文件位于 `config/ai/rag/modules/splitter.yaml`。
-
 ### 章节重构（SectionReconstructor）
 
 混合检索命中的是 chunk 级节点；送给 rerank 和 LLM 之前，需要把同一 `section_id` 下的所有 chunk 归并成完整章节。`SectionReconstructor`（`constructor/`）只做这一次合并，不含摘要逻辑，线程编排由 `RagChoreographer` 负责。
@@ -224,8 +202,80 @@ flowchart TD
 
 ## 索引链路（入库）
 
-<!-- 待补充：source → spliter → embedding → vector_store + BM25 的入库流程，
-     bootstrap / KnowledgeIndexService / ingest_files / delete_by_id / 索引对账 -->
+### 文档分块层级
+
+知识文件进入索引前，会先按来源边界或 Markdown 标题组织，再切成可独立嵌入的 chunk：
+
+```mermaid
+flowchart TD
+    F[文件] --> P[来源文档 / 页面]
+    P --> G[有 section_group 时<br/>按 slide、batch 等来源边界分组]
+    P --> U[没有 section_group 时<br/>有标题按标题组织，无标题按页分组]
+    G --> H[Markdown 标题章节或整段文本]
+    U --> H
+    H --> S[section_id 分组]
+    S --> C1[chunk_id：单个 chunk]
+    S --> C2[chunk_id：单个 chunk]
+    S --> C3[chunk_id：单个 chunk]
+```
+
+- `section_group` 是数据源提供的边界，例如 PPT 的 slide 或 XLSX/CSV 的 batch；它不是标题。没有该标记时，Splitter 使用 Markdown 标题；没有标题时按页分组。
+- `section_id` 是重建文本时归并 chunk 的分组标识。同一个 `section_group` 或标题章节可以对应多个 `section_id`。
+- `chunk_id` 唯一标识一个 chunk；`section_seq` 表示它在所属 `section_id` 中的顺序。
+- `max_chunks_per_grouped_section`（当前 2）和 `max_chunks_per_heading_section`（当前 5）配置每个 `section_id` 最多归并的 chunk 数；`chunk_token_size`（768）与 `chunk_overlap`（60）控制 chunk 粒度，配置文件位于 `config/ai/rag/modules/splitter.yaml`。
+
+### 文档分块（StructuredDocumentSplitter）
+
+入库侧把 source 解析出的「按页 Document 列表」切成带 metadata 的 TextNode chunk。实现在 `spliter/`（`spliter.py` + `table_splitter.py`），纯同步实现、不感知线程池；调用方通过 document_pool 提交执行——增量入库在 `corpus/index_service.py`（`ingest_files` 按文件粒度调 `split`），启动对账在 `corpus/bootstrap.py`（按 file_sha256 分组调 `split`）。
+
+```
+split(docs)
+│
+├─ ① _merge_documents_by_file：同一 file_sha256 的页面 Document 合并为逻辑文档
+│     ├─ 按 PAGE 排序
+│     ├─ 判断全文是否含 Markdown 标题（^#{1,6}）
+│     │    ├─ 有标题 → 按 SECTION_GROUP 分逻辑组（group=None 的页归入无组）
+│     │    └─ 无标题 → 无 group 的页退化为 page:N 独立章节
+│     ├─ 组内页面文本用 "\n\n" 拼接，记录 (字符偏移 → 页码) 映射表
+│     └─ 合并 metadata：file_* / SECTION_GROUP / SOURCE_METADATA_KEYS /
+│          LINE_START（按首行缩进换算为行号）
+│
+├─ ② _process_single_document：逐个合并文档
+│     ├─ MarkdownNodeParser 按标题切 section（自动保留 HEADER_PATH 标题链）
+│     └─ 每个 section：
+│          ├─ section_id = section_{file_sha256}_{sha256(section_group:text 或 text)[:32]}
+│          ├─ tokens ≤ chunk_token_size → 整节一个 chunk（section_seq=0）
+│          └─ tokens > chunk_token_size → 超大章节分割：
+│               ├─ TableAwareSplitter.find_table_blocks 检测 Markdown 表格区域
+│               ├─ 含表格 → 表格感知切分（table_splitter.py）：
+│               │     普通文本段走 TokenTextSplitter；表格段整块保留，
+│               │     超限表格按行拆分、每个子表重复表头+分隔行，
+│               │     节点标 CONTENT_TYPE="table"
+│               ├─ 无表格 → TokenTextSplitter（chunk_token_size / chunk_overlap）
+│               ├─ 子块数超过 max_chunks_per_{grouped,heading}_section 时
+│               │   拆成派生 section_id_{group_index}，seq 取模归位，
+│               │   每组首块 reconstruction_skip_chars=0
+│               ├─ 相邻块计算 reconstruction_skip_chars
+│               │   （由字符偏移推出重叠前缀，校验文本一致后才写入；
+│               │    表格块跳过该计算）——这就是 constructor 重建时
+│               │    裁掉重复前缀的依据
+│               └─ _attach_metadata：chunk_id / section_id / section_seq /
+│                    char_start/end / total_chunks_in_section /
+│                    page_start/end（偏移映射回页码）/ token_count /
+│                    heading_path（由 header_path 复制）
+│
+└─ ③ 回填 source_details 到所有节点，按 char_start 换算逐节点 LINE_START
+```
+
+要点：
+
+- `chunk_id = chunk_{file_sha256}_{sha256(section_id:section_seq:text)[:32]}`，同时写入 `node.node_id`。
+- 派生 `section_id_{group_index}` 的设计使超限章节在重建时按组分别成段，不会合并回原始 section（见 `splitter.yaml` 注释）。
+- 启动时 `chunk_token_size` 被 `min(配置值, embedder.max_document_tokens)` 收紧，`chunk_overlap` 被 `min(overlap, chunk_size - 1)` 收紧（`manager.py`）。
+- `_count_tokens` 在 tokenizer 异常时回退 `len(text)//2` 保守估算，避免漏拆超大章节。
+- `split()` 本身无内部并行；并行由上层按文件/按 sha 粒度提交到 document_pool。
+
+<!-- 待补充：source 加载 → embedding → vector_store/BM25 写入 → 索引对账其余流程 -->
 
 ## 线程池
 

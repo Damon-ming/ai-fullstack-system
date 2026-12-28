@@ -6,8 +6,6 @@
 线程池通过参数注入，本模块只做同步计算。
 """
 
-from __future__ import annotations
-
 from concurrent.futures import ThreadPoolExecutor
 
 from llama_index.core.schema import TextNode
