@@ -298,183 +298,32 @@ ThreadPoolManager（进程单例）
 
 ## RAG 流水线
 
-### 文档分块层级
+RAG 检索与索引的完整流程见 [`ai/rag/README.md`](src/com/damon/ming/ai/rag/README.md)：
+文档分块层级、章节重构（SectionReconstructor）、混合检索/重排/上下文构造、
+索引入库链路、RAG 线程池与 `modules/*.yaml` 模块配置。
 
-知识文件进入索引前，会先按来源边界或 Markdown 标题组织，再切成可独立嵌入的 chunk：
-
-```mermaid
-flowchart TD
-    F[文件] --> P[来源文档 / 页面]
-    P --> G[有 section_group 时<br/>按 slide、batch 等来源边界分组]
-    P --> U[没有 section_group 时<br/>有标题按标题组织，无标题按页分组]
-    G --> H[Markdown 标题章节或整段文本]
-    U --> H
-    H --> S[section_id 分组]
-    S --> C1[chunk_id：单个 chunk]
-    S --> C2[chunk_id：单个 chunk]
-    S --> C3[chunk_id：单个 chunk]
-```
-
-- `section_group` 是数据源提供的边界，例如 PPT 的 slide 或 XLSX/CSV 的 batch；它不是标题。没有该标记时，Splitter 使用 Markdown 标题；没有标题时按页分组。
-- `section_id` 是重建文本时归并 chunk 的分组标识。同一个 `section_group` 或标题章节可以对应多个 `section_id`。
-- `chunk_id` 唯一标识一个 chunk；`section_seq` 表示它在所属 `section_id` 中的顺序。
-- `max_chunks_per_grouped_section`（当前 2）和 `max_chunks_per_heading_section`（当前 5）配置每个 `section_id` 最多归并的 chunk 数；`chunk_token_size`（768）与 `chunk_overlap`（60）控制 chunk 粒度，配置文件位于 `config/ai/rag/modules/splitter.yaml`。
+主链路概览：
 
 ```
-用户查询
-   │
-   ▼
-[Phase 0] 输入校验（query_max_chars=8000 字符上限，纯本地规则，微秒级）
-   │ 超限 → 直接返回错误
-   ▼
-[Phase 1] 护栏检测（guardrail role，request_timeout=5s，超时 fail-open）
-   │ 不通过 → 返回护栏拦截
-   ▼
-[Phase 2] RAG 检索（rag_sem 并发槽 + execution_timeout=120s 总预算，含等待槽）
-   │
-   ├── Dense 检索（pgvector 余弦相似度，dense_top_k=30）
-   ├── Sparse 检索（BM25 + jieba 中文分词，sparse_top_k=30）
-   └── Hybrid 融合（oversample → section 级去重 → rerank，retrieve_top_k=20，rerank top_k=5）
-   │
-   ▼
-[Phase 3] 上下文构造（context_max_tokens=2048 预算，超限走全局摘要/截断）
-   │ system prompt（纯净指令）+ user message（参考资料 + 问题）
-   │ 参考资料标签与系统 prompt 分离，防模板注入
-   ▼
-[Phase 4] LLM 推理（InferenceRouter.stream → model-gateway → vLLM）
-   │ 逐 token 输出，reasoning / content 分离（StreamToken.type）
-   ▼
-响应组装（SSE delta 事件流 / 非流式完整响应）
+用户查询 → 输入校验（query_max_chars）→ 护栏检测（guardrail，fail-open）
+  → 混合检索（dense pgvector + sparse BM25 → oversample → section 级去重）
+  → 章节重构（同 section_id 的 chunk 归并为完整章节）
+  → rerank 重排（top_k=5）
+  → 上下文构造（context_max_tokens=2048，超限走全局摘要/截断）
+  → LLM 推理（InferenceRouter.stream → model-gateway → vLLM）
+  → SSE delta 事件流 / 非流式响应
 ```
+
+检索在 `rag_sem` 并发槽内执行，总预算 `execution_timeout=120s`；参考资料标签与
+system prompt 分离，防模板注入。
 
 ## 摘要服务（SummaryService）
 
-摘要服务负责把超长文本压缩到模型窗口可接受的范围，供 RAG 上下文构造和文件综合摘要复用。对外提供两个入口：
-
-| 入口 | 用途 | 合并结果够短时 |
-|------|------|---------------|
-| `run_summary` | 生成一段摘要 | 必过最终 LLM，输出连贯文字 |
-| `compress_context` | 压缩上下文 | 跳过最终 LLM，直接返回拼接文本 |
-
-### 流程说明
-
-#### 整体流程
-
-```
-摘要(text, request_output_tokens)
-│
-├─ 第一步：二分查找 max_output_tokens
-│     搜索区间: [min_output_tokens, min(request_output_tokens, W(window-size))]
-│     循环二分，找最大的输出预算使输入空间 ≥ min_input_tokens
-│     ├─ 找到 → max_output_tokens = best
-│     │     └─ best < request_output_tokens 时打 warning（要求被压缩了）
-│     └─ 找不到 → 抛 ValueError（窗口装不下「提示词 + min_input_tokens + min_output_tokens」）
-│
-├─ 第二步：算 max_input_tokens
-│     W(window-size) − max_output_tokens − 提示词 − context_margin_ratio(容错量) = max_input_tokens
-│
-├─ 第三步：原文 token 数 ≤ max_input_tokens？
-│     ├─ 是 → 单段摘要（一次 LLM 调用）
-│     └─ 否 → 分段摘要（单层）
-│
-└─ 分段摘要（单层）：
-      ├─ max_input_tokens 作为所有段合并的压缩目标
-      │
-      ├─ 循环切段（直到所有段都放得下为止）:
-      │     │
-      │     ├─ 初始段大小 = 假设 每段的 max_output_tokens = min_output_tokens 时的输入上限
-      │     │     （每段输出预算越小 → 该段输入空间越大 → 段可以切得越大）
-      │     │
-      │     ├─ ① 按章节/段落/句子边界切段，每段带前一段末尾约 context_overlap_ratio(10%) 作上下文
-      │     │     → 得到段数 N
-      │     │
-      │     ├─ ② 分配每段 max_output_tokens（每次循环重新计算）:
-      │     │     每段 max_output_tokens = max_input_tokens / N（均分，余数给前几段）
-      │     │
-      │     ├─ ③ 校验每段能否放进窗口:
-      │     │     该段输入（原文段+上下文）≤ _input_limit(该段 max_output_tokens)
-      │     │     ├─ 全部放得下 → 跳出循环
-      │     │     └─ 有放不下 → 段大小减小，回到①重新切段
-      │     │           └─ 段大小减到1还放不下 → 抛 ValueError 中止
-      │     │
-      │     └─ 循环直到 ③ 全部放得下
-      │
-      ├─ 并发调用模型，每段独立生成摘要
-      │     max_output_tokens_segment1 + max_output_tokens_segment2 + ... ≤ max_input_tokens
-      │     每段结果截断到各自的 max_output_tokens
-      │     某段失败 → 打 warning，抛异常中止所有
-      │
-      ├─ 拼接所有段摘要，用换行符连接
-      │     ├─ 每段摘要已 ≤ 各自的 max_output_tokens
-      │     └─ 如果拼接结果 > max_input_tokens → 截断到 max_input_tokens + warning 日志
-      │
-      ├─ 开关为「压缩上下文」且中间摘要 ≤ max_output_tokens？
-      │     ├─ 是 → 直接返回拼接文本，不调模型
-      │     └─ 否 ↓
-      │
-      └─ 最终汇总（只调一次）
-            中间摘要 + 提示词 → 一次模型调用进行 summary
-            ├─ 失败 → 抛异常
-            └─ 成功 →
-                 ├─ 结果 ≤ max_output_tokens → 直接返回
-                 └─ 结果 > max_output_tokens → 截断到 max_output_tokens + warning 日志
-```
-
-### 图形流程图
-
-```mermaid
-flowchart TD
-    A["摘要(text, request_output_tokens)"] --> B{"二分查找 max_output_tokens<br/>区间: [min_output_tokens, min(request_output_tokens, W)]"}
-    B -->|"找到 best"| C{"best < request_output_tokens?"}
-    C -->|"是"| D["打 warning：要求被压缩"]
-    C -->|"否"| E["max_output_tokens = best"]
-    D --> E
-    B -->|"找不到"| F["抛 ValueError"]
-    E --> G["算 max_input_tokens<br/>W − max_output_tokens − 提示词 − 容错量"]
-    G --> H{"原文 token 数 ≤ max_input_tokens?"}
-    H -->|"是"| I["单段摘要<br/>一次 LLM 调用"]
-    H -->|"否"| J["分段摘要（单层）"]
-    I --> K{"LLM 成功?"}
-    K -->|"失败"| L["抛异常"]
-    K -->|"成功"| M{"结果 ≤ max_output_tokens?"}
-    M -->|"是"| N["直接返回"]
-    M -->|"否"| O["截断到 max_output_tokens<br/>+ warning 日志"]
-    O --> N
-    J --> P["循环切段直到所有段放得下"]
-    P --> Q["并发调用模型<br/>每段独立生成摘要"]
-    Q --> R{"某段失败?"}
-    R -->|"是"| S["抛异常中止所有"]
-    R -->|"否"| T["拼接所有段摘要"]
-    T --> U{"拼接结果 > max_input_tokens?"}
-    U -->|"是"| V["截断到 max_input_tokens<br/>+ warning 日志"]
-    U -->|"否"| W{"compress_context<br/>且结果 ≤ max_output_tokens?"}
-    V --> W
-    W -->|"是"| X["直接返回拼接文本"]
-    W -->|"否"| Y["最终汇总<br/>一次 LLM 调用"]
-    Y --> Z{"LLM 成功?"}
-    Z -->|"失败"| AA["抛异常"]
-    Z -->|"成功"| AB{"结果 ≤ max_output_tokens?"}
-    AB -->|"是"| AC["直接返回"]
-    AB -->|"否"| AD["截断到 max_output_tokens<br/>+ warning 日志"]
-    AD --> AC
-```
-
-### 关键参数
-
-| 参数 | 配置位置 | 说明 |
-|------|---------|------|
-| `min_input_tokens` | `summary-config.yaml` → `pipeline.min_input_tokens` | 输入空间最低保障，默认 256 |
-| `min_output_tokens` | `summary-config.yaml` → `pipeline.min_output_tokens` | 输出预算最低值，默认 256 |
-| `context_margin_ratio` | `summary-config.yaml` → `pipeline.context_margin_ratio` | 容错量比例，默认 0.02 |
-| `context_overlap_ratio` | `summary-config.yaml` → `pipeline.context_overlap_ratio` | 分段上下文重叠比例，默认 0.1 |
-| `max_summary_token` | `summary-config.yaml` → `max_summary_token` | 文件摘要的 request_output_tokens，默认 512 |
-
-### 失败策略
-
-- **LLM 调用失败** → 直接抛异常，不做截断兜底
-- **窗口不足**（`_fit_output_budget` 返回 `None`）→ 抛 `ValueError`
-- **分段放不下**（`segment_size` 缩到 1 还不行）→ 抛 `ValueError`
-- **截断只发生在 LLM 返回结果超过 `max_output_tokens` 时**
+摘要服务把超长文本压缩到模型窗口可接受的范围，供 RAG 上下文构造（`compress_context`）
+和文件综合摘要（`run_summary`）复用。完整流程（二分查找输出预算、单层分段摘要、
+并发分段调用、最终汇总、失败策略）见
+[`ai/rag/README.md` → 摘要压缩](src/com/damon/ming/ai/rag/README.md)；
+实现在 `ai/summary/`（`summary_service.py`），参数在 `config/ai/summary-config.yaml`。
 
 ## 加密协议
 
