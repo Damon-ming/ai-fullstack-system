@@ -206,14 +206,21 @@ flowchart TD
 
 分块产出的是三级结构：**文件 → 逻辑单元 → section → chunk**。先确定「逻辑单元」边界，再在单元内按标题切 section，最后把超长 section 切成 chunk：
 
-```
-文件（file_sha256）
-└── 逻辑单元（merged doc，边界按优先级取第一个命中）：
-    │   ① SECTION_GROUP（slide / batch 等数据源显式边界）
-    │   ② 无显式边界但全文有 Markdown 标题 → 整文件一个单元，交给标题切
-    │   ③ 既无显式边界也无标题 → 每页一个单元（page:N）
-    └── section（MarkdownNodeParser 按标题切；无标题时整单元为一个 section）
-        └── chunk（section 内按 chunk_token_size 切；超 max_chunks_per_* 拆成派生 section_id_0/_1/…）
+```mermaid
+flowchart TD
+    F["文件（file_sha256）"] --> B{"逻辑单元边界<br/>（按优先级取第一个命中）"}
+    B -->|"① 有 SECTION_GROUP"| G1["按 slide / batch 等来源边界分组"]
+    B -->|"② 无显式边界、有 Markdown 标题"| G2["整文件合并为一个逻辑单元"]
+    B -->|"③ 无显式边界、无标题"| G3["每页一个单元（page:N）"]
+    G1 --> M["MarkdownNodeParser 按标题切 section<br/>（无标题时整单元为一个 section）"]
+    G2 --> M
+    G3 --> M
+    M --> S{"section tokens ≤ chunk_token_size?"}
+    S -->|"是"| C1["单个 chunk<br/>section_seq = 0"]
+    S -->|"否"| T["TokenTextSplitter / 表格感知切分"]
+    T --> D{"chunk 数超过<br/>max_chunks_per_* 上限?"}
+    D -->|"否"| C2["挂在原 section_id 下<br/>seq 从 0 连续编号"]
+    D -->|"是"| C3["拆成派生 section_id_0 / _1 / …<br/>每组 seq 重新从 0 计数"]
 ```
 
 三个标识的分工：
