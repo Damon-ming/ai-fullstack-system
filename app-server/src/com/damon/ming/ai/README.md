@@ -305,6 +305,54 @@ split(docs)
 
 <!-- 待补充：source 加载 → embedding → vector_store/BM25 写入 → 索引对账其余流程 -->
 
+## Embedding 服务（embedding/）
+
+embedding 模块只负责「文本 → 向量」，不感知检索、分块、入库。对外只暴露 `BaseEmbeddingService` 接口（`embed_query` / `embed_documents` / `max_document_tokens` / `dimension` / `get_tokenizer`），上层（retriever、index_service、rag_tool）只面向接口编程。
+
+### 流程
+
+```
+┌──────────────────────────────────────────────────────────────┐
+│ 配置层  modules/embedding.yaml                                 │
+│                                                               │
+│  roles:                                                       │
+│    bge_m3             → BAAI/bge-m3        batch=32           │
+│    qwen3_embedding_4b → Qwen3-Embedding    batch=16           │
+└──────────────────────────┬───────────────────────────────────┘
+                           ▼
+┌──────────────────────────────────────────────────────────────┐
+│ 初始化                                                         │
+│                                                               │
+│  ① OpenAI(base_url→model-gateway, api_key, timeout=60s)       │
+│  ② max_document_tokens =                                      │
+│       max_model_len − 特殊token数 − passage_prefix token数 − 8│
+│       → splitter 最大分块长度                                  │
+└──────────────────────────┬───────────────────────────────────┘
+                           ▼
+        ┌──────────────────┴──────────────────┐
+        ▼                                     ▼
+┌───────────────────────┐           ┌───────────────────────────┐
+│ 文档入库                │           │ 查询检索                    │
+│                        │           │                            │
+│ embed_documents(texts) │           │ embed_query(query)         │
+│  └─ 按 batch_size 切批  │           │  └─ 拼 query_prefix + text  │
+│  └─ 拼 passage_prefix   │           │                            │
+│  └─ 一批一次 HTTP       │           │  └─ 单条 HTTP              │
+│     input=[t1..tN]      │           │                            │
+│  └─ 按 item.index 排序  │           │                            │
+│  └─ 校验 数量==批大小    │           │                            │
+│                        │           │                            │
+│ → node.embedding       │           │ → query_vector            │
+│ → pgvector 入库        │           │ → pgvector 稠密检索         │
+└───────────────────────┘           └───────────────────────────┘
+```
+
+### 关键约定
+- **窗口预算**：`max_document_tokens` = 模型窗口 − 特殊 token − 前缀 token − 8 token 边界余量，启动时算出并回传 splitter 收紧 `chunk_token_size`，防止块内文本被 embedding 模型静默截断。
+- **排序与数量校验**：vLLM 不保证返回顺序与输入一致，`embed_documents` 按 `item.index` 排序取向量，并校验每批返回数量等于请求数量，防止错位向量静默入库。
+
+
+
 ## 线程池
 
 <!-- 待补充：RagThreadPools 的 retrieval / document / rerank / vision / bm25

@@ -1,6 +1,5 @@
+# app-server/src/com/damon/ming/ai/rag/embedding/params.py
 """Runtime parameters for embedding behavior and gateway access."""
-
-from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
 
