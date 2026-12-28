@@ -231,7 +231,7 @@ flowchart TD
 ```
 split(docs)
 │
-├─ ① _merge_documents_by_file：同一 file_sha256 的页面 Document 合并为逻辑文档
+├─ ① _merge_documents_by_file (**把「页」重新组织成「逻辑文档」**)：同一 file_sha256 的页面 Document 合并为逻辑文档
 │     ├─ 按 PAGE 排序
 │     ├─ 判断全文是否含 Markdown 标题（^#{1,6}）
 │     │    ├─ 有标题 → 按 SECTION_GROUP 分逻辑组（group=None 的页归入无组）

@@ -106,9 +106,13 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
     def _count_tokens(self, text: str) -> int:
         try:
             return self.tokenizer.count_tokens(text)
-        except Exception:
+        except Exception as e:
             # tokenizer 异常时保守估算：中文场景 1 字符 ≈ 1-3 token，
             # 取 len//2 确保不会因为低估而漏掉需要分割的超大章节
+            self.logger.warning(
+                f"[Splitter] tokenizer 计数失败，回退字符估算 | "
+                f"error={e} | text_length={len(text)}"
+            )
             return max(len(text) // 2, 1)
 
     def _merge_documents_by_file(
