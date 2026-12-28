@@ -378,8 +378,8 @@ flowchart TD
     end
 
     subgraph SUM_MOD["ai/summary/tokenizer.py（独立）"]
-        G["SummaryTokenizer Protocol<br/>仅 count_tokens"]
-        H["HuggingFaceSummaryTokenizer<br/>create_summary_tokenizer()"]
+        G["SummaryTokenizer<br/>仅 count_tokens"]
+        H["HuggingFaceSummaryTokenizer<br/>create_summary_tokenizer(model_name)"]
     end
 
     subgraph USE["下游用途"]
