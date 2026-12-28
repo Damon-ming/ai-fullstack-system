@@ -45,6 +45,77 @@ RAG 全流程实现，`rag_tool.py` 中的 `RagChoreographer` 是进程级单例
 
 > Phase 0/1/4 在路由层与 `rag_tool.py` 之外；`build_rag_context` 覆盖 Phase 2 的检索、重构、重排、拼接与超限摘要（Phase 3 的预算内部分）。
 
+### Hybrid 融合编排（retriever/）
+
+`HybridRetriever.retrieve` 是 Phase 2 的核心：稠密（pgvector 向量）与稀疏（BM25 关键词）两路并发召回，RRF 融合后按 section 去重，必要时循环扩大召回窗口。
+
+```
+入口：retrieve(query, metadata_filter, cancel_event)
+配置：retrieve_top_k=20, dense_top_k=30, sparse_top_k=30,
+      dense_weight=0.7, sparse_weight=0.3, fuse_k=40,
+      max_mult=5, rrf_mult=2, dedup_by_section=True
+
+multiplier = 1
+sparse_pool = 未取           # BM25 候选池（只取一次）
+
+┌─ while multiplier <= 5 ─────────────────────────────────────────┐
+│                                                                  │
+│  ① 计算本轮两路召回数                                            │
+│     cur_dense_top_k  = dense_top_k  × multiplier   → 30,60,90,120,150 │
+│     cur_sparse_top_k = sparse_top_k × multiplier   → 30,60,90,120,150 │
+│                                                                  │
+│  ② 并发提交（提交到 retrieval 线程池）                            │
+│     dense_future  = dense.retrieve_with_score(                   │
+│                        query, cur_dense_top_k,                   │
+│                        dedup_by_section=True,                    │
+│                        metadata_filter)                          │
+│         └─ embed_query → pgvector 余弦相似度 → 可选 section 去重    │
+│                                                                  │
+│     sparse_future = sparse.get_ranked_candidates(   ← 仅首轮      │
+│                        query, sparse_top_k × max_mult)           │
+│         └─ BM25 只算分一次，取 30×5=150 个排序候选，之后复用        │
+│                                                                  │
+│  ③ asyncio.wait(FIRST_COMPLETED) 等两路完成                       │
+│     ├─ dense 完成且 cancel_event 置位 → 取消 sparse，返回 []       │
+│     ├─ dense 失败 → 打 warning，用 sparse 兜底                    │
+│     └─ sparse 失败 → 打 warning，用 dense 兜底                    │
+│                                                                  │
+│  ④ sparse.prepare_candidates(sparse_pool, cur_sparse_top_k, ...) │
+│     截前 cur_sparse_top_k → metadata_filter 过滤 → section 去重    │
+│                                                                  │
+│  ⑤ RRF 融合（rrf.py）                                            │
+│     rrf_top_k = retrieve_top_k × rrf_mult = 20 × 2 = 40           │
+│     score(node) = Σ  weight_i / (fuse_k + rank_i)                 │
+│                  = 0.7/(40+rank_dense) + 0.3/(40+rank_sparse)     │
+│     按 node_id 去重累计 → 降序取前 40 个 (node, score)             │
+│                                                                  │
+│  ⑥ dedup_by_section=False → 直接返回前 retrieve_top_k(20)，结束    │
+│                                                                  │
+│  ⑦ dedup_by_section=True：                                        │
+│     deduped = dedup_by_section(fused_40, retrieve_top_k=20)       │
+│     ├─ len(deduped) ≥ 20 → 返回前 20，结束                      │
+│     └─ len(deduped) < 20  → multiplier += 1，回到 ①               │
+│           （dense 每轮重查 pgvector；sparse 复用 150 候选池，        │
+│             只是把截取窗口从 30 扩到 60/90/120/150）                 │
+│                                                                  │
+└──────────────────────────────────────────────────────────────────┘
+
+兜底：multiplier 超过 5 仍凑不够 20 个 section
+      → 返回 deduped 里已有的（可能 <20，诚实返回）
+```
+
+#### 各轮次参数变化
+
+`multiplier` 只扩大两路**召回深度**（dense/sparse 的 top_k），RRF 融合后的截取数 `rrf_top_k=40` 和最终交付数 `retrieve_top_k=20` **固定不变**——后续轮次只是让 40 个名额的竞争更充分，而非扩大输出窗口。
+
+| 轮次 | multiplier | dense_top_k | sparse 截取 | RRF 融合后取 | section 去重后 |
+|---|---|---|---|---|---|
+| 1 | 1 | 30 | 30 | 40 | 若 ≥20 → 返回 |
+| 2 | 2 | 60 | 60 | 40 | 若 ≥20 → 返回 |
+| 3 | 3 | 90 | 90 | 40 | 若 ≥20 → 返回 |
+| 4 | 4 | 120 | 120 | 40 | 若 ≥20 → 返回 |
+| 5 | 5 | 150 | 150 | 40 | 兜底返回 |
+
 ### 章节重构（SectionReconstructor）
 
 混合检索命中的是 chunk 级节点；送给 rerank 和 LLM 之前，需要把同一 `section_id` 下的所有 chunk 归并成完整章节。`SectionReconstructor`（`constructor/`）只做这一次合并，不含摘要逻辑，线程编排由 `RagChoreographer` 负责。
