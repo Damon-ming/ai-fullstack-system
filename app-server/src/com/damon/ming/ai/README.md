@@ -335,7 +335,7 @@ app-server 内实际存在**两套相互独立**的 tokenizer，分工边界清�
 |------|------|------|
 | `tiktoken` | `BaseTokenizer` | OpenAI/GPT 系列 token 计数 |
 | `huggingface` | `BaseTokenizer` | 加载本地 HF 模型目录 tokenizer |
-| `jieba` | `BaseWordTokenizer` | 中文词语切分，支持自定义词典 |
+| `jieba` | `BaseWordTokenizer` | 中文词语切分，支持自定义词典（见下） |
 | `EmbeddingTokenizer` | `BaseTokenizer` | **包装 embedding 模型自带 tokenizer**，不走注册表 |
 
 **配置角色**（`tokenizer.yaml` → `roles` 段，`RagTokenizers._get()` 首次使用时实例化并缓存）：
@@ -389,6 +389,13 @@ flowchart TD
         L["SummaryService / Segmenter<br/>摘要 token 预算"]
     end
 
+    subgraph JIEBA_DICT["jieba 自定义词典"]
+        M["tokenizer.yaml<br/>dicts_dir: ."]
+        N["_resolve_tokenizer_dict_paths<br/>相对路径 → 绝对路径"]
+        O["_discover_jieba_dict_paths<br/>扫描 *.txt"]
+        P["elderly_care_terms.txt<br/>养老照护领域术语"]
+    end
+
     A --> C
     B --> D
     F --> C
@@ -401,6 +408,8 @@ flowchart TD
 
     H --> G
     G --> L
+
+    M --> N --> O --> P --> D
 ```
 
 **分工边界**：`rag/tokenizer` 管「检索与入库」，`summary/tokenizer` 管「摘要压缩预算」，
