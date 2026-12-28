@@ -298,7 +298,7 @@ ThreadPoolManager（进程单例）
 
 ## RAG 流水线
 
-RAG 检索与索引的完整流程见 [`ai/README.md`](src/com/damon/ming/ai/rag/README.md)：
+RAG 检索与索引的完整流程见 [`ai/README.md`](src/com/damon/ming/ai/README.md)：
 文档分块层级、章节重构（SectionReconstructor）、混合检索/重排/上下文构造、
 索引入库链路、RAG 线程池与 `modules/*.yaml` 模块配置。
 
