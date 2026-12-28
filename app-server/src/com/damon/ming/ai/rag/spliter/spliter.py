@@ -220,6 +220,10 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
         # Markdown按标题切章节
         md_section_nodes = self.md_parser.get_nodes_from_documents([doc])
         if not md_section_nodes:
+            self.logger.warning(
+                f"[Splitter] MarkdownNodeParser 未切出章节，整篇作为单个 section | "
+                f"file={file_name} | text_length={doc_total_len}"
+            )
             md_section_nodes = [TextNode(text=doc_text)]
 
         self.logger.debug(

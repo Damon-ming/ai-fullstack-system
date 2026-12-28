@@ -204,25 +204,28 @@ flowchart TD
 
 ### 文档分块层级
 
-知识文件进入索引前，会先按来源边界或 Markdown 标题组织，再切成可独立嵌入的 chunk：
+分块产出的是三级结构：**文件 → 逻辑单元 → section → chunk**。先确定「逻辑单元」边界，再在单元内按标题切 section，最后把超长 section 切成 chunk：
 
-```mermaid
-flowchart TD
-    F[文件] --> P[来源文档 / 页面]
-    P --> G[有 section_group 时<br/>按 slide、batch 等来源边界分组]
-    P --> U[没有 section_group 时<br/>有标题按标题组织，无标题按页分组]
-    G --> H[Markdown 标题章节或整段文本]
-    U --> H
-    H --> S[section_id 分组]
-    S --> C1[chunk_id：单个 chunk]
-    S --> C2[chunk_id：单个 chunk]
-    S --> C3[chunk_id：单个 chunk]
+```
+文件（file_sha256）
+└── 逻辑单元（merged doc，边界按优先级取第一个命中）：
+    │   ① SECTION_GROUP（slide / batch 等数据源显式边界）
+    │   ② 无显式边界但全文有 Markdown 标题 → 整文件一个单元，交给标题切
+    │   ③ 既无显式边界也无标题 → 每页一个单元（page:N）
+    └── section（MarkdownNodeParser 按标题切；无标题时整单元为一个 section）
+        └── chunk（section 内按 chunk_token_size 切；超 max_chunks_per_* 拆成派生 section_id_0/_1/…）
 ```
 
-- `section_group` 是数据源提供的边界，例如 PPT 的 slide 或 XLSX/CSV 的 batch；它不是标题。没有该标记时，Splitter 使用 Markdown 标题；没有标题时按页分组。
-- `section_id` 是重建文本时归并 chunk 的分组标识。同一个 `section_group` 或标题章节可以对应多个 `section_id`。
-- `chunk_id` 唯一标识一个 chunk；`section_seq` 表示它在所属 `section_id` 中的顺序。
-- `max_chunks_per_grouped_section`（当前 2）和 `max_chunks_per_heading_section`（当前 5）配置每个 `section_id` 最多归并的 chunk 数；`chunk_token_size`（768）与 `chunk_overlap`（60）控制 chunk 粒度，配置文件位于 `config/ai/rag/modules/splitter.yaml`。
+三个标识的分工：
+
+| 标识 | 含义 | 生成规则 |
+|------|------|---------|
+| `section_group` | 数据源显式边界（slide/batch），**不是标题**；`page:N` 兜底分组也存在这里 | source 层写入 metadata |
+| `section_id` | 章节重建时归并 chunk 的分组键 | `section_{file_sha256}_{sha256(section_group:text 或 text)[:32]}`；超 chunk 数上限时追加 `_0/_1/…` 派生 |
+| `chunk_id` | 唯一标识一个 chunk | `chunk_{file_sha256}_{sha256(section_id:section_seq:text)[:32]}` |
+| `section_seq` | chunk 在所属 `section_id` 内的序号 | 组内从 0 开始；派生组各自重新计数 |
+
+两个 chunk 数上限按逻辑单元类型取值（`spliter.py`）：带 `SECTION_GROUP` 的单元用 `max_chunks_per_grouped_section`（当前 2），纯标题章节用 `max_chunks_per_heading_section`（当前 5）；`chunk_token_size`（768）与 `chunk_overlap`（60）控制粒度，配置在 `config/ai/rag/modules/splitter.yaml`。
 
 ### 文档分块（StructuredDocumentSplitter）
 
@@ -267,9 +270,9 @@ split(docs)
 └─ ③ 回填 source_details 到所有节点，按 char_start 换算逐节点 LINE_START
 ```
 
-**`_merge_documents_by_file`** (把「页」重新组织成「逻辑文档」)：source 解析后每页是一个 `Document`，但一个章节/话题会跨页，分块需要的是按逻辑章节的文本而不是物理页。这步做三件事：
+**`_merge_documents_by_file`**：source 解析后每页是一个 `Document`，但一个章节/话题会跨页，分块需要的是按逻辑章节的文本而不是物理页。这步做三件事：
 
-1. **页 → 逻辑文档**：先按 `file_sha256` 聚合、按 `PAGE` 排序，再决定分组边界——
+1. **页 → 逻辑文档**(把「页」重新组织成「逻辑文档」)：先按 `file_sha256` 聚合、按 `PAGE` 排序，再决定分组边界
    - 有 `SECTION_GROUP`（PPT 的 slide、XLSX/CSV 的 batch 等数据源显式边界）→ 按 group 分；
    - 没有 group 但全文有 Markdown 标题 → 归入无组，由后面的 `MarkdownNodeParser` 按标题切；
    - 既没有 group 也没有标题 → 退化为 `page:N`，每页独立成章，防止无结构文档被错误合并。
@@ -277,6 +280,13 @@ split(docs)
    如果不做这步直接对每页调 `MarkdownNodeParser`，标题识别会按页截断——第 1 页末尾的 `## 章节A` 和第 2 页开头的正文会被当成两个 section。
 2. **偏移 → 页码映射**：组内页面用 `"\n\n"` 拼接时记录每页字符区间，后面 chunk 的 `char_start/char_end` 靠 `_lookup_page` 反查出 `page_start`/`page_end`——chunk 级别的页码定位全靠这张表。
 3. **metadata 归一化**：统一取首个页面的 `file_*`、`SECTION_GROUP`、`SOURCE_METADATA_KEYS`，并把 `LINE_START` 按首行缩进换算成正确行号。
+
+**TableAwareSplitter**：Markdown 表格的语义依赖完整结构——`表头行 + 分隔行 + 数据行`，通用 `TokenTextSplitter` 按 token 任意下刀，会把表格切成「行不完整」或「数据行脱离表头」的碎片，模型无法理解列含义。因此 `find_table_blocks` 先用正则圈出表格字符区间，`split` 时把表格段和普通文本段分开走不同策略：
+
+- **普通文本段**：走 `TokenTextSplitter` 按 token 切分；
+- **表格段**：能放下就整块保留；超限时 `_split_table_with_header` 按**行**切分，且每个子表格都重复表头+分隔行，保证每个 chunk 自带列定义、语义自洽。
+
+两个配套处理：节点标 `CONTENT_TYPE="table"` 供下游识别；`RECONSTRUCTION_SKIP_CHARS` 直接写入表头长度（`len(header_block)+1`），因为这是已知值，不像普通文本块需要由字符偏移推算——章节重构拼接时会把重复表头裁掉，避免同一 section 内每个表格 chunk 都带一遍表头。
 
 要点：
 
