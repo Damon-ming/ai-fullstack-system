@@ -188,6 +188,9 @@ reconstruct_sections_to_nodes(vector_store, hit_nodes)
 |---|---|---|
 | 模型 | `AutoModelForSequenceClassification`，logits 经 sigmoid → [0,1] | `AutoModelForCausalLM`，取最后位置 yes/no token softmax 的 P(yes) |
 | 输入构造 | tokenizer 直接编码 `[query, doc]` pair | 手工拼 system/user/assistant 模板（`<Instruct>/<Query>/<Document>`），prefix/suffix token 预算计入 `pair_special_token_count` |
+| padding | 右填充（默认），读全序列分类 logit，方向无所谓 | **左填充（必须）**：`padding_side="left"`，因果 LM 只读最后一个位置的 logits，右填充会让末位全是 PAD；`pad_token` 缺失时用 `eos_token` 兜底 |
+| dtype | 默认（fp32） | cuda 上强制 `float16`，cpu 上 `float32` |
+| 显存/速度 | ~2B 分类模型，batch_size=16，显存占用小 | 4B 自回归模型逐 token 前向，batch_size=4，更吃显存、更慢 |
 | 注册 | `@register_reranker("cross_encoder")` | `@register_reranker("qwen3")` |
 
 切换引擎只需改 `rerank.yaml` 的 `active_role`（或给 role 换 `engine`），代码零改动——这就是注册表 + params 注入设计的目的。

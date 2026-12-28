@@ -24,6 +24,9 @@ class Qwen3RerankerModel:
     )
     _SUFFIX = "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
     _INSTRUCTION = "Given a query, retrieve relevant passages that answer the query"
+    # 手工拼接的模板与官方 chat template、BPE 跨边界合并可能产生 token 数偏差，
+    # 该余量保证截断后的序列始终装得下完整的 Q&A 打分格式，非精确校验。
+    _PROMPT_TOKEN_MARGIN = 16
 
     def __init__(self, params: RerankerParams) -> None:
         self.logger = pin("Qwen3RerankerModel")
@@ -52,7 +55,7 @@ class Qwen3RerankerModel:
                     add_special_tokens=False,
                 )
             )
-            + 16
+            + self._PROMPT_TOKEN_MARGIN
         )
         if self.max_seq_len <= self.pair_special_token_count:
             raise ValueError("Qwen3 reranker max_seq_len 小于提示词固定开销")

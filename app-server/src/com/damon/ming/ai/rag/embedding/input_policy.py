@@ -6,6 +6,9 @@ from typing import Any
 
 from src.com.damon.ming.ai.rag.embedding.params import EmbeddingParams
 
+# 拼接前缀可能改变分词边界；该余量是经验值，不是精确校验。
+_PREFIX_TOKEN_MARGIN = 8
+
 
 class EmbeddingInputPolicy:
     """为一个已配置模型应用前缀、分批和输入窗口预留。"""
@@ -51,10 +54,9 @@ class EmbeddingInputPolicy:
             raise ValueError("无法获取 embedding tokenizer 的特殊 token 数")
         available = limit - special_tokens
         if self._passage_prefix:
-            # 拼接可能改变分词边界；8 token 是经验余量，不是精确校验。
             available -= (
                 len(tokenizer.encode(self._passage_prefix, add_special_tokens=False))
-                + 8
+                + _PREFIX_TOKEN_MARGIN
             )
         if available <= 0:
             raise ValueError("Embedding 模型窗口不足以容纳特殊 token 和文档前缀")
