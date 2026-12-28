@@ -186,10 +186,8 @@ reconstruct_sections_to_nodes(vector_store, hit_nodes)
 
 | | `cross_encoder`（BGE-Reranker-v2-M3） | `qwen3`（Qwen3-Reranker-4B） |
 |---|---|---|
-| 文件 | `cross_encoder_reranker.py` | `qwen3_reranker.py` |
 | 模型 | `AutoModelForSequenceClassification`，logits 经 sigmoid → [0,1] | `AutoModelForCausalLM`，取最后位置 yes/no token softmax 的 P(yes) |
 | 输入构造 | tokenizer 直接编码 `[query, doc]` pair | 手工拼 system/user/assistant 模板（`<Instruct>/<Query>/<Document>`），prefix/suffix token 预算计入 `pair_special_token_count` |
-| 复用 | — | `Qwen3Reranker` **继承 `CrossEncoderReranker`**，只替换 `self.model`，窗口展开、标题前缀、max 聚合、阈值、top_k 全部复用 |
 | 注册 | `@register_reranker("cross_encoder")` | `@register_reranker("qwen3")` |
 
 切换引擎只需改 `rerank.yaml` 的 `active_role`（或给 role 换 `engine`），代码零改动——这就是注册表 + params 注入设计的目的。
