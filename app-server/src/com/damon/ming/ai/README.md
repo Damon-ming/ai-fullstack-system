@@ -140,6 +140,60 @@ reconstruct_sections_to_nodes(vector_store, hit_nodes)
 
 `merge_nodes_to_text` 在拼接阶段（rerank 之后）使用：把多个章节 node 拼成 LLM 输入文本，每个 node 前按 `constructor.yaml` 的 `source_label_template` / `heading_label_template` 附加 `[Source: ...]` / `[Section: ...]` 标签，标题路径用 `heading_separator`（`" > "`）连接。配置由 `ConstructorConfig`（pydantic，`extra="forbid"`）校验，模板必须包含 `{value}` 占位符。
 
+### 重排（rerank/）
+
+#### rerank() 主流程
+
+```
+入口：rerank(query, nodes, cancel_event, top_k=None)
+配置：top_k=5, window_overlap=128, max_windows_per_node=5,
+      score_threshold=0.5, include_heading=true, batch_size=16
+
+① 窗口展开（每个 node → 1..N 个打分文本）
+   for node in nodes:
+     ├─ prefix = _heading_prefix(node)
+     │    include_heading 开启且 metadata 有 heading_path
+     │    → "[章节 > 路径]\n" 前缀；无 heading（如 PDF）→ 空串
+     │
+     └─ windows = _split_into_windows(node.text, prefix, ...)
+          ├─ window_overlap=0 → 整段一条（truncate 兜底）
+          ├─ token_ids ≤ window_size → 一条
+          └─ 否则按 step = window_size - overlap 滑窗
+               窗口数 > max_windows_per_node
+               → _uniform_sample_indices 均匀采样（保首尾）+ warning
+               window_size = max_seq_len - query_tokens - prefix_tokens
+                             - pair_special_tokens   # 保证不超长截断
+
+② 批量打分 model.score_pairs(query, all_texts, cancel_event)
+   ├─ 按 batch_size 分批；批次间检查 cancel_event → 返回 []
+   ├─ _infer_lock 串行化 tokenizer + GPU 推理（控制显存峰值，
+   │   允许 rerank 线程交替持锁）
+   ├─ cancel → 返回 []，rerank 短路返回 []
+   └─ ※ score_pairs 内部因引擎而异（rerank 主流程两者一致）：
+        cross_encoder = pair 编码 + sigmoid(logit)
+        qwen3        = chat 模板 + P(yes) softmax（见下方引擎对比表）
+
+③ 按 node 聚合：node_score = max(窗口分数)
+   （任一窗口高度相关即认为该 section 相关）
+
+④ 排序 + 阈值过滤 + 截断
+   scored_pairs 按 score 降序
+   → score_threshold 过滤（score ≥ 0.5）
+   → 取前 top_k
+```
+
+#### 两个引擎实现
+
+| | `cross_encoder`（BGE-Reranker-v2-M3） | `qwen3`（Qwen3-Reranker-4B） |
+|---|---|---|
+| 文件 | `cross_encoder_reranker.py` | `qwen3_reranker.py` |
+| 模型 | `AutoModelForSequenceClassification`，logits 经 sigmoid → [0,1] | `AutoModelForCausalLM`，取最后位置 yes/no token softmax 的 P(yes) |
+| 输入构造 | tokenizer 直接编码 `[query, doc]` pair | 手工拼 system/user/assistant 模板（`<Instruct>/<Query>/<Document>`），prefix/suffix token 预算计入 `pair_special_token_count` |
+| 复用 | — | `Qwen3Reranker` **继承 `CrossEncoderReranker`**，只替换 `self.model`，窗口展开、标题前缀、max 聚合、阈值、top_k 全部复用 |
+| 注册 | `@register_reranker("cross_encoder")` | `@register_reranker("qwen3")` |
+
+切换引擎只需改 `rerank.yaml` 的 `active_role`（或给 role 换 `engine`），代码零改动——这就是注册表 + params 注入设计的目的。
+
 ## 摘要压缩（SummaryService）
 
 `SummaryService` 实现在独立模块 `ai/summary/`（`summary_service.py`），RAG 超限压缩（`compress_context`）与文件综合摘要（`run_summary`）共用。检索链路 Phase 3 在 `context_max_tokens` 超限时调用它。
