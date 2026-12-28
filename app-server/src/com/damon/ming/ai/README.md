@@ -390,10 +390,7 @@ flowchart TD
     end
 
     subgraph JIEBA_DICT["jieba 自定义词典"]
-        M["tokenizer.yaml<br/>dicts_dir: ."]
-        N["_resolve_tokenizer_dict_paths<br/>相对路径 → 绝对路径"]
-        O["_discover_jieba_dict_paths<br/>扫描 *.txt"]
-        P["elderly_care_terms.txt<br/>养老照护领域术语"]
+        M["elderly_care_terms.txt<br/>养老照护领域术语"]
     end
 
     A --> C
@@ -409,7 +406,7 @@ flowchart TD
     H --> G
     G --> L
 
-    M --> N --> O --> P --> D
+    M --> D
 ```
 
 **分工边界**：`rag/tokenizer` 管「检索与入库」，`summary/tokenizer` 管「摘要压缩预算」，
