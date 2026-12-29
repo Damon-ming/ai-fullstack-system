@@ -28,10 +28,7 @@ from typing import Any
 
 from src.com.damon.ming.ai.rag.config import RagModuleConfig
 from src.com.damon.ming.ai.rag.constructor.constructor import SectionReconstructor
-from src.com.damon.ming.ai.rag.corpus.bootstrap import (
-    IndexSyncFailure,
-    bootstrap_knowledge_index,
-)
+from src.com.damon.ming.ai.rag.corpus.bootstrap import bootstrap_knowledge_index
 from src.com.damon.ming.ai.rag.corpus.index_service import KnowledgeIndexService
 from src.com.damon.ming.ai.rag.embedding import (
     EmbeddingRouter,
@@ -221,63 +218,15 @@ class RagChoreographer:
         )
         logger.info("RAG 容器初始化完成")
 
-    # 索引接口仅透传，不改变底层同步/异步语义；同步操作仍由调用方安排执行线程。
-    async def ingest_files(
-        self,
-        file_paths: list[str],
-        file_id: str = "",
-        disk_file_at: str = "",
-        file_name: str = "",
-    ) -> dict:
-        """增量索引文件，返回入库及跳过结果；异常和取消原样向上传播。"""
-        return await self._knowledge_index_service.ingest_files(
-            file_paths,
-            file_id=file_id,
-            disk_file_at=disk_file_at,
-            file_name=file_name,
-        )
+    @property
+    def index(self) -> KnowledgeIndexService:
+        """知识索引门面：向量/BM25 的唯一读写入口。
 
-    def delete_by_id(self, file_id: str) -> int:
-        """按上传文件 ID 删除向量节点，并同步 BM25 语料。"""
-        return self._knowledge_index_service.delete_by_id(file_id)
-
-    def delete_by_sha(self, file_sha256: str) -> int:
-        """按 SHA 删除向量节点并同步 BM25 语料。"""
-        return self._knowledge_index_service.delete_by_sha(file_sha256)
-
-    def update_file_path_by_sha(self, file_sha256: str, file_path: str | None) -> int:
-        """修复或移除同 SHA 文件的索引来源路径。"""
-        return self._knowledge_index_service.update_file_path_by_sha(
-            file_sha256, file_path
-        )
-
-    def get_indexed_file_shas(self) -> set[str] | None:
-        """查询已入库文件 SHA；查询失败时保留底层的 None 结果。"""
-        return self._knowledge_index_service.get_indexed_file_shas()
-
-    def get_indexed_file_paths_by_sha(self, file_sha256: str) -> list[str]:
-        """查询同 SHA 文件的索引来源路径。"""
-        return self._knowledge_index_service.get_indexed_file_paths_by_sha(file_sha256)
-
-    def get_startup_index_failures(self) -> list[IndexSyncFailure]:
-        """读取启动索引失败记录，供上传恢复流程对账。"""
-        return self._knowledge_index_service.startup_index_failures
-
-    def get_startup_discovered_file_paths(self) -> set[str]:
-        """读取启动扫描发现的文件路径。"""
-        return self._knowledge_index_service.startup_discovered_file_paths
-
-    def get_startup_parse_failed_paths(self) -> set[str]:
-        """读取启动扫描中解析失败的文件路径。"""
-        return self._knowledge_index_service.startup_parse_failed_paths
-
-    def get_startup_missing_sha_paths(self) -> set[str]:
-        """读取启动扫描中缺少 SHA 的文件路径。"""
-        return self._knowledge_index_service.startup_missing_sha_paths
-
-    def remove_source_paths(self, file_paths: set[str]) -> int:
-        """从内存节点和 BM25 语料中移除指定来源路径。"""
-        return self._knowledge_index_service.remove_source_paths(file_paths)
+        上传、知识库和启动恢复流程通过 ``rag.index`` 直接使用
+        ``KnowledgeIndexService`` 的公开方法；新增索引能力只需扩展
+        ``KnowledgeIndexService``，本类不再逐个透传。
+        """
+        return self._knowledge_index_service
 
     async def load_source_files(self, file_paths: list[str]) -> SourceLoadResult:
         """在 RAG 文档线程池中按数据源配置解析指定文件。"""

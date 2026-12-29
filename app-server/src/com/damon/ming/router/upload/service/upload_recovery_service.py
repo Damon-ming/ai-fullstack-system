@@ -43,7 +43,7 @@ class UploadRecoveryService:
         if pending_records is None:
             raise RuntimeError("无法读取未完成上传审计记录，启动恢复中止")
 
-        current_shas = rag.get_indexed_file_shas()
+        current_shas = rag.index.get_indexed_file_shas()
         if current_shas is None:
             raise RuntimeError("无法确认 vector_db 状态，保留未完成上传")
 
@@ -66,7 +66,7 @@ class UploadRecoveryService:
         )
 
         if removed_paths:
-            rag.remove_source_paths(removed_paths)
+            rag.index.remove_source_paths(removed_paths)
 
     # ------------------------------------------------------------------
     # 逐条 processing 记录对账
@@ -170,7 +170,7 @@ class UploadRecoveryService:
         if file_sha and file_sha in current_shas:
             # vectordb 有向量但磁盘文件被删了：删 vectordb 向量
             try:
-                rag.delete_by_sha(file_sha)
+                rag.index.delete_by_sha(file_sha)
             except Exception:
                 logger.exception("启动恢复：删除孤立向量失败 | sha=%s", file_sha[:16])
                 update_upload_record(
@@ -210,7 +210,7 @@ class UploadRecoveryService:
         removed_paths: set[str],
     ) -> None:
         """SHA 在 vectordb 时的处理：路径一致则 indexed，不一致则修复或去重。"""
-        stored_paths = rag.get_indexed_file_paths_by_sha(file_sha)
+        stored_paths = rag.index.get_indexed_file_paths_by_sha(file_sha)
         stored_resolved = {str(Path(p).resolve()) for p in stored_paths if p}
 
         # vectordb 记录的路径与当前文件路径一致
@@ -255,7 +255,7 @@ class UploadRecoveryService:
         else:
             # vectordb 路径失效或指向已删文件 → 修复路径指向当前文件
             try:
-                rag.update_file_path_by_sha(file_sha, resolved_path)
+                rag.index.update_file_path_by_sha(file_sha, resolved_path)
             except Exception:
                 logger.exception("启动恢复：修复向量路径失败 | sha=%s", file_sha[:16])
                 update_upload_record(
@@ -290,7 +290,7 @@ class UploadRecoveryService:
         """处理 bootstrap 标记的解析失败和缺 SHA 文件：删磁盘 + 更新审计。"""
         # 合并解析失败和缺 SHA 的路径
         failed_paths = (
-            rag.get_startup_parse_failed_paths() | rag.get_startup_missing_sha_paths()
+            rag.index.startup_parse_failed_paths | rag.index.startup_missing_sha_paths
         )
         if not failed_paths:
             return
@@ -301,7 +301,7 @@ class UploadRecoveryService:
             if record.file_path:
                 path_to_record[str(Path(record.file_path).resolve())] = record
 
-        parse_failed_paths = rag.get_startup_parse_failed_paths()
+        parse_failed_paths = rag.index.startup_parse_failed_paths
 
         for failed_path in failed_paths:
             resolved = str(Path(failed_path).resolve())
@@ -361,7 +361,7 @@ class UploadRecoveryService:
         removed_paths: set[str],
     ) -> None:
         """处理 bootstrap index_failures：SHA 在 vectordb 则补审计，不在则删磁盘。"""
-        failures = rag.get_startup_index_failures()
+        failures = rag.index.startup_index_failures
         if not failures:
             return
 

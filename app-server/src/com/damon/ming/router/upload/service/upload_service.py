@@ -349,7 +349,7 @@ async def _process_single_file(
         await UploadFileStorage.store_content(file_path, content)
 
         ingest_started = True
-        index_result = await rag.ingest_files(
+        index_result = await rag.index.ingest_files(
             [resolved_path],
             file_id=file_id,
             disk_file_at=now_iso(),
@@ -547,7 +547,7 @@ async def _resolve_duplicate_upload(
     repair.old_path = stored_path
     repaired = await run_in_pool(
         get_database_pool(),
-        rag.update_file_path_by_sha,
+        rag.index.update_file_path_by_sha,
         file_sha256,
         resolved_path,
     )
@@ -628,7 +628,7 @@ async def _restore_duplicate_path(
     try:
         updated = await run_in_pool(
             get_database_pool(),
-            rag.update_file_path_by_sha,
+            rag.index.update_file_path_by_sha,
             file_sha256,
             old_path,
         )
@@ -652,7 +652,7 @@ def _rollback_file(
     """回滚本次上传；仅在结果可能已提交时删除向量记录。"""
     if delete_vectors and rag:
         try:
-            deleted = rag.delete_by_id(file_id)
+            deleted = rag.index.delete_by_id(file_id)
             logger.info("补偿删除向量记录 | id=%s | deleted=%d", file_id[:16], deleted)
         except Exception:
             logger.exception("补偿删除向量记录失败，保留源文件 | id=%s", file_id[:16])
