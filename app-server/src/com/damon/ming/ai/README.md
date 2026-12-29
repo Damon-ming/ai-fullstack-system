@@ -468,6 +468,27 @@ split(docs)
 
 <!-- 待补充：source 加载 → embedding → vector_store/BM25 写入 → 索引对账其余流程 -->
 
+## 索引链路
+
+### 上传审计状态机（upload_records）
+
+```
+                 ┌─────────────┐
+   批次/单文件 ──▶│  processing │  ← create_upload_records 先写（审计表不可用则不写盘）
+                 └──────┬──────┘
+        ┌───────────────┼────────────────┬──────────────┐
+        ▼               ▼                ▼              ▼
+   ┌─────────┐    ┌──────────┐    ┌───────────┐   ┌──────────┐
+   │ rejected│    │  failed  │    │ duplicate │   │ indexed  │
+   └─────────┘    └──────────┘    └───────────┘   └──────────┘
+   类型/大小/      解析失败/        同 SHA 已存在，      向量写入成功
+   内容/批次       处理异常/        复用现有向量        file_sha256 入库
+   校验失败        取消/启动恢复
+                   失败/孤儿清理
+
+   另：indexed ──▶ deleted（用户主动删除，corpus_router）
+```
+
 ## Embedding 服务（embedding/）
 
 embedding 模块只负责「文本 → 向量」，不感知检索、分块、入库。对外只暴露 `BaseEmbeddingService` 接口（`embed_query` / `embed_documents` / `max_document_tokens` / `dimension` / `get_tokenizer`），上层（retriever、index_service、rag_tool）只面向接口编程。
