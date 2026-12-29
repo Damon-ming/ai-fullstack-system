@@ -82,3 +82,138 @@ _process_single_file(file_path)
 SourceLoadResult { documents: K 个 Document, errors: [...] }
 ```
 
+## XLSX 数据源完整流程
+
+文件：`xlsx_data_source.py`，引擎名 `"xlsx"`，扩展名 `.xlsx`
+
+```
+XLSX 文件
+  │
+  ▼
+LocalXlsxDataSource.load_files(file_paths)         ← base.py 模板方法（与 CSV 相同）
+  │  过滤 .xlsx → 逐文件 _process_single_file（try/except 隔离）
+  ▼
+_process_single_file(file_path)
+  │
+  ├─ _get_file_sha256 → file_sha256                ← 内容指纹
+  │
+  ├─ load_workbook(read_only=True, data_only=True)
+  │     ├─ read_only=True  → 流式读取，不整本载入内存
+  │     └─ data_only=True  → 公式读缓存值（=SUM(...) → 结果数字），不是公式字符串; 文件从未被电子表格软件打开 → None
+  │
+  ├─ for sheet_name in workbook.sheetnames          ← 第一层循环：逐 sheet
+  │     │
+  │     ├─ rows_iter = worksheet.iter_rows(values_only=True) false = 返回 Cell 对象; true = 直接返回值
+  │     │
+  │     ├─ header_row = next(rows_iter)             ← 第 1 行当表头
+  │     │     ├─ None → continue（空 sheet 跳过）
+  │     │     ├─ headers = _trim_trailing_empty()
+  │     │     │     └─ _trim_trailing_empty：去尾部空单元格
+  │     │     └─ headers 空 → continue（表头全空跳过）
+  │     │
+  │     ├─ 初始化：batch_rows=[]
+  │     │
+  │     ├─ for physical_row_num, row_values in enumerate(rows_iter, start=2)
+  │     │     │                        ← 第二层循环：逐数据行（start=2 因为表头占第1行）
+  │     │     │
+  │     │     ├─ row_cells = _trim_trailing_empty()
+  │     │     ├─ if not row_cells: continue       ← 空行跳过，physical_row_num 继续递增
+  │     │     │
+  │     │     ├─ batch_rows.append(row_cells)
+  │     │     ├─ last_valid_row = physical_row_num ← 记录最后一个有数据的物理行号
+  │     │     ├─ data_row_count += 1
+  │     │     ├─ has_data = True
+  │     │     │
+  │     │     └─ if len(batch_rows) >= batch_rows: ← 攒够一批
+  │     │           flush_batch(row_start, row_end)
+  │     │
+  │     ├─ flush_batch(余量)                        ← sheet 结束，处理最后一批
+  │     │
+  │     ├─ if has_data: total_sheets += 1
+  │     └─ total_rows_all += data_row_count
+  │
+  ├─ workbook.close()（finally 保证）
+  ├─ docs 为空 → warning "空文件/无有效 sheet" → return []
+  ├─ total_pages = global_page_index → 回填 TOTAL_PAGES
+  ├─ _stats["total_rows"] += total_rows_all
+  ├─ _stats["total_sheets"] += total_sheets
+  └─ info 日志 → return docs
+  │
+  ▼
+SourceLoadResult { documents: sheet × batch 个 Document, errors: [...] }
+```
+
+### flush_batch（闭包，每批触发一次）
+
+```
+flush_batch(row_start, row_end)
+  │
+  ├─ if not batch_rows: return
+  ├─ table_text = format_markdown_table(headers, batch_rows)  
+  ├─ Document(text=table_text, metadata={
+  │     FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,
+  │     PAGE:           global_page_index + 1,   ← 跨 sheet 连续递增
+  │     ROW_START:      row_start,               ← 物理行号（含空行间隔）
+  │     ROW_END:        row_end,
+  │     SHEET_NAME:     sheet_name,              ← XLSX 特有：来源 sheet
+  │     SOURCE_CONTEXT: "工作表 {sheet_name}",    ← 给前端/LLM 的上下文提示
+  │     SECTION_GROUP:  "batch:{global_page_index}",
+  │   })
+  ├─ global_page_index += 1
+  └─ batch_rows = []                             ← 清空，准备下一批
+```
+
+### 两层遍历结构（sheet → 行）
+
+外层 `for sheet_name in workbook.sheetnames` 逐 sheet，内层 `iter_rows` 逐行——**流式生成器，不一次性载入内存**：
+
+```
+workbook.sheetnames = ["Sheet1", "Sheet2", "Sheet3"]
+        │
+        ▼
+┌──────────────────────────────────────────────┐
+│ Sheet1                                       │
+│   ├─ next() → header_row（第1行 = 表头）       │
+│   └─ iter_rows → row2, row3, row4, ...       │
+│        └─ 每满 batch_rows 行 → flush_batch    │
+├──────────────────────────────────────────────┤
+│ Sheet2                                       │
+│   ├─ next() → header_row（可与 Sheet1 不同）   │
+│   └─ iter_rows → row2, row3, ...             │
+│        └─ 每满 batch_rows 行 → flush_batch    │
+├──────────────────────────────────────────────┤
+│ Sheet3                                       │
+│   └─ ...                                     │
+└──────────────────────────────────────────────┘
+```
+
+要点：
+
+- **`iter_rows` 是生成器**：`read_only=True` 下每次 `next()` 才解析一行，大 sheet 不撑内存
+- **`next(rows_iter)` 单独取表头**：第 1 行被消费当 `headers`，剩余迭代从第 2 行开始，`enumerate(..., start=2)` 对齐 Excel 真实行号
+- **每个 sheet 独立表头**：Sheet1/Sheet2 表头可完全不同，各自的 `format_markdown_table` 用当前 sheet 的 `headers`
+- **`global_page_index` 跨 sheet 连续**：Sheet1 产 batch 0,1,2 → Sheet2 接着 3,4,5，`PAGE` 全局唯一不按 sheet 重置
+- **空 sheet 自动跳过**：`header_row is None` 或 `headers` 为空 → `continue`
+
+### 与 CSV 的核心差异
+
+| 维度 | CSV | XLSX |
+| --- | --- | --- |
+| 读取方式 | `pd.read_csv(chunksize=N)` 生成器 | `openpyxl read_only` + `iter_rows` 手动循环 |
+| 分页单位 | 每 `batch_rows` 行 = 1 Document | **sheet × batch** = 1 Document |
+| PAGE 语义 | `page_index` 按文件内递增 | `global_page_index` **跨 sheet 连续递增** |
+| 行号 | `total_rows` 逻辑行号 | `physical_row_num` **物理行号**（空行也占号） |
+| 表头 | pandas 第一行自动识别 | 手动 `next(rows_iter)` 取第 1 行 |
+| 空值处理 | `keep_default_na=False` 保留原始字符串 | `_cell_to_text(None)=""` + `_trim_trailing_empty` 去尾部空 |
+| 特有 metadata | 无 | `SHEET_NAME` + `SOURCE_CONTEXT="工作表 xxx"` |
+| 统计 | `total_rows` | `total_rows` + `total_sheets` |
+
+### 关键设计点
+
+- **`read_only=True` + `data_only=True`**：流式读取避免大 Excel 撑爆内存；公式单元格返回计算结果而非公式字符串，embedding 拿到的是值
+- **`physical_row_num` vs `data_row_count`**：`ROW_START/END` 记物理行号（对应 Excel 真实行号），`data_row_count` 只数有数据的行——用户拿行号去 Excel 定位是对的
+- **空行跳过但不断号**：`enumerate` 的 `physical_row_num` 继续递增，保证 `ROW_START/END` 对齐 Excel 真实行号
+- **`_trim_trailing_empty`**：去尾部空单元格，避免 `| a | b | | | |` 大量尾随空列稀释 embedding
+- **`flush_batch` 闭包**：把"攒批 → 转 Markdown → 建 Document → 清空"封装，主循环只管读行/判空/追加/触发
+- **`global_page_index` 跨 sheet 连续**：sheet1 的 batch 0,1,2 → sheet2 接着 3,4,5，`PAGE` 全局唯一；`SHEET_NAME` 单独标记来源 sheet
+
