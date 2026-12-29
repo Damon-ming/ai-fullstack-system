@@ -70,6 +70,39 @@ app-server/
 | GET | `/api/knowledge/tree/v1` | 知识库目录树 |
 | POST | `/api/corpus/upload/v1` | 文件上传 |
 
+### 文件上传安全校验
+
+```
+HTTP POST /api/corpus/upload/v1
+│
+└─ UploadService.batch_save_files
+   │
+   ├─ 文件个数限制（≤ 10 个）
+   │
+   └─ _process_single_file（逐文件）
+      │
+      ├─ ① 类型校验: 扩展名白名单
+      │  └─ pdf / md / txt / csv / xlsx / xls / docx / doc / pptx / ppt /
+      │     bmp / jpeg / jpg / png / tif / tiff / html / htm
+      │
+      ├─ ② 大小校验
+      │  ├─ 文档类（pdf/md/txt/csv/xlsx/xls/docx/doc/pptx/ppt/html/htm）：≤ 20MB
+      │  └─ 图片类（bmp/jpeg/jpg/png/tif/tiff）：≤ 5MB
+      │
+      ├─ ③ 读取内容: file.read() → content bytes
+      │
+      ├─ ④ 内容校验: 检验是否非法文件
+      │  └─ 文件头魔数 / ZIP容器结构 / 文本编码验证
+      │
+      ├─ 计算 SHA256
+      │
+      ├─ 写盘（原子写入 + 文件名消毒 + 目录隔离）
+      │
+      └─ rag.ingest_files() → 进入 AI 模块入库流程
+```
+
+校验配置来源：`config/upload/upload-config.yaml`（白名单扩展名 + 各类型大小上限）。
+
 受保护请求需携带：
 - `Authorization: Bearer <token>`
 - `X-Client-UA: <UA>|<lang>|<platform>|<screen>|<timezone>`

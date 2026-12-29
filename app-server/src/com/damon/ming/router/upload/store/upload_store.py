@@ -9,6 +9,7 @@ from src.com.damon.ming.app.tables.account_tables import users
 from src.com.damon.ming.app.tables.upload_tables import upload_records
 from src.com.damon.ming.db import get_default_db
 from src.com.damon.ming.log import pin
+from src.com.damon.ming.router.upload.store.upload_enums import UploadStatus
 from src.com.damon.ming.utils.time import now
 
 logger = pin("upload.store")
@@ -84,7 +85,7 @@ def get_indexed_file_uploaders(file_ids: list[str]) -> dict[str, UploaderInfo]:
             )
             .where(
                 upload_records.c.file_id.in_(unique_file_ids),
-                upload_records.c.status == "indexed",
+                upload_records.c.status == UploadStatus.INDEXED.value,
             )
         )
         return {
@@ -112,7 +113,7 @@ def get_indexed_file_ownership_map() -> dict[str, FileOwnership]:
                 upload_records.c.user_id,
                 upload_records.c.file_id,
                 upload_records.c.file_sha256,
-            ).where(upload_records.c.status == "indexed")
+            ).where(upload_records.c.status == UploadStatus.INDEXED.value)
         )
         return {
             row["file_path"]: FileOwnership(
@@ -136,7 +137,9 @@ def get_user_summary_upload_records(user_id: int) -> list[UserSummaryUploadRecor
         )
         .where(
             upload_records.c.user_id == user_id,
-            upload_records.c.status.in_(["indexed", "duplicate"]),
+            upload_records.c.status.in_(
+                [UploadStatus.INDEXED.value, UploadStatus.DUPLICATE.value]
+            ),
             upload_records.c.file_path.is_not(None),
         )
         .order_by(upload_records.c.created_at.asc())
@@ -153,7 +156,7 @@ def get_indexed_upload_record(file_id: str) -> IndexedUploadRecord | None:
             upload_records.c.file_path,
         ).where(
             upload_records.c.file_id == file_id,
-            upload_records.c.status == "indexed",
+            upload_records.c.status == UploadStatus.INDEXED.value,
         )
     )
     if row is None:
@@ -179,7 +182,7 @@ def get_indexed_upload_download_record(
         )
         .where(
             upload_records.c.file_id == file_id,
-            upload_records.c.status == "indexed",
+            upload_records.c.status == UploadStatus.INDEXED.value,
         )
     )
     if row is None:
@@ -257,7 +260,7 @@ def get_processing_upload_records() -> list[ProcessingUploadRecord] | None:
                 upload_records.c.file_id,
                 upload_records.c.file_sha256,
                 upload_records.c.file_path,
-            ).where(upload_records.c.status == "processing")
+            ).where(upload_records.c.status == UploadStatus.PROCESSING.value)
         )
         return [
             ProcessingUploadRecord(

@@ -42,6 +42,7 @@ from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
 )
 from src.com.damon.ming.router.upload.service.upload_service import UploadService
+from src.com.damon.ming.router.upload.store.upload_enums import UploadStatus
 from src.com.damon.ming.router.upload.store.upload_store import FileOwnership
 from src.com.damon.ming.schemas.response import (
     BaseBizSuccessData,
@@ -217,7 +218,7 @@ async def _delete_owned_corpus_file(
         )
     await UploadService.update_upload_record(
         file_id,
-        status="deleted",
+        status=UploadStatus.DELETED,
         finished=True,
     )
     return True, "", ErrorCode.OK

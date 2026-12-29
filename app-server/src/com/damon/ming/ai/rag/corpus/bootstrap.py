@@ -44,6 +44,10 @@ class KnowledgeBootstrapResult:
     nodes: list[TextNode]
     discovered_file_paths: set[str]
     index_failures: list[IndexSyncFailure]
+    # 解析失败的文件路径：文件在磁盘上但无法解析，交给 recover_startup 删磁盘 + 更新审计。
+    parse_failed_paths: set[str]
+    # 缺 SHA 的文件路径：文档解析成功但 metadata 缺 file_sha256，交给 recover_startup 处理。
+    missing_sha_paths: set[str]
 
 
 def bootstrap_knowledge_index(
@@ -64,9 +68,12 @@ def bootstrap_knowledge_index(
             [error.file_path for error in load_result.errors],
         )
     # 解析失败的文件仍存在于磁盘：保留其 SHA，避免对账清理误删已有向量。
+    # 同时记录路径，交给 recover_startup 删磁盘 + 更新审计。
     parse_failed_shas: set[str] = set()
+    parse_failed_paths: set[str] = set()
     for error in load_result.errors:
         failed_path = Path(error.file_path)
+        parse_failed_paths.add(str(failed_path.resolve()))
         if not failed_path.is_file():
             continue
         try:
@@ -83,10 +90,29 @@ def bootstrap_knowledge_index(
         if doc.metadata.get(FILE_PATH)
     }
     documents_by_sha: dict[str, list[Document]] = defaultdict(list)
+    # 缺 SHA 的文档无法参与对账：跳过分组，但计算其文件 SHA 保护已有向量不被误删。
+    # 同时记录路径，交给 recover_startup 处理。
+    missing_sha_protection: set[str] = set()
+    missing_sha_paths: set[str] = set()
     for doc in documents:
         file_sha = doc.metadata.get(FILE_SHA256)
         if not file_sha:
-            raise ValueError("启动扫描得到的文档缺少 file_sha256，向量对账中止")
+            file_path = doc.metadata.get(FILE_PATH, "")
+            logger.warning(
+                "启动扫描：文档缺少 file_sha256，跳过对账 | path=%s",
+                file_path,
+            )
+            if file_path:
+                missing_sha_paths.add(str(Path(file_path).resolve()))
+                if Path(file_path).is_file():
+                    try:
+                        missing_sha_protection.add(sha256_file(file_path))
+                    except OSError:
+                        logger.warning(
+                            "启动扫描：缺 SHA 文件计算 SHA 失败，无法保护其已有向量 | path=%s",
+                            file_path,
+                        )
+            continue
         documents_by_sha[file_sha].append(doc)
 
     nodes: list[TextNode] = []
@@ -118,7 +144,7 @@ def bootstrap_knowledge_index(
     failures.extend(
         _sync_vector_index(
             nodes,
-            set(documents_by_sha) | parse_failed_shas,
+            set(documents_by_sha) | parse_failed_shas | missing_sha_protection,
             embedder,
             vector_store,
         )
@@ -130,6 +156,8 @@ def bootstrap_knowledge_index(
         nodes=nodes,
         discovered_file_paths=discovered_file_paths,
         index_failures=failures,
+        parse_failed_paths=parse_failed_paths,
+        missing_sha_paths=missing_sha_paths,
     )
 
 

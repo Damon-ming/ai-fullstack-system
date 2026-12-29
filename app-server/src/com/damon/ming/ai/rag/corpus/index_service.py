@@ -72,6 +72,8 @@ class KnowledgeIndexService:
         self.startup_discovered_file_paths: set[str] = (
             bootstrap_result.discovered_file_paths
         )
+        self.startup_parse_failed_paths: set[str] = bootstrap_result.parse_failed_paths
+        self.startup_missing_sha_paths: set[str] = bootstrap_result.missing_sha_paths
 
     def get_indexed_file_shas(self) -> set[str] | None:
         """读取已入库文件 SHA；查询失败时返回 None。"""
@@ -215,6 +217,25 @@ class KnowledgeIndexService:
                 )
             except Exception:
                 logger.exception("回滚后提交 BM25 重建失败 | file_id=%s", file_id)
+        return deleted
+
+    def delete_by_sha(self, file_sha256: str) -> int:
+        """按 SHA 删除向量节点并同步内存 BM25 语料。"""
+        deleted = self._vector_store.delete_by_metadata({FILE_SHA256: file_sha256})
+        if deleted:
+            self._nodes = [
+                node
+                for node in self._nodes
+                if node.metadata.get(FILE_SHA256) != file_sha256
+            ]
+            try:
+                submit_to_pool(
+                    self._bm25_pool,
+                    self._bm25_index.build,
+                    list(self._nodes),
+                )
+            except Exception:
+                logger.exception("按 SHA 删除后提交 BM25 重建失败 | sha=%s", file_sha256[:16])
         return deleted
 
     def remove_source_paths(self, file_paths: set[str]) -> int:

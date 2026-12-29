@@ -466,7 +466,124 @@ split(docs)
 - `_count_tokens` 在 tokenizer 异常时回退 `len(text)//2` 保守估算，避免漏拆超大章节。
 - `split()` 本身无内部并行；并行由上层按文件/按 sha 粒度提交到 document_pool。
 
-<!-- 待补充：source 加载 → embedding → vector_store/BM25 写入 → 索引对账其余流程 -->
+### 启动全量入库
+
+#### 系统启动流程
+
+```mermaid
+flowchart TD
+    A[系统启动] --> B[磁盘全量扫描 Corpus]
+    B --> C{文件遍历解析}
+    C -->|解析成功| D[Documents + 扫描到的文件路径]
+    C -->|解析失败| E[标记失败<br/>记录到 parse_failed_paths<br/>计算 SHA 避免误删已有向量]
+
+    D --> F{逐 doc 检查 SHA}
+    F -->|有 SHA| G[加入 documents_by_sha 分组]
+    F -->|缺 SHA| H[标记失败<br/>记录到 missing_sha_paths<br/>计算 SHA 避免误删已有向量]
+
+    G --> I[splitter.split 按 SHA 分块 → chunks]
+
+    I --> J{分块结果}
+    J -->|成功| K[nodes.extend chunks<br/>收集 chunk]
+    J -->|失败| L[IndexSyncFailure<br/>该 SHA 全部 chunk 不入库]
+
+    E --> M
+    H --> M
+    K --> M
+    L --> M
+
+    M[磁盘 - vectordb sha 对账] --> O{对账跳过分支}
+    O -->|查询失败 sha is None| P[跳过对账]
+    O -->|sha为空| P
+    O -->|继续| Q{库有 磁盘无 / 磁盘有 库无}
+    Q -->|库有 磁盘无| R[delete_by_metadata 清理孤立向量]
+    Q -->|磁盘有 库无| S[补录到 vectordb]
+
+    S --> T{补录异常?}
+    T -->|是| U[查 current_shas 二次确认]
+    U --> V1[current_shas存在 → 已提交]
+    U --> V2[IndexSyncFailure → 未提交]
+    T -->|否| V[bm25将所有nodes内存全量重建]
+
+    V1 --> V
+    V2 --> V
+
+    V --> W[生成对账结果<br/>nodes 分块节点<br/><br/>discovered_file_paths 扫描路径<br/><br/>index_failures 分块/补录失败<br/><br/>parse_failed_paths 解析失败路径<br/><br/>missing_sha_paths 缺 SHA 路径]
+    W --> X[KnowledgeIndexService 初始化<br/><br/>self._nodes BM25 语料快照<br/><br/>startup_index_failures 供恢复消费]
+    X --> Y[recover_startup<br/>SHA 驱动一轮对账 + 审计同步]
+```
+
+#### recover_startup 流程
+
+```mermaid
+flowchart TD
+    A[recover_startup] --> B[获取<br/><br/>processing upload_records<br/><br/>vectordb SHA<br/><br/>bootstrap 对账结果]
+
+    B --> C{逐条审核<br/>状态=processing<br/>的record}
+
+    C --> D{file_path 在磁盘?}
+    D -->|否| E{SHA 在 vectordb?}
+    E -->|是| F{删 vectordb 向量}
+    F -->|成功| F1[status=failed<br/>stage=bootstrap_disk_missing_vector]
+    F -->|失败| F2[status=failed<br/>stage=bootstrap_delete_vector_fail]
+    E -->|否| G[status=failed<br/>stage=bootstrap_disk_missing]
+
+    D -->|是| H{SHA 在 vectordb?}
+    H -->|否| I[入库失败<br/>删磁盘文件]
+    I --> I1{磁盘删除结果}
+    I1 -->|deleted| I2[status=failed<br/>stage=bootstrap_index_fail]
+    I1 -->|转 tmp| I3[status=failed<br/>stage=bootstrap_index_fail_tmp]
+    I1 -->|failed| I4[status=failed<br/>stage=bootstrap_index_fail_disk_fail]
+
+    H -->|是| J{vectordb 路径一致?}
+    J -->|一致| K[status=indexed<br/>确认已入库]
+    J -->|不一致| L{磁盘有其他同 SHA 文件?}
+    L -->|有| M[删当前磁盘所有其他相同文件<br/>status=duplicate]
+    L -->|无| N[指向当前文件<br/>status=indexed]
+
+    C -->|file_path 为空| O[解析失败<br/>status=failed<br/>stage=bootstrap_parse_fail]
+
+    I2 --> P[处理 bootstrap 失败文件<br/>parse_failed_paths + missing_sha_paths<br/>删磁盘 + 更新审计]
+    I3 --> P
+    I4 --> P
+    O --> P
+
+    P --> Q[处理 bootstrap入库失败的文件]
+    Q --> Q1{SHA 已经在 vectordb?}
+    Q1 -->|是| Q2[status=indexed<br/>补全审计]
+    Q1 -->|否| Q3[删磁盘文件]
+    Q3 --> Q4{磁盘删除结果}
+    Q4 -->|deleted| Q5[status=failed<br/>stage=bootstrap_split_fail]
+    Q4 -->|转 tmp| Q6[status=failed<br/>stage=bootstrap_split_fail_tmp]
+    Q4 -->|failed| Q7[status=failed<br/>stage=bootstrap_split_fail_disk_fail]
+
+    Q2 --> R[清理 BM25 内存语料]
+    Q5 --> R
+    Q6 --> R
+    Q7 --> R
+```
+
+#### 三种失败的最终去向
+
+| 场景 | bootstrap 标记 | recover_startup 处理 | error_stage |
+|---|---|---|---|
+| 解析失败 | `parse_failed_paths` | 找 processing record → 删磁盘 + 审计 | `bootstrap_parse_fail` / `bootstrap_parse_fail_tmp` / `bootstrap_parse_fail_disk_fail` |
+| 缺 SHA 跳过 | `missing_sha_paths` | 同上 | `bootstrap_missing_sha` / `bootstrap_missing_sha_tmp` / `bootstrap_missing_sha_disk_fail` |
+| 分块失败 | `index_failures` | SHA 在 vectordb → 补全 `indexed`；不在 → 删磁盘 + `failed` | `bootstrap_split_fail` / `bootstrap_split_fail_tmp` / `bootstrap_split_fail_disk_fail` |
+| 补录失败 | `index_failures` | 同上 | 同上 |
+| 磁盘文件缺失 + vectordb 有向量 | — | 删 vectordb 向量 | `bootstrap_disk_missing_vector` / `bootstrap_delete_vector_fail` |
+| 磁盘文件缺失 + vectordb 也没有 | — | 直接标失败 | `bootstrap_disk_missing` |
+| 入库失败 + 磁盘删除成功 | — | 删磁盘文件 | `bootstrap_index_fail` |
+| 入库失败 + 磁盘转 tmp | — | 删磁盘文件改名 tmp | `bootstrap_index_fail_tmp` |
+| 入库失败 + 磁盘删除彻底失败 | — | 删磁盘文件 | `bootstrap_index_fail_disk_fail` |
+
+**error_stage 区分规则**：
+- `bootstrap_disk_missing`：磁盘文件不存在，vectordb 也没有向量（纯审计缺失）
+- `bootstrap_disk_missing_vector`：磁盘文件不存在，vectordb 有向量已清理
+- `bootstrap_delete_vector_fail`：尝试删 vectordb 向量但失败
+- `bootstrap_parse_fail` / `bootstrap_missing_sha` / `bootstrap_split_fail` / `bootstrap_index_fail`：磁盘删除成功（deleted）时的业务失败原因
+- `bootstrap_parse_fail_tmp` / `bootstrap_missing_sha_tmp` / `bootstrap_split_fail_tmp` / `bootstrap_index_fail_tmp`：磁盘文件转 tmp 时的业务失败原因
+- `bootstrap_parse_fail_disk_fail` / `bootstrap_missing_sha_disk_fail` / `bootstrap_split_fail_disk_fail` / `bootstrap_index_fail_disk_fail`：磁盘删除彻底失败（删除+转tmp都失败）时的业务失败原因
 
 ## 索引链路
 
@@ -488,6 +605,125 @@ split(docs)
 
    另：indexed ──▶ deleted（用户主动删除，corpus_router）
 ```
+
+#### status 值
+
+| status | 含义 | 触发 |
+|--------|------|------|
+| `processing` | 初始态，文件尚未到终态 | `create_upload_records` 批量写入 |
+| `rejected` | 校验拒绝，未写盘 | 类型/大小/内容/批次级校验失败 |
+| `failed` | 处理失败（含取消、启动恢复） | 解析失败、向量入库失败、异常、取消、启动恢复 |
+| `duplicate` | 同 SHA 已存在，复用向量 | `ingest_files` 返回 `already_indexed` |
+| `indexed` | 成功入库 | `ingest_files` 返回 `indexed` |
+| `deleted` | 用户主动删除 | `corpus_router` 删除接口 |
+
+#### error_stage 值
+
+**upload 运行时**（`upload_service.py`）：
+
+| error_stage | 含义 |
+|-------------|------|
+| `request_validation` | 批次级校验失败（文件数/总大小超限） |
+| `type_validation` | 文件类型不在白名单 |
+| `size_validation` | 文件大小超限 |
+| `content_validation` | 文件内容校验失败（魔数/格式检查） |
+| `parse` | 文件解析失败（source_manager 无法解析） |
+| `upload` | 上传处理异常（非校验类错误） |
+| `request_cancelled` | 请求被取消（CancelledError） |
+
+**bootstrap 启动恢复**（`upload_recovery_service.py`）：
+
+| error_stage | 含义 |
+|-------------|------|
+| `bootstrap_parse_fail` | 解析失败，磁盘删除成功 |
+| `bootstrap_parse_fail_tmp` | 解析失败，磁盘转 tmp |
+| `bootstrap_parse_fail_disk_fail` | 解析失败，磁盘删除彻底失败 |
+| `bootstrap_missing_sha` | 缺 SHA，磁盘删除成功 |
+| `bootstrap_missing_sha_tmp` | 缺 SHA，磁盘转 tmp |
+| `bootstrap_missing_sha_disk_fail` | 缺 SHA，磁盘删除彻底失败 |
+| `bootstrap_split_fail` | 分块失败，磁盘删除成功 |
+| `bootstrap_split_fail_tmp` | 分块失败，磁盘转 tmp |
+| `bootstrap_split_fail_disk_fail` | 分块失败，磁盘删除彻底失败 |
+| `bootstrap_index_fail` | 入库失败（SHA 不在 vectordb），磁盘删除成功 |
+| `bootstrap_index_fail_tmp` | 入库失败，磁盘转 tmp |
+| `bootstrap_index_fail_disk_fail` | 入库失败，磁盘删除彻底失败 |
+| `bootstrap_disk_missing` | 磁盘文件不存在，vectordb 也没有向量 |
+| `bootstrap_disk_missing_vector` | 磁盘文件不存在，vectordb 有向量已清理 |
+| `bootstrap_delete_vector_fail` | 尝试删 vectordb 向量但失败 |
+| `bootstrap_update_path_fail` | vectordb 路径修复失败 |
+
+**error_stage 命名规则**：
+- 无后缀：磁盘删除成功（`deleted`）
+- `_tmp` 后缀：磁盘文件转 tmp（删除失败但改名成功）
+- `_disk_fail` 后缀：磁盘删除彻底失败（删除+转tmp都失败）
+- `bootstrap_` 前缀：启动恢复阶段产生；无前缀：upload 运行时产生
+
+### ingest_files 入库流程
+
+```
+rag.ingest_files
+│
+├─ ① 文件解析 _load_documents()
+│   └─ DataSourceManager.load_files()
+│       ├─ 按扩展名分发到数据源（pdf/docx/pptx/xlsx/csv/html/md/text/image）
+│       ├─ 逐文件解析 → list[Document]
+│       └─ 单个文件解析失败 → errors（reason=empty/parse_failed）
+│
+├─ ② 按文件分组 + 文档分割
+│   ├─ docs_by_path 分组
+│   ├─ splitter.split(docs) → list[TextNode]
+│   └─ 分割失败 → skipped（reason=parse_failed）
+│
+├─ ③ Embedding 向量化
+│   └─ embedder.embed_documents(node_text) → node.embedding = vector
+│
+├─ ④ _write_files() 写入向量库
+│   └─ 对每个 (nodes, file_sha256):
+│       │
+│       └─ sha_advisory_lock(file_sha256)
+│           │
+│           └─ _write_file_if_absent()
+│               │
+│               ├─ get_by_metadata({file_sha256})
+│               │   │
+│               │   ├─ 已存在 → skipped.append({reason: "already_indexed"})
+│               │   │           return 0
+│               │   │
+│               │   └─ 不存在 ↓
+│               │
+│               ├─ 补充 metadata
+│               │
+│               ├─ vector_store.add_documents(nodes)
+│               │   │
+│               │   ├─ 成功 → indexed.append({file_sha256, chunks})
+│               │   │         new_nodes.extend(nodes)
+│               │   │         return 0
+│               │   │
+│               │   └─ 失败 → failed_count += 1
+│               │           return 1
+│               │
+│               └─ failed_count > 0 → raise VectorIngestFailure
+│
+├─ ⑤ BM25 索引重建（异步，不阻塞）
+│   └─ submit_to_pool(bm25_pool, bm25_index.build, snapshot)
+│
+└─ 返回 {"indexed": [...], "skipped": [...]}
+    │
+    └─ UploadService 判定状态:
+        ├─ file_sha256 in indexed → status=indexed 
+        ├─ reason=already_indexed → 删当前磁盘文件 → status=duplicate 
+        ├─ reason=empty/parse_failed → 删磁盘文件 → status=failed 
+        └─ 异常/取消 → 删向量 + 删磁盘文件 → status=failed 
+```
+
+#### 失败类型对照表
+
+| 失败阶段 | 记录位置 | reason / error_stage | 最终 status |
+|---------|---------|---------------------|------------|
+| 文件解析失败 | `skipped` 列表 | `reason=empty` 或 `parse_failed` | failed |
+| 文档分割失败 | `skipped` 列表 | `reason=parse_failed` | failed |
+| 向量库写入失败 | 不记录 skipped，只累计 `failed_count` | 无 reason，抛 `VectorIngestFailure` → `error_stage=upload` | failed |
+| SHA 已存在 | `skipped` 列表 | `reason=already_indexed` | duplicate |
 
 ## Embedding 服务（embedding/）
 

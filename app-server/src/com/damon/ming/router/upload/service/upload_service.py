@@ -1,5 +1,4 @@
 # app-server/src/com/damon/ming/router/upload/service/upload_service.py
-from __future__ import annotations
 
 import asyncio
 from pathlib import Path
@@ -18,6 +17,10 @@ from src.com.damon.ming.router.upload.service.file_validator import (
 )
 from src.com.damon.ming.router.upload.service.upload_file_storage import (
     UploadFileStorage,
+)
+from src.com.damon.ming.router.upload.store.upload_enums import (
+    UploadErrorStage,
+    UploadStatus,
 )
 from src.com.damon.ming.router.upload.store.upload_store import (
     FileOwnership,
@@ -180,7 +183,7 @@ async def _prepare_batch_contexts(
                 "file_size": str(file_size or 0),
                 "user_id": user_id,
                 "device_id": device_id[:64] if device_id else "",
-                "status": "processing",
+                "status": UploadStatus.PROCESSING.value,
             }
         )
     await run_in_pool(get_database_pool(), create_upload_records, audit_rows)
@@ -195,13 +198,23 @@ async def _validate_batch(contexts: list[dict], upload_config) -> None:
             max_files=str(upload_config.max_files_per_request),
             actual=str(len(contexts)),
         )
-        await _finish_many(contexts, "rejected", "request_validation", message)
+        await _finish_many(
+            contexts,
+            UploadStatus.REJECTED,
+            UploadErrorStage.REQUEST_VALIDATION,
+            message,
+        )
         raise ValueError(message)
 
     file_sizes = [ctx["file_size"] for ctx in contexts]
     if any(size is None for size in file_sizes):
         message = "无法确认上传文件总大小"
-        await _finish_many(contexts, "rejected", "request_validation", message)
+        await _finish_many(
+            contexts,
+            UploadStatus.REJECTED,
+            UploadErrorStage.REQUEST_VALIDATION,
+            message,
+        )
         raise ValueError(message)
 
     total_size = sum(file_sizes)
@@ -210,7 +223,12 @@ async def _validate_batch(contexts: list[dict], upload_config) -> None:
             I18nKey.UPLOAD_TOTAL_SIZE_EXCEEDED,
             max_mb=str(upload_config.max_total_upload_size // MIB),
         )
-        await _finish_many(contexts, "rejected", "request_validation", message)
+        await _finish_many(
+            contexts,
+            UploadStatus.REJECTED,
+            UploadErrorStage.REQUEST_VALIDATION,
+            message,
+        )
         raise ValueError(message)
 
 
@@ -247,7 +265,12 @@ async def _process_single_file(
                 suffix=suffix or t(I18nKey.UPLOAD_NO_EXTENSION),
                 allowed=", ".join(allowed_exts),
             )
-            await _finish_audit(file_id, "rejected", "type_validation", message)
+            await _finish_audit(
+                file_id,
+                UploadStatus.REJECTED,
+                UploadErrorStage.TYPE_VALIDATION,
+                message,
+            )
             return "failed", {
                 "filename": file_name,
                 "file_size": file_size or 0,
@@ -261,7 +284,12 @@ async def _process_single_file(
                 I18nKey.UPLOAD_SIZE_EXCEEDED,
                 max_mb=str(max_size // MIB),
             )
-            await _finish_audit(file_id, "rejected", "size_validation", message)
+            await _finish_audit(
+                file_id,
+                UploadStatus.REJECTED,
+                UploadErrorStage.SIZE_VALIDATION,
+                message,
+            )
             return "failed", {
                 "filename": file_name,
                 "file_size": file_size,
@@ -281,7 +309,12 @@ async def _process_single_file(
             validate_upload_content(suffix, content)
         except ValueError:
             message = t(I18nKey.UPLOAD_CONTENT_INVALID)
-            await _finish_audit(file_id, "rejected", "content_validation", message)
+            await _finish_audit(
+                file_id,
+                UploadStatus.REJECTED,
+                UploadErrorStage.CONTENT_VALIDATION,
+                message,
+            )
             return "failed", {
                 "filename": file_name,
                 "file_size": file_size,
@@ -337,7 +370,7 @@ async def _process_single_file(
             vector_written = True
             await _finish_audit(
                 file_id,
-                "indexed",
+                UploadStatus.INDEXED,
                 file_sha256=file_sha256,
                 file_path=resolved_path,
             )
@@ -352,8 +385,8 @@ async def _process_single_file(
                     try:
                         await _finish_audit(
                             file_id,
-                            "failed",
-                            "parse",
+                            UploadStatus.FAILED,
+                            UploadErrorStage.PARSE,
                             message,
                             file_sha256=file_sha256,
                             file_path=resolved_path,
@@ -400,7 +433,7 @@ async def _process_single_file(
 
             await _finish_audit(
                 file_id,
-                "duplicate",
+                UploadStatus.DUPLICATE,
                 file_sha256=file_sha256,
                 file_path=audit_path,
             )
@@ -425,7 +458,9 @@ async def _process_single_file(
                 delete_vectors=ingest_started,
             )
         if rollback_ok:
-            await _finish_audit_after_cancel(file_id, "cancelled", "request_cancelled")
+            await _finish_audit_after_cancel(
+                file_id, "cancelled", UploadErrorStage.REQUEST_CANCELLED
+            )
         else:
             logger.error(
                 "取消上传补偿未完成，保留 processing 审计状态 | id=%s",
@@ -462,7 +497,9 @@ async def _process_single_file(
         )
         if rollback_ok and not audit_write_failed:
             try:
-                await _finish_audit(file_id, "failed", "upload", str(exc))
+                await _finish_audit(
+                    file_id, UploadStatus.FAILED, UploadErrorStage.UPLOAD, str(exc)
+                )
             except Exception:
                 # 保留 processing，表示终态审计未能落库，便于结合日志排查。
                 logger.exception(
@@ -498,8 +535,8 @@ async def _update_audit(file_id: str, **kwargs) -> None:
 
 async def _finish_audit(
     file_id: str,
-    status: str,
-    error_stage: str | None = None,
+    status: UploadStatus,
+    error_stage: UploadErrorStage | str | None = None,
     error_msg: str | None = None,
     *,
     file_sha256: str | None = None,
@@ -522,17 +559,22 @@ async def _finish_audit(
 
 
 async def _finish_many(
-    contexts: list[dict], status: str, error_stage: str, error_msg: str
+    contexts: list[dict],
+    status: UploadStatus,
+    error_stage: UploadErrorStage,
+    error_msg: str,
 ) -> None:
     for ctx in contexts:
         await _finish_audit(ctx["file_id"], status, error_stage, error_msg)
 
 
 async def _finish_audit_after_cancel(
-    file_id: str, error_msg: str, error_stage: str
+    file_id: str, error_msg: str, error_stage: UploadErrorStage
 ) -> None:
     try:
-        await asyncio.shield(_finish_audit(file_id, "failed", error_stage, error_msg))
+        await asyncio.shield(
+            _finish_audit(file_id, UploadStatus.FAILED, error_stage, error_msg)
+        )
     except Exception:
         logger.exception("取消上传后更新审计状态失败 | file_id=%s", file_id[:16])
 

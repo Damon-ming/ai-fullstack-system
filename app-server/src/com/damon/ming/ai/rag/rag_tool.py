@@ -241,6 +241,10 @@ class RagChoreographer:
         """按上传文件 ID 删除向量节点，并同步 BM25 语料。"""
         return self._knowledge_index_service.delete_by_id(file_id)
 
+    def delete_by_sha(self, file_sha256: str) -> int:
+        """按 SHA 删除向量节点并同步 BM25 语料。"""
+        return self._knowledge_index_service.delete_by_sha(file_sha256)
+
     def update_file_path_by_sha(self, file_sha256: str, file_path: str | None) -> int:
         """修复或移除同 SHA 文件的索引来源路径。"""
         return self._knowledge_index_service.update_file_path_by_sha(
@@ -262,6 +266,14 @@ class RagChoreographer:
     def get_startup_discovered_file_paths(self) -> set[str]:
         """读取启动扫描发现的文件路径。"""
         return self._knowledge_index_service.startup_discovered_file_paths
+
+    def get_startup_parse_failed_paths(self) -> set[str]:
+        """读取启动扫描中解析失败的文件路径。"""
+        return self._knowledge_index_service.startup_parse_failed_paths
+
+    def get_startup_missing_sha_paths(self) -> set[str]:
+        """读取启动扫描中缺少 SHA 的文件路径。"""
+        return self._knowledge_index_service.startup_missing_sha_paths
 
     def remove_source_paths(self, file_paths: set[str]) -> int:
         """从内存节点和 BM25 语料中移除指定来源路径。"""
