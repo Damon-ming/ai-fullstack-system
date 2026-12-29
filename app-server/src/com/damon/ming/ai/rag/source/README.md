@@ -199,3 +199,50 @@ workbook.sheetnames = ["Sheet1", "Sheet2", "Sheet3"]
 | 空值处理 | `keep_default_na=False` 保留原始字符串 | `_cell_to_text(None)=""` + `_trim_trailing_empty` 去尾部空 |
 | 特有 metadata | 无 | `SHEET_NAME` + `SOURCE_CONTEXT="工作表 xxx"` |
 | 统计 | `total_rows` | `total_rows` + `total_sheets` |
+
+
+# TXT 数据源完整流程
+
+文件：`text_data_source.py`，引擎名 `"text"`，扩展名由 `text_source.extensions` 配置（Markdown 走独立的 `markdown_data_source.py`）。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+
+```
+TXT 文件
+  │
+  ▼
+LocalTextDataSource.load_files(file_paths)         
+  │  
+  ▼
+_process_single_file(file_path)
+  │
+  ├─ _get_file_sha256(file_path)
+  │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底
+  │
+  ├─ _read_text(file_path)
+  │     └─ open(file_path, "rb").read()
+  │           → decode_text(data)                  
+  │                UTF-8 → GB18030 顺序尝试
+  │                全部失败 → ValueError（冒泡到 load_files → parse_failed）
+  │
+  ├─ text_stripped = text.strip()
+  │     └─ 为空 → warning "空文件"，return []      ← base 记 reason="empty"
+  │
+  ├─ line_start 计算
+  │     └─ text[: len(text) - len(text.lstrip())].count("\n") + 1
+  │           即：文件开头空白（含空行）占的行数 + 1
+  │           用途：Document.text 是 strip 后的，LINE_START 仍指向原文件行号
+  │
+  └─ Document(text=text_stripped, metadata={
+         FILE_NAME:      file_name,
+         FILE_PATH:      file_path,
+         FILE_SHA256:    file_sha256,
+         SOURCE_REF_ID:  = file_sha256,
+         PAGE:           1,        ← 固定：TXT 不分页
+         TOTAL_PAGES:    1,        ← 固定，无需像 CSV/XLSX 那样回填
+         LINE_START:     line_start,
+       })
+  │
+  └─ return [Document]   ← 每个文件恒为 1 个 Document）
+  │
+  ▼
+SourceLoadResult { documents: N 个 Document, errors: [...] }
+```
