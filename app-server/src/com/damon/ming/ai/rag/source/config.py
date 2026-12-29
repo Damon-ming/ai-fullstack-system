@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/ai/rag/source/config.py
 """Validated configuration contract for RAG data sources."""
 
 from pydantic import BaseModel, ConfigDict
