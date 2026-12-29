@@ -299,61 +299,6 @@ ThreadPoolManager（进程单例）
 ## RAG 流水线
 
 RAG 检索与索引的完整流程见 [`ai/README.md`](src/com/damon/ming/ai/README.md)：
-文档分块层级、章节重构（SectionReconstructor）、混合检索/重排/上下文构造、
-索引入库链路、RAG 线程池与 `modules/*.yaml` 模块配置。
-
-主链路概览：
-
-```
-用户查询 → 输入校验（query_max_chars）→ 护栏检测（guardrail，fail-open）
-  → 混合检索（dense pgvector + sparse BM25 → oversample → section 级去重）
-  → 章节重构（同 section_id 的 chunk 归并为完整章节）
-  → rerank 重排（top_k=5）
-  → 上下文构造（context_max_tokens=2048，超限走全局摘要/截断）
-  → LLM 推理（InferenceRouter.stream → model-gateway → vLLM）
-  → SSE delta 事件流 / 非流式响应
-```
-
-检索在 `rag_sem` 并发槽内执行，总预算 `execution_timeout=120s`；参考资料标签与
-system prompt 分离，防模板注入。
-
-### 参考引用构建（reference/）
-
-`ReferenceBuilder`（`ai/rag/reference/`）在重排之后、上下文拼接之前运行：它不解析文件，
-只把 `ranked_nodes`（top_k=5）经 `(file_sha256, section_id)` 回查到 raw hit 的 metadata，
-按扩展名把定位字段翻译成 `RagReference`（`type` ∈ `page`/`row`/`slide`/`heading`/`line`）。
-
-```mermaid
-flowchart TD
-    RN["ranked_nodes (top_k=5)"] --> KEY["metadata: file_sha256 + section_id"]
-    KEY --> HIT["hit = hits_by_section[(sha256, section_id)]<br/>取 hit.metadata"]
-    HIT --> EXT["file_name → extract 扩展名"]
-    EXT --> ENG{"source_engine"}
-
-    ENG -->|pdf / doc| P["type=page<br/>start = PAGE_START or PAGE"]
-    ENG -->|csv / xlsx| R["type=row<br/>start = ROW_START<br/>xlsx 附 SHEET_NAME"]
-    ENG -->|pptx| S["type=slide<br/>start = SLIDE_INDEX"]
-    ENG -->|md / html| H["type=heading<br/>path = HEADING_PATH"]
-    ENG -->|text| L["type=line<br/>start = LINE_START"]
-
-    P & R & S & H & L --> LOC["RagReferenceLocation"]
-    ENG -.->|字段缺失/类型不符| NOL["location = None"]
-
-    LOC & NOL --> SNIP["snippet = hit.text 截取前40字符"]
-    SNIP --> REF["RagReference<br/>file_id / file_name / location / snippet"]
-```
-
-定位字段（`page_start`/`row_start`/`slide_index`/`heading_path`/`line_start`）在入库阶段
-由 source + spliter 写入 chunk metadata，检索与重排原样透传；字段缺失或类型不符时
-`location` 为 `None`，引用仍保留 `file_name` 与 `snippet`。
-
-## 摘要服务（SummaryService）
-
-摘要服务把超长文本压缩到模型窗口可接受的范围，供 RAG 上下文构造（`compress_context`）
-和文件综合摘要（`run_summary`）复用。完整流程（二分查找输出预算、单层分段摘要、
-并发分段调用、最终汇总、失败策略）见
-[`ai/rag/README.md` → 摘要压缩](src/com/damon/ming/ai/rag/README.md)；
-实现在 `ai/summary/`（`summary_service.py`），参数在 `config/ai/summary-config.yaml`。
 
 ## 加密协议
 

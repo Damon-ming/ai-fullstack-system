@@ -33,17 +33,20 @@ RAG 全流程实现，`rag_tool.py` 中的 `RagChoreographer` 是进程级单例
    ├── rerank 重排（rerank 池，top_k=5）
    │
    ▼
-[Phase 3] 上下文构造（context_max_tokens=2048 预算，超限走全局摘要/截断）
+[Phase 3] 参考引用构建（reference/：ranked_nodes → RagReference 定位信息）
+   │
+   ▼
+[Phase 4] 上下文构造（context_max_tokens=2048 预算，超限走全局摘要/截断）
    │ system prompt（纯净指令）+ user message（参考资料 + 问题）
    │ 参考资料标签与系统 prompt 分离，防模板注入
    ▼
-[Phase 4] LLM 推理（InferenceRouter.stream → model-gateway → vLLM）
+[Phase 5] LLM 推理（InferenceRouter.stream → model-gateway → vLLM）
    │ 逐 token 输出，reasoning / content 分离（StreamToken.type）
    ▼
 响应组装（SSE delta 事件流 / 非流式完整响应）
 ```
 
-> Phase 0/1/4 在路由层与 `rag_tool.py` 之外；`build_rag_context` 覆盖 Phase 2 的检索、重构、重排、拼接与超限摘要（Phase 3 的预算内部分）。
+> Phase 0/1/5 在路由层与 `rag_tool.py` 之外；`build_rag_context` 覆盖 Phase 2 的检索、重构、重排，以及 Phase 3 的引用构建和 Phase 4 的拼接与超限摘要（预算内部分）。
 
 ### Hybrid 融合编排（retriever/）
 
@@ -195,9 +198,43 @@ reconstruct_sections_to_nodes(vector_store, hit_nodes)
 
 切换引擎只需改 `rerank.yaml` 的 `active_role`（或给 role 换 `engine`），代码零改动——这就是注册表 + params 注入设计的目的。
 
+### 参考引用构建（reference/）
+
+`ReferenceBuilder`（`reference/`）在 rerank 之后、`merge_nodes_to_text` 拼接之前运行：
+它不解析文件，只把 `ranked_nodes`（top_k=5）的 `(file_sha256, section_id)` 回查到
+raw hit 的 metadata，按扩展名把定位字段翻译成 `RagReference`，随 `RagContext` 返回给路由层。
+
+```mermaid
+flowchart TD
+    RN["ranked_nodes (top_k=5)"] --> KEY["metadata: file_sha256 + section_id"]
+    KEY --> HIT["hit = hits_by_section[(sha256, section_id)]<br/>取 hit.metadata"]
+    HIT --> EXT["file_name → extract 扩展名"]
+    EXT --> ENG{"source_engine"}
+
+    ENG -->|pdf / doc| P["type=page<br/>start = PAGE_START or PAGE"]
+    ENG -->|csv / xlsx| R["type=row<br/>start = ROW_START<br/>xlsx 附 SHEET_NAME"]
+    ENG -->|pptx| S["type=slide<br/>start = SLIDE_INDEX"]
+    ENG -->|md / html| H["type=heading<br/>path = HEADING_PATH"]
+    ENG -->|text| L["type=line<br/>start = LINE_START"]
+
+    P & R & S & H & L --> LOC["RagReferenceLocation"]
+    ENG -.->|字段缺失/类型不符| NOL["location = None"]
+
+    LOC & NOL --> SNIP["snippet = hit.text 截取前40字符"]
+    SNIP --> REF["RagReference<br/>file_id / file_name / location / snippet"]
+```
+
+- `hits_by_section` 在遍历 `raw_nodes` 时构建，同 `(file_sha256, section_id)` 多个 chunk
+  只保留 score 最高的 hit——引用坐标取 chunk 级 metadata（`page_start`/`row_start`/
+  `slide_index`/`heading_path`/`line_start`），而非合并后 section node 的白名单子集。
+- 扩展名 → `source_engine` 的映射由 `source_manager.get_extension_engine_map()`
+  （`source.yaml`）注入；不在映射中的文件在建表阶段已被过滤，不产生引用。
+- 定位字段缺失或类型不符（如非正整数页码、空标题路径）时 `location=None`，
+  引用仍保留 `file_name` 与 `snippet`。
+
 ## 摘要压缩（SummaryService）
 
-`SummaryService` 实现在独立模块 `ai/summary/`（`summary_service.py`），RAG 超限压缩（`compress_context`）与文件综合摘要（`run_summary`）共用。检索链路 Phase 3 在 `context_max_tokens` 超限时调用它。
+`SummaryService` 实现在独立模块 `ai/summary/`（`summary_service.py`），RAG 超限压缩（`compress_context`）与文件综合摘要（`run_summary`）共用。检索链路 Phase 4 在 `context_max_tokens` 超限时调用它。
 
 摘要服务负责把超长文本压缩到模型窗口可接受的范围。对外提供两个入口：
 
