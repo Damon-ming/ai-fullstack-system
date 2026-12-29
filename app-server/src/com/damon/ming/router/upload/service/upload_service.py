@@ -1,6 +1,7 @@
 # app-server/src/com/damon/ming/router/upload/service/upload_service.py
 
 import asyncio
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -255,8 +256,7 @@ async def _process_single_file(
     file_path: Path | None = None
     ingest_started = False
     vector_written = False
-    repaired_old_path: str | None = None
-    path_repair_attempted = False
+    repair = _DuplicatePathRepair()
 
     try:
         if not upload_config.is_type_allowed(suffix):
@@ -409,28 +409,14 @@ async def _process_single_file(
                     "error": message,
                 }
 
-            existing_path = skipped.get("existing_file_path")
-            stored_path = skipped.get("stored_file_path")
-            if existing_path and Path(existing_path).is_file():
-                if not UploadFileStorage.remove_file(
-                    file_path
-                ) and not UploadFileStorage.move_to_temporary(file_path):
-                    raise OSError("无法清理重复上传的磁盘文件")
-                audit_path = existing_path
-            else:
-                # 同 SHA 的向量仍在，但原文件路径已失效；复用现有向量并修复来源路径。
-                repaired_old_path = stored_path
-                path_repair_attempted = True
-                repaired = await run_in_pool(
-                    get_database_pool(),
-                    rag.update_file_path_by_sha,
-                    file_sha256,
-                    resolved_path,
-                )
-                if repaired == 0:
-                    raise RuntimeError("未找到可修复路径的向量记录")
-                audit_path = resolved_path
-
+            audit_path = await _resolve_duplicate_upload(
+                rag,
+                file_sha256=file_sha256,
+                resolved_path=resolved_path,
+                file_path=file_path,
+                skipped=skipped,
+                repair=repair,
+            )
             await _finish_audit(
                 file_id,
                 UploadStatus.DUPLICATE,
@@ -446,9 +432,9 @@ async def _process_single_file(
         raise RuntimeError(t(I18nKey.UPLOAD_VECTOR_DB_ERROR))
 
     except asyncio.CancelledError:
-        if path_repair_attempted:
+        if repair.attempted:
             rollback_ok = await _restore_duplicate_path(
-                rag, file_sha256, repaired_old_path, file_path
+                rag, file_sha256, repair.old_path, file_path
             )
         else:
             rollback_ok = _rollback_file(
@@ -470,9 +456,9 @@ async def _process_single_file(
 
     except Exception as exc:
         audit_write_failed = isinstance(exc, AuditUpdateFailure)
-        if path_repair_attempted:
+        if repair.attempted:
             rollback_ok = await _restore_duplicate_path(
-                rag, file_sha256, repaired_old_path, file_path
+                rag, file_sha256, repair.old_path, file_path
             )
         else:
             should_delete_vectors = vector_written
@@ -519,6 +505,55 @@ async def _process_single_file(
             # the response contains only a localized safe message.
             "error": t(I18nKey.UPLOAD_PROCESS_FAILED),
         }
+
+
+@dataclass
+class _DuplicatePathRepair:
+    """重复文件向量路径修复状态。
+
+    ``_resolve_duplicate_upload`` 在发起修复前回写，``_process_single_file``
+    的取消/异常补偿据此决定是否需要恢复原路径；helper 内部抛异常时状态仍可读。
+    """
+
+    attempted: bool = False
+    old_path: str | None = None
+
+
+async def _resolve_duplicate_upload(
+    rag: RagChoreographer,
+    *,
+    file_sha256: str,
+    resolved_path: str,
+    file_path: Path | None,
+    skipped: dict,
+    repair: _DuplicatePathRepair,
+) -> str:
+    """处理 already_indexed 跳过项，返回审计应记录的 file_path。
+
+    磁盘上仍有同 SHA 原文件时删除本次重复文件；原文件路径已失效时复用现有
+    向量，并把来源路径修复为本次上传路径。路径修复一旦发起即写入 ``repair``。
+    """
+    existing_path = skipped.get("existing_file_path")
+    stored_path = skipped.get("stored_file_path")
+    if existing_path and Path(existing_path).is_file():
+        if not UploadFileStorage.remove_file(
+            file_path
+        ) and not UploadFileStorage.move_to_temporary(file_path):
+            raise OSError("无法清理重复上传的磁盘文件")
+        return existing_path
+
+    # 同 SHA 的向量仍在，但原文件路径已失效；复用现有向量并修复来源路径。
+    repair.attempted = True
+    repair.old_path = stored_path
+    repaired = await run_in_pool(
+        get_database_pool(),
+        rag.update_file_path_by_sha,
+        file_sha256,
+        resolved_path,
+    )
+    if repaired == 0:
+        raise RuntimeError("未找到可修复路径的向量记录")
+    return resolved_path
 
 
 # ---------------------------------------------------------------------------
