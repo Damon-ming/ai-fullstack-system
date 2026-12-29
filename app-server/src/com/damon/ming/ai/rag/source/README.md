@@ -246,3 +246,57 @@ _process_single_file(file_path)
   ▼
 SourceLoadResult { documents: N 个 Document, errors: [...] }
 ```
+
+
+# Markdown 数据源完整流程
+
+文件：`markdown_data_source.py`，引擎名 `"md"`，扩展名固定 `.md`（`_extensions` 类属性）。纯同步实现，标题层级切章节、`header_path` 生成和 token 切分统一由下游 splitter 负责。
+
+```
+Markdown 文件（.md）
+  │
+  ▼
+LocalMarkdownDataSource.load_files(file_paths)     
+  │  
+  ▼
+_process_single_file(file_path)
+  │
+  ├─ file_name = os.path.basename(file_path)
+  │
+  ├─ _get_file_sha256(file_path)
+  │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底
+  │
+  ├─ _read_text(file_path)
+  │     └─ open(file_path, "rb").read()
+  │           → decode_text(data)                  
+  │                UTF-8 → GB18030 顺序尝试
+  │                全部失败 → ValueError（冒泡到 load_files → parse_failed）
+  │
+  ├─ text_stripped = text.strip()
+  │     └─ 为空 → warning "空文件"，return []      ← base 记 reason="empty"
+  │
+  └─ Document(text=text_stripped, metadata={
+         FILE_NAME:      file_name,
+         FILE_PATH:      file_path,
+         FILE_SHA256:    file_sha256,
+         SOURCE_REF_ID:  = file_sha256,
+         PAGE:           1,        ← 固定：MD 不分页
+         TOTAL_PAGES:    1,        ← 固定，无需回填
+       })
+  │     ↑ 与 TXT 的唯一差异：没有 LINE_START
+  │       MD 章节定位由下游 splitter 按标题层级生成 header_path，
+  │       不需要源文件行号
+  │
+  └─ return [Document]   ← 每个文件恒为 1 个 Document，无预分块
+  │
+  ▼
+SourceLoadResult { documents: N 个 Document, errors: [...] }
+```
+
+### 与 TXT 的核心差异
+
+| 维度 | MD | TXT |
+| --- | --- | --- |
+| 引擎 / 扩展名 | `"md"`，固定 `.md`（`_extensions` 类属性） | `"text"`，扩展名由 `text_source.extensions` 配置注入构造函数 |
+| 行号定位 | 无 `LINE_START`——章节定位靠 splitter 的 `header_path` | 有 `LINE_START`（前导空行换算），定位原文件行号 |
+| 其余流程 | 完全一致（解码、strip、空文件、单 Document、metadata） | 同左 |
