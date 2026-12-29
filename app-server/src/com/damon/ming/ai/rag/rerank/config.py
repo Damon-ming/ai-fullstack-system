@@ -1,3 +1,4 @@
+# app-server/src/com/damon/ming/ai/rag/rerank/config.py
 """Reranker configuration owned and validated by the rerank module."""
 
 from __future__ import annotations

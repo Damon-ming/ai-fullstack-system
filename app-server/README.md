@@ -317,6 +317,36 @@ RAG 检索与索引的完整流程见 [`ai/README.md`](src/com/damon/ming/ai/REA
 检索在 `rag_sem` 并发槽内执行，总预算 `execution_timeout=120s`；参考资料标签与
 system prompt 分离，防模板注入。
 
+### 参考引用构建（reference/）
+
+`ReferenceBuilder`（`ai/rag/reference/`）在重排之后、上下文拼接之前运行：它不解析文件，
+只把 `ranked_nodes`（top_k=5）经 `(file_sha256, section_id)` 回查到 raw hit 的 metadata，
+按扩展名把定位字段翻译成 `RagReference`（`type` ∈ `page`/`row`/`slide`/`heading`/`line`）。
+
+```mermaid
+flowchart TD
+    RN["ranked_nodes (top_k=5)"] --> KEY["metadata: file_sha256 + section_id"]
+    KEY --> HIT["hit = hits_by_section[(sha256, section_id)]<br/>取 hit.metadata"]
+    HIT --> EXT["file_name → extract 扩展名"]
+    EXT --> ENG{"source_engine"}
+
+    ENG -->|pdf / doc| P["type=page<br/>start = PAGE_START or PAGE"]
+    ENG -->|csv / xlsx| R["type=row<br/>start = ROW_START<br/>xlsx 附 SHEET_NAME"]
+    ENG -->|pptx| S["type=slide<br/>start = SLIDE_INDEX"]
+    ENG -->|md / html| H["type=heading<br/>path = HEADING_PATH"]
+    ENG -->|text| L["type=line<br/>start = LINE_START"]
+
+    P & R & S & H & L --> LOC["RagReferenceLocation"]
+    ENG -.->|字段缺失/类型不符| NOL["location = None"]
+
+    LOC & NOL --> SNIP["snippet = hit.text 截取前40字符"]
+    SNIP --> REF["RagReference<br/>file_id / file_name / location / snippet"]
+```
+
+定位字段（`page_start`/`row_start`/`slide_index`/`heading_path`/`line_start`）在入库阶段
+由 source + spliter 写入 chunk metadata，检索与重排原样透传；字段缺失或类型不符时
+`location` 为 `None`，引用仍保留 `file_name` 与 `snippet`。
+
 ## 摘要服务（SummaryService）
 
 摘要服务把超长文本压缩到模型窗口可接受的范围，供 RAG 上下文构造（`compress_context`）
