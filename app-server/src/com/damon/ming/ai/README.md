@@ -4,7 +4,10 @@ RAG 全流程实现，`rag_tool.py` 中的 `RagChoreographer` 是进程级单例
 对外入口：
 
 - **检索问答**：`build_rag_context(query, ...)` → 返回 `RagContext`（参考文本 + 引用），供路由层组装 SSE/非流式响应。
-- **索引入库**：`ingest_files` / `delete_by_id` 等透传给内部 `KnowledgeIndexService`，vector DB 写入、删除和索引对账都在这一层。
+- **索引入库**：`rag.index` property 直接暴露内部 `KnowledgeIndexService`，向量/BM25 写入、删除和索引对账都在这一层；
+- **文档加载**：`load_source_files` 在 document 池中按数据源配置解析指定文件（摘要等旁路使用）。
+
+> 摘要压缩（`ai/summary/`）和摘要分词器是被 RAG 复用的独立模块，在本文档中说明其在检索链路中的角色；实现细节以 `ai/summary/` 为准。
 
 线程模型：全局线程预算由 `app/config/thread` 控制，RAG 内部命名池分配由 `rag-runtime.yaml` 的 `modules/thread_pools.yaml` 控制；异步 AI 函数（如 `SummaryService.compress_context`）直接调用，取消由 `asyncio.CancelledError` 穿透所有 await 层。
 
@@ -232,9 +235,9 @@ flowchart TD
 - 定位字段缺失或类型不符（如非正整数页码、空标题路径）时 `location=None`，
   引用仍保留 `file_name` 与 `snippet`。
 
-## 摘要压缩（SummaryService）
+### 摘要压缩（SummaryService）
 
-`SummaryService` 实现在独立模块 `ai/summary/`（`summary_service.py`），RAG 超限压缩（`compress_context`）与文件综合摘要（`run_summary`）共用。检索链路 Phase 4 在 `context_max_tokens` 超限时调用它。
+检索链路 Phase 4 在 `context_max_tokens` 超限时调用摘要服务。`SummaryService` 实现在独立模块 `ai/summary/`（`summary_service.py`），RAG 超限压缩（`compress_context`）与文件综合摘要（`run_summary`）共用。
 
 摘要服务负责把超长文本压缩到模型窗口可接受的范围。对外提供两个入口：
 
@@ -243,9 +246,9 @@ flowchart TD
 | `run_summary` | 生成一段摘要 | 必过最终 LLM，输出连贯文字 |
 | `compress_context` | 压缩上下文 | 跳过最终 LLM，直接返回拼接文本 |
 
-### 流程说明
+#### 流程说明
 
-#### 整体流程
+##### 整体流程
 
 ```
 摘要(text, request_output_tokens)
@@ -307,7 +310,7 @@ flowchart TD
                  └─ 结果 > max_output_tokens → 截断到 max_output_tokens + warning 日志
 ```
 
-### 图形流程图
+#### 图形流程图
 
 ```mermaid
 flowchart TD
@@ -346,7 +349,7 @@ flowchart TD
     AD --> AC
 ```
 
-### 关键参数
+#### 关键参数
 
 | 参数 | 配置位置 | 说明 |
 |------|---------|------|
@@ -356,7 +359,7 @@ flowchart TD
 | `context_overlap_ratio` | `summary-config.yaml` → `pipeline.context_overlap_ratio` | 分段上下文重叠比例，默认 0.1 |
 | `max_summary_token` | `summary-config.yaml` → `max_summary_token` | 文件摘要的 request_output_tokens，默认 512 |
 
-### 失败策略
+#### 失败策略
 
 - **LLM 调用失败** → 直接抛异常，不做截断兜底
 - **窗口不足**（`_fit_output_budget` 返回 `None`）→ 抛 `ValueError`
@@ -365,9 +368,11 @@ flowchart TD
 
 ## 索引链路（入库）
 
-### 文档分块层级
+### 文档分块（StructuredDocumentSplitter）
 
-分块产出的是三级结构：**文件 → 逻辑单元 → section → chunk**。先确定「逻辑单元」边界，再在单元内按标题切 section，最后把超长 section 切成 chunk：
+入库侧把 source 解析出的「按页 Document 列表」切成带 metadata 的 TextNode chunk，产出三级结构：**文件 → 逻辑单元 → section → chunk**。先确定「逻辑单元」边界，再在单元内按标题切 section，最后把超长 section 切成 chunk。
+
+层级总览：
 
 ```mermaid
 flowchart TD
@@ -397,9 +402,7 @@ flowchart TD
 
 两个 chunk 数上限按逻辑单元类型取值（`spliter.py`）：带 `SECTION_GROUP` 的单元用 `max_chunks_per_grouped_section`（当前 2），纯标题章节用 `max_chunks_per_heading_section`（当前 5）；`chunk_token_size`（768）与 `chunk_overlap`（60）控制粒度，配置在 `config/ai/rag/modules/splitter.yaml`。
 
-### 文档分块（StructuredDocumentSplitter）
-
-入库侧把 source 解析出的「按页 Document 列表」切成带 metadata 的 TextNode chunk。实现在 `spliter/`（`spliter.py` + `table_splitter.py`），纯同步实现、不感知线程池；调用方通过 document_pool 提交执行——增量入库在 `corpus/index_service.py`（`ingest_files` 按文件粒度调 `split`），启动对账在 `corpus/bootstrap.py`（按 file_sha256 分组调 `split`）。
+实现位于 `spliter/`（`spliter.py` + `table_splitter.py`），纯同步实现、不感知线程池；调用方通过 document_pool 提交执行——增量入库在 `corpus/index_service.py`（`ingest_files` 按文件粒度调 `split`），启动对账在 `corpus/bootstrap.py`（按 file_sha256 分组调 `split`）。
 
 ```
 split(docs)
@@ -585,8 +588,6 @@ flowchart TD
 - `bootstrap_parse_fail_tmp` / `bootstrap_missing_sha_tmp` / `bootstrap_split_fail_tmp` / `bootstrap_index_fail_tmp`：磁盘文件转 tmp 时的业务失败原因
 - `bootstrap_parse_fail_disk_fail` / `bootstrap_missing_sha_disk_fail` / `bootstrap_split_fail_disk_fail` / `bootstrap_index_fail_disk_fail`：磁盘删除彻底失败（删除+转tmp都失败）时的业务失败原因
 
-## 索引链路
-
 ### 上传审计状态机（upload_records）
 
 ```
@@ -661,7 +662,7 @@ flowchart TD
 ### ingest_files 入库流程
 
 ```
-rag.ingest_files
+rag.index.ingest_files
 │
 ├─ ① 文件解析 _load_documents()
 │   └─ DataSourceManager.load_files()
@@ -775,8 +776,17 @@ embedding 模块只负责「文本 → 向量」，不感知检索、分块、�
 
 ## 线程池
 
-<!-- 待补充：RagThreadPools 的 retrieval / document / rerank / vision / bm25
-     五个命名池分工与预算来源 -->
+RAG 不自建线程池：`RagThreadPools`（`thread_pools/`）在 `AppInitializer` 授权的 RAG `ThreadPoolGroup` 资源组内，按 `modules/thread_pools.yaml` 的 worker 数创建 5 个命名池，组件通过 `get_*_pool()` 获取：
+
+| 池 | worker | 承载任务 | 主要使用方 |
+|---|---|---|---|
+| `retrieval` | 4 | 检索 IO 与章节回库查询 | HybridRetriever、SectionReconstructor |
+| `document` | 8 | 文档解析、分块、embedding、向量写入 | DataSourceManager、StructuredDocumentSplitter、KnowledgeIndexService |
+| `rerank` | 2 | rerank 打分（独立池，避免长耗时占用 retrieval） | `build_rag_context` |
+| `vision` | 4 | 文档内嵌图片的 VLM 描述并发（OCR 仍串行） | DataSourceManager → 各文档数据源 |
+| `bm25` | 1 | BM25 全量重建（串行，按提交顺序替换索引；BM25 查询走 retrieval 池） | KnowledgeIndexService |
+
+全局线程预算由 `app/config/thread` 控制，命名池 worker 数之和不得超过 rag 预算；取消由 `asyncio.CancelledError` 穿透 await 层，`cancel_event` 协作通知线程任务提前退出。
 
 ## 分词器（Tokenizer）
 
