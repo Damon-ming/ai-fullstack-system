@@ -353,7 +353,10 @@ class DataSourceManager:
             "text": {
                 "supported_extensions": config.text_source.extensions,
             },
-            "xlsx": {"batch_rows": config.xlsx_source.batch_rows},
+            "xlsx": {
+                "batch_rows": config.xlsx_source.batch_rows,
+                "source_context_prefix": config.xlsx_source.source_context_prefix,
+            },
         }
         return configs.get(engine, {})
 

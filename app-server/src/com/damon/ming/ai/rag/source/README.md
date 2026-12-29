@@ -187,14 +187,6 @@ workbook.sheetnames = ["Sheet1", "Sheet2", "Sheet3"]
 └──────────────────────────────────────────────┘
 ```
 
-要点：
-
-- **`iter_rows` 是生成器**：`read_only=True` 下每次 `next()` 才解析一行，大 sheet 不撑内存
-- **`next(rows_iter)` 单独取表头**：第 1 行被消费当 `headers`，剩余迭代从第 2 行开始，`enumerate(..., start=2)` 对齐 Excel 真实行号
-- **每个 sheet 独立表头**：Sheet1/Sheet2 表头可完全不同，各自的 `format_markdown_table` 用当前 sheet 的 `headers`
-- **`global_page_index` 跨 sheet 连续**：Sheet1 产 batch 0,1,2 → Sheet2 接着 3,4,5，`PAGE` 全局唯一不按 sheet 重置
-- **空 sheet 自动跳过**：`header_row is None` 或 `headers` 为空 → `continue`
-
 ### 与 CSV 的核心差异
 
 | 维度 | CSV | XLSX |
@@ -207,13 +199,3 @@ workbook.sheetnames = ["Sheet1", "Sheet2", "Sheet3"]
 | 空值处理 | `keep_default_na=False` 保留原始字符串 | `_cell_to_text(None)=""` + `_trim_trailing_empty` 去尾部空 |
 | 特有 metadata | 无 | `SHEET_NAME` + `SOURCE_CONTEXT="工作表 xxx"` |
 | 统计 | `total_rows` | `total_rows` + `total_sheets` |
-
-### 关键设计点
-
-- **`read_only=True` + `data_only=True`**：流式读取避免大 Excel 撑爆内存；公式单元格返回计算结果而非公式字符串，embedding 拿到的是值
-- **`physical_row_num` vs `data_row_count`**：`ROW_START/END` 记物理行号（对应 Excel 真实行号），`data_row_count` 只数有数据的行——用户拿行号去 Excel 定位是对的
-- **空行跳过但不断号**：`enumerate` 的 `physical_row_num` 继续递增，保证 `ROW_START/END` 对齐 Excel 真实行号
-- **`_trim_trailing_empty`**：去尾部空单元格，避免 `| a | b | | | |` 大量尾随空列稀释 embedding
-- **`flush_batch` 闭包**：把"攒批 → 转 Markdown → 建 Document → 清空"封装，主循环只管读行/判空/追加/触发
-- **`global_page_index` 跨 sheet 连续**：sheet1 的 batch 0,1,2 → sheet2 接着 3,4,5，`PAGE` 全局唯一；`SHEET_NAME` 单独标记来源 sheet
-

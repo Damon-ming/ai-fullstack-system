@@ -16,6 +16,11 @@ xlsx_source:
   # 每个 Document 包含的数据行数（不含表头）
   batch_rows: 50
 
+  # SOURCE_CONTEXT 文案前缀，拼接在工作表名之前（如 "工作表 " + "Sheet1"）。
+  # 该文本会拼进索引文本参与 embedding；随模型语言能力调整，
+  # 英文模型可改为 "Sheet "。注意保留末尾空格。修改后需重建索引才对存量数据生效。
+  source_context_prefix: "工作表 "
+
 ocr:
   # OCR 推理设备：cpu 或 gpu。
   # gpu = PaddleOCR 使用 GPU，并启用 VLM 图片描述（OCR 文字作为上下文交给 VLM，输出描述 + 未覆盖的 OCR 行）；

@@ -34,6 +34,15 @@ from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_tabl
 from src.com.damon.ming.utils.text_decode import detect_text_encoding
 
 
+def section_group_batch(index: int) -> str:
+    """生成批次类数据源（CSV/XLSX）的 SECTION_GROUP 值。
+
+    spliter 只把 SECTION_GROUP 当不透明分组 key 做字典归并，不解析前缀；
+    前缀仅用于日志/调试时区分 batch、slide、docx_image 等来源。
+    """
+    return f"batch:{index}"
+
+
 @register_engine("csv")
 class LocalCsvDataSource(LocalDirectoryDataSource):
     """CSV 数据源，按行分批打包为 Document。"""
@@ -116,7 +125,7 @@ class LocalCsvDataSource(LocalDirectoryDataSource):
                     # CSV 特有：原始行号回溯
                     ROW_START: row_start,
                     ROW_END: row_end,
-                    SECTION_GROUP: f"batch:{page_index}",
+                    SECTION_GROUP: section_group_batch(page_index),
                 },
             )
             docs.append(doc)

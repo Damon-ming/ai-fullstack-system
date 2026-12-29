@@ -51,6 +51,10 @@ class XlsxSourceParams(_SourceParams):
     # 每个 Document 包含的数据行数（不含表头）
     batch_rows: int = Field(gt=0, strict=True)
 
+    # SOURCE_CONTEXT 文案前缀，直接拼接在工作表名之前；
+    # 随 embedding 模型语言能力调整（如英文模型可改为 "Sheet "）
+    source_context_prefix: StrictStr
+
 
 class ImageSourceParams(_SourceParams):
     """独立图片数据源配置。"""

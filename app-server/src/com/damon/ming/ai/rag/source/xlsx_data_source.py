@@ -29,6 +29,7 @@ from src.com.damon.ming.ai.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
+from src.com.damon.ming.ai.rag.source.csv_data_source import section_group_batch
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
 
 
@@ -47,9 +48,11 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         self,
         folder_path: str,
         batch_rows: int,
+        source_context_prefix: str,
     ):
         super().__init__(folder_path)
         self._batch_rows = batch_rows
+        self._source_context_prefix = source_context_prefix
 
     @staticmethod
     def _cell_to_text(value: object) -> str:
@@ -95,7 +98,12 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 data_row_count = 0  # 实际有数据的行数
                 has_data = False
 
-                def flush_batch(row_start: int, row_end: int) -> None:
+                def flush_batch(
+                    row_start: int,
+                    row_end: int,
+                    sheet_name: str = sheet_name,
+                    headers: list = headers,
+                ) -> None:
                     nonlocal global_page_index, batch_rows
                     if not batch_rows:
                         return
@@ -112,8 +120,8 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                                 ROW_START: row_start,
                                 ROW_END: row_end,
                                 SHEET_NAME: sheet_name,
-                                SOURCE_CONTEXT: f"工作表 {sheet_name}",
-                                SECTION_GROUP: f"batch:{global_page_index}",
+                                SOURCE_CONTEXT: self._source_context_prefix + sheet_name,
+                                SECTION_GROUP: section_group_batch(global_page_index),
                             },
                         )
                     )
