@@ -141,7 +141,7 @@ _process_single_file(file_path)
   │     │
   │     ├─ header_row = next(rows_iter)             ← 第 1 行当表头
   │     │     ├─ None → 无数据 sheet：没有任何行，没有批次可挂；
-  │     │     │     图片/批注走 _emit_orphan_content_document 聚合 Document（无表头段）
+  │     │     │     图片/批注走 聚合 Document（无表头段）
   │     │     ├─ headers = _trim_trailing_empty()
   │     │     │     └─ _trim_trailing_empty：去尾部空单元格
   │     │     └─ headers 空 → 无数据 sheet：表头全空，没有表格数据；
@@ -164,18 +164,14 @@ _process_single_file(file_path)
   │     │
   │     ├─ 剩余批注兜底（未被任何批次认领的批注行：表头行 / 末尾数据行之后）
   │     │     └─ sheet_batches 非空 → 行号 < 首批起始行（含表头）归首批；行号 > 末批末行归末批
-  │     │        （批注内容本身有价值，不因位置错而丢弃；锚点原样进 comment_anchors）
   │     │
   │     ├─ 剩余图片兜底（pending_images 中锚点落在表头/数据区间外的项）
   │     │     ├─ sheet_batches 非空 → 找一个批次挂上去：有锚点的挂到离锚点行最近的批次；无锚点的挂到第 1 个批次
   │     │     └─ sheet_batches 为空（有表头但无数据行）→ 表头 + 批注 + 图片 OCR 合并为一条聚合 Document，占一个 PAGE 号
-  │     │
-  │     ├─ if has_data: total_sheets += 1
-  │     └─ total_rows_all += data_row_count
+  │     └─
   │
   ├─ workbook.close()（finally 保证）
   ├─ docs 为空 → warning "空文件/无有效 sheet" → return []
-  ├─ total_pages = global_page_index → 回填 TOTAL_PAGES
   │
   ▼
 SourceLoadResult { documents: sheet × batch 个 Document, errors: [...] }
@@ -187,7 +183,7 @@ SourceLoadResult { documents: sheet × batch 个 Document, errors: [...] }
 flush_batch(row_start, row_end)
   │
   ├─ if not batch_rows: return
-  ├─ table_text = format_markdown_table(headers, batch_rows)  
+  ├─ table_text = format_markdown_table()  
   ├─ 批注行（按物理行号归入本批次）
   │
   ├─ 图片行（按锚定行归入本批次）
@@ -238,50 +234,28 @@ workbook.sheetnames = ["Sheet1", "Sheet2", "Sheet3"]
 
 ### 批注提取（include_comments）
 
+一句话：**有 Comment（线程批注）优先取 Comment，没有再看 Note（传统批注）**——每 sheet 独立判定，两者真实内容互斥；新文件的 `comments.xml` 只是线程评论的兼容镜像，所以有 threaded part 时跳过它防重复。老文件没有 threaded part，自然落到 Note 分支。
+
 ```
-load_sheet_comments()
-  ← 每文件一次，返回 {sheet_name: {row_num: [OfficeComment]}}
+load_sheet_comments()                        ← 每文件一次
+  ← include_comments=False → return {}       ← 不解 zip，不读任何 part
   │
-  ├─ include_comments=False → return {}                ← 不解 zip，不读任何 part
-  │
-  ├─ xl/workbook.xml → sheet name → rId（{rels}id 属性）
-  ├─ xl/_rels/workbook.xml.rels → rId → worksheets/sheetN.xml
-  │     （Target 兼容绝对 "/xl/.." 和相对 "../.." 两种写法）
-  ├─ xl/worksheets/_rels/sheetN.xml.rels
-  │     ├─ Type 以 "/threadedComments" 结尾 → xl/threadedComments/*.xml
-  │     └─ Type 以 "/comments" 结尾 → xl/comments*.xml
+  ├─ workbook.xml + workbook rels → 每 sheet 的 worksheet part
+  ├─ sheet rels 分拣两类批注 part：
+  │     ├─ "/threadedComments" → Excel 365 线程评论（新文件的批注形式）
+  │     └─ "/comments"         → 传统 Note（老文件唯一的批注形式）
   │
   ├─ 分支规则（每 sheet 独立判定）：
-  │     ├─ 有 threaded part → 只取 threaded
-  │     │     （comments.xml 此时必然只是兼容镜像：Excel UI 层两种批注互斥，
-  │     │       一个工作簿只会用其中一种；但保存线程评论时会额外写一份扁平副本
-  │     │       到 comments.xml 供旧版读取，两份都取会重复）
-  │     ├─ 否则有 comments part → 取 legacy
-  │     │     （老文件只有 Note，这是它唯一的批注形式）
+  │     ├─ 有 threaded part → 取 Comment（回复经 parentId 链合并为根评论的
+  │     │     replies，渲染为 "  ↳ 作者（回复父级）: 内容" 缩进块）
+  │     ├─ 否则有 comments part → 取 Note（每条一条 OfficeComment）
   │     └─ 否则该 sheet 无输出
   │
-  ├─ threaded 路径（Excel 365 线程评论）：
-  │     ├─ xl/persons/person.xml → {personId: displayName}
-  │     ├─ 全包扫描 xl/threadedComments/*.xml →
-  │     │     threadedComment 元素 {id, parentId, ref, personId, dT, text}
-  │     ├─ sheet rels 指向的 part 中无 parentId 的元素 = 根评论
-  │     ├─ 回复经 parentId 全局索引挂到根下，锚点继承根的 ref；
-  │     │     reply_to 取直接父级作者名（嵌套回复时是上一层回复者），
-  │     │     BFS 按 dT/id 排序后作为 CommentReply 元组挂在根评论的
-  │     │     replies 字段——同一线程合并为一条 OfficeComment，
-  │     │     format_comment_line 渲染为多行缩进块
-  │     └─ OfficeComment.tag = comment_context_prefix
-  │
-  └─ legacy 路径（传统批注/Note）：
-        ├─ comments part（xl/comments/commentN.xml 或 xl/commentsN.xml）
-        │     ├─ <authors>/<author> 内联作者列表（authorId 为 0 基索引）
-        │     └─ <comment ref="B2" authorId="0"><text>…</text></comment>
-        │           ├─ ref 尾部数字 → 物理行号（与 iter_rows 的 physical_row_num 对齐）
-        │           └─ <text> 下 <t> 拼接，排除 rPh 音标子树
-        ├─ 产出 OfficeComment(anchor=CommentAnchor("{sheet}!{ref}", kind="cell"),
-        │                     tag=comment_context_prefix)
-        └─ flush_batch：format_comment_line() 出正文行；anchor.label 进 metadata["comment_anchors"]
+  └─ 两条路径产出同一 {sheet_name: {row_num: [OfficeComment]}} 结构、
+        同一标记词，下游不区分
 ```
+
+路径细节（需要时再查）：threaded 走 `threadedComments/*.xml` + `persons/person.xml`（personId→displayName）；legacy 走 `comments*.xml` 内联 `<authors>`（authorId 0 基索引），`ref` 尾部数字 → 物理行号。锚点统一为 `"{sheet}!{cell_ref}"`，行号与 `iter_rows` 的 `physical_row_num` 对齐（表头为第 1 行）。回复标记词来自 `office.comment_reply_prefix`。
 
 **示例**：Sheet `S` 有 3 行数据，A3 / B4 各有一条批注，C3 嵌一张图，`batch_rows=50`（全部进一批）：
 
