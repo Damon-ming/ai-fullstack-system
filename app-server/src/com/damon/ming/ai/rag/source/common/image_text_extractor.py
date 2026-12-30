@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/image_text_extractor.py
+# app-server/src/com/damon/ming/ai/rag/source/common/image_text_extractor.py
 """
 文档图片文本提取器 —— OCR + VLM 混合策略。
 

@@ -19,8 +19,8 @@ from src.com.damon.ming.ai.rag.source.base import (
     SourceLoadError,
     SourceLoadResult,
 )
-from src.com.damon.ming.ai.rag.source.image_text_extractor import configure_ocr
-from src.com.damon.ming.ai.rag.source.legacy_office_converter import (
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import configure_ocr
+from src.com.damon.ming.ai.rag.source.office.common.legacy_office_converter import (
     LEGACY_OFFICE_EXTENSIONS,
     convert_legacy_office,
 )

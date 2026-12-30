@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/xlsx_data_source.py
+# app-server/src/com/damon/ming/ai/rag/source/office/xlsx/xlsx_data_source.py
 """
 Excel (XLSX) 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer 负责。
 
@@ -47,16 +47,16 @@ from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
 )
-from src.com.damon.ming.ai.rag.source.csv_data_source import section_group_batch
-from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
-from src.com.damon.ming.ai.rag.source.office_comment import (
+from src.com.damon.ming.ai.rag.source.csv.csv_data_source import section_group_batch
+from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
     OfficeComment,
     format_comment_line,
 )
-from src.com.damon.ming.ai.rag.source.office_comment.xlsx_comments import (
+from src.com.damon.ming.ai.rag.source.office.common.office_comment.xlsx_comments import (
     load_sheet_comments,
 )
-from src.com.damon.ming.ai.rag.source.xlsx_images import extract_sheet_images
+from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_images import extract_sheet_images
 
 
 @register_engine("xlsx")
@@ -467,7 +467,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         """提取工作表内嵌图片并 OCR，返回 {sheet_name: [(anchor_row, path, text)]}。"""
         if not self.include_images:
             return {}
-        from src.com.damon.ming.ai.rag.source.image_text_extractor import (
+        from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
             extract_image_texts,
         )
 

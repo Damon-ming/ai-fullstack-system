@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/legacy_office_converter.py
+# app-server/src/com/damon/ming/ai/rag/source/office/common/legacy_office_converter.py
 """将旧版 Office 文件转换为现有解析器支持的 OOXML 格式。"""
 
 import shutil

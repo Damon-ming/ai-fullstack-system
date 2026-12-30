@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/pdf_data_source.py
+# app-server/src/com/damon/ming/ai/rag/source/pdf/pdf_data_source.py
 """
 PDF 数据源 —— 路由层，线程编排由上层 RagChoreographer 负责。
 

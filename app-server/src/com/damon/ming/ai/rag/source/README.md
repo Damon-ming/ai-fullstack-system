@@ -1,5 +1,7 @@
 # markdown_table.py —— Markdown 表格归一化工具
 
+> 文件位置：`common/markdown_table.py`
+
 把 `(headers, rows)` 渲染成合法 GFM 表格文本，供所有需要表格化的 data source 复用（当前 CSV 在用，PDF/DOCX/PPTX 内嵌表格也可走这里）。
 
 **两个函数：**
@@ -23,7 +25,7 @@
 
 ## CSV 数据源完整流程
 
-文件：`csv_data_source.py`，引擎名 `"csv"`，扩展名 `.csv`
+文件：`csv/csv_data_source.py`，引擎名 `"csv"`，扩展名 `.csv`
 
 ```
 CSV 文件
@@ -87,7 +89,7 @@ SourceLoadResult { documents: K 个 Document, errors: [...] }
 
 ## XLSX 数据源完整流程
 
-文件：`xlsx_data_source.py`，引擎名 `"xlsx"`，扩展名 `.xlsx`
+文件：`office/xlsx/xlsx_data_source.py`，引擎名 `"xlsx"`，扩展名 `.xlsx`
 
 ```
 XLSX 文件
@@ -332,7 +334,7 @@ metadata["images"]         = ["images/png/…/sheet1_img1.png"]
 
 ### 图片提取（include_images）
 
-开关来自 office 公共节点（`office.include_images`）。实现抽到 `xlsx_images.py::extract_sheet_images`；与批注同理，openpyxl `read_only` 模式不加载图片，直接读 zip 内 drawing part：
+开关来自 office 公共节点（`office.include_images`）。实现抽到 `office/xlsx/xlsx_images.py::extract_sheet_images`；与批注同理，openpyxl `read_only` 模式不加载图片，直接读 zip 内 drawing part：
 
 ```
 _extract_sheet_images(file_path, file_sha256)            ← 数据源侧入口
@@ -375,7 +377,7 @@ _extract_sheet_images(file_path, file_sha256)            ← 数据源侧入口
 
 # TXT 数据源完整流程
 
-文件：`text_data_source.py`，引擎名 `"text"`，扩展名由 `text.extensions` 配置（Markdown 走独立的 `markdown_data_source.py`）。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+文件：`text/text_data_source.py`，引擎名 `"text"`，扩展名由 `text.extensions` 配置（Markdown 走独立的 `text/markdown_data_source.py`）。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
 
 ```
 TXT 文件
@@ -425,7 +427,7 @@ SourceLoadResult { documents: N 个 Document, errors: [...] }
 
 # Markdown 数据源完整流程
 
-文件：`markdown_data_source.py`，引擎名 `"md"`，扩展名固定 `.md`（`_extensions` 类属性）。纯同步实现，标题层级切章节、`header_path` 生成和 token 切分统一由下游 splitter 负责。
+文件：`text/markdown_data_source.py`，引擎名 `"md"`，扩展名固定 `.md`（`_extensions` 类属性）。纯同步实现，标题层级切章节、`header_path` 生成和 token 切分统一由下游 splitter 负责。
 
 ```
 Markdown 文件（.md）
@@ -482,7 +484,7 @@ SourceLoadResult { documents: N 个 Document, errors: [...] }
 
 # DOCX 数据源完整流程
 
-文件：`doc_data_source.py`，引擎名 `"doc"`，扩展名 `.docx`；旧版 `.doc` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.docx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+文件：`office/docx/doc_data_source.py`，引擎名 `"doc"`，扩展名 `.docx`；旧版 `.doc` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.docx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
 
 ```
 DOCX 文件（.docx）
@@ -537,7 +539,7 @@ _process_single_file(file_path)
   │     └─ VLM 失败 → 回退 OCR；OCR 失败 → 返回 ""
   │
   ├─ 批注（include_comments）                        ← page_comment_lines: page_no → [line]
-  │     └─ office_comment/docx_comments.py::build_page_comments(doc, body, page_by_paragraph, comment_context_prefix)
+  │     └─ office/common/office_comment/docx_comments.py::build_page_comments(doc, body, page_by_paragraph, comment_context_prefix)
   │           ├─ collect_comment_anchors：w:commentRangeStart/End 配对，
   │           │     区间内 w:t/w:tab/w:br 累积 → {cid: 锚点文字} + {cid: 顶层段落索引}
   │           ├─ load_comments_part + parse_comments_xml(blob, tag=comment_context_prefix)：
@@ -702,7 +704,7 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 
 # PPTX 数据源完整流程
 
-文件：`pptx_data_source.py`，引擎名 `"pptx"`，扩展名 `.pptx`；旧版 `.ppt` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.pptx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+文件：`office/pptx/pptx_data_source.py`，引擎名 `"pptx"`，扩展名 `.pptx`；旧版 `.ppt` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.pptx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
 
 ```
 PPTX 文件（.pptx）
@@ -748,7 +750,7 @@ _process_single_file(file_path)
   │     │           → (image_texts, all_image_paths)
   │     │
   │     ├─ 批注（include_comments）
-  │     │     └─ office_comment/pptx_comments.py
+  │     │     └─ office/common/office_comment/pptx_comments.py
   │     │           ├─ load_comment_authors(prs, logger)  ← 每文件一次，惰性
   │     │           │     └─ commentAuthors.xml → {authorId: name}
   │     │           └─ collect_slide_comments(slide, authors, logger, comment_context_prefix)
@@ -817,7 +819,7 @@ slide._element.iter(qn("a:blip"))
 
 ### 批注提取子流程（include_comments）
 
-实现已抽到 `office_comment/pptx_comments.py`（`load_comment_authors` / `collect_slide_comments`）。批注不在 slide XML 里，而在独立的 comments part；python-pptx 未建模，走 OPC relationship + defusedxml 解析：
+实现已抽到 `office/common/office_comment/pptx_comments.py`（`load_comment_authors` / `collect_slide_comments`）。批注不在 slide XML 里，而在独立的 comments part；python-pptx 未建模，走 OPC relationship + defusedxml 解析：
 
 ```
 slide.part.rels.values()
@@ -851,10 +853,10 @@ slide.part.rels.values()
 
 # office_comment —— Office 批注（comments）统一模块
 
-目录：`office_comment/`，三个格式（pptx/xlsx/docx）的批注提取实现 + 共享锚点/输出约定。
+目录：`office/common/office_comment/`，三个格式（pptx/xlsx/docx）的批注提取实现 + 共享锚点/输出约定。
 
 ```
-office_comment/
+office/common/office_comment/
 ├── anchor.py            ← CommentAnchor / OfficeComment / format_comment_line
 ├── pptx_comments.py     ← load_comment_authors / collect_slide_comments
 │                           锚定：p:pos 坐标 → 顶层形状包围盒（近似）

@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/text_data_source.py
+# app-server/src/com/damon/ming/ai/rag/source/text/text_data_source.py
 """
 纯文本数据源 —— 纯同步实现，线程编排由上层 RagChoreographer 负责。
 

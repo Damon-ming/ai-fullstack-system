@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/html_data_source.py
+# app-server/src/com/damon/ming/ai/rag/source/text/html_data_source.py
 """
 HTML 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer 负责。
 
@@ -37,7 +37,7 @@ from src.com.damon.ming.ai.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
-from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
 from src.com.damon.ming.utils.text_decode import decode_text
 
 # 非内容标签：解析时直接移除

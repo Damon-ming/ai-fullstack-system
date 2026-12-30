@@ -268,7 +268,7 @@ reranker 只能对这 5 个重新排序，无法把排名第 6~20 的候选捞�
 | `source/pdf/text_pdf.py` | 新增：文本 PDF 解析器（从原 pdf_data_source.py 抽出） |
 | `source/pdf/scanned_pdf.py` | 新增：扫描件 PDF 解析器 |
 | `source/pdf/__init__.py` | 新增：路由函数 + 导出 |
-| `source/pdf_data_source.py` | 重构：从单类实现改为路由层 |
+| `source/pdf/pdf_data_source.py` | 重构：从单类实现改为路由层（现位于 `source/pdf/` 子包内） |
 | `source/__init__.py` | 微调：加 `route_pdf_parser` 导入 |
 
 ### 改动量

@@ -17,7 +17,7 @@ from src.com.damon.ming.ai.metadata_keys import (
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
-from src.com.damon.ming.ai.rag.source.image_text_extractor import (
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     extract_image_texts,
     get_embedded_image_path,
 )

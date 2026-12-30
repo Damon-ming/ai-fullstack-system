@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/csv_data_source.py
+# app-server/src/com/damon/ming/ai/rag/source/csv/csv_data_source.py
 """
 CSV 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer 负责。
 
@@ -30,7 +30,7 @@ from src.com.damon.ming.ai.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
-from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
 from src.com.damon.ming.utils.text_decode import detect_text_encoding
 
 

@@ -18,7 +18,7 @@ from src.com.damon.ming.ai.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
-from src.com.damon.ming.ai.rag.source.image_text_extractor import extract_image_text
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import extract_image_text
 
 
 @register_engine("image")

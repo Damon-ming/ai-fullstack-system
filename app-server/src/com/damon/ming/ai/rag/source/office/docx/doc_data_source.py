@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/doc_data_source.py
+# app-server/src/com/damon/ming/ai/rag/source/office/docx/doc_data_source.py
 """
 DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer 负责。
 
@@ -48,8 +48,8 @@ from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
 )
-from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
-from src.com.damon.ming.ai.rag.source.office_comment import (
+from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
     OfficeComment,
     format_comment_line,
 )
@@ -231,7 +231,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         page_comments: dict[int, list[OfficeComment]] = {}
         total_comments_count = 0
         if self._include_comments:
-            from src.com.damon.ming.ai.rag.source.office_comment.docx_comments import (
+            from src.com.damon.ming.ai.rag.source.office.common.office_comment.docx_comments import (
                 build_page_comments,
             )
 
@@ -270,7 +270,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         image_texts: list[str] = []
         image_documents: list[tuple[str, str, int]] = []
         if self.include_images:
-            from src.com.damon.ming.ai.rag.source.image_text_extractor import (
+            from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
                 extract_image_texts,
                 extract_images_from_docx,
             )

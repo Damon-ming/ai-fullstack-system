@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/xlsx_images.py
+# app-server/src/com/damon/ming/ai/rag/source/office/xlsx/xlsx_images.py
 """XLSX 内嵌图片提取：drawing part 解析，锚定到单元格行。
 
 openpyxl read_only 模式不加载图片，且本数据源要求流式读取不能换模式，
@@ -16,10 +16,10 @@ anchor_row 为 1 基物理行号；absoluteAnchor 无 from 标记时为 None。
 import posixpath
 import zipfile
 
-from src.com.damon.ming.ai.rag.source.image_text_extractor import (
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     get_embedded_image_path,
 )
-from src.com.damon.ming.ai.rag.source.office_comment.xlsx_comments import (
+from src.com.damon.ming.ai.rag.source.office.common.office_comment.xlsx_comments import (
     _local_name,
     _resolve_part,
 )

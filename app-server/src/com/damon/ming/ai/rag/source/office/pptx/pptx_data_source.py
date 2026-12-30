@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/pptx_data_source.py
+# app-server/src/com/damon/ming/ai/rag/source/office/pptx/pptx_data_source.py
 """
 PPTX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer 负责。
 
@@ -40,7 +40,7 @@ from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
 )
-from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
 
 # 可 OCR 的图片 content_type 到扩展名映射；其他嵌入对象（音视频、矢量图等）跳过
 _IMAGE_CONTENT_TYPE_EXTENSIONS = {
@@ -167,7 +167,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
 
         try:
             from pptx.oxml.ns import qn
-            from src.com.damon.ming.ai.rag.source.image_text_extractor import (
+            from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
                 extract_image_texts,
                 get_embedded_image_path,
             )
@@ -313,10 +313,10 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
             comment_lines: list[str] = []
             comment_anchors: list[str] = []
             if self._include_comments:
-                from src.com.damon.ming.ai.rag.source.office_comment import (
+                from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
                     format_comment_line,
                 )
-                from src.com.damon.ming.ai.rag.source.office_comment.pptx_comments import (
+                from src.com.damon.ming.ai.rag.source.office.common.office_comment.pptx_comments import (
                     collect_slide_comments,
                     load_comment_authors,
                 )

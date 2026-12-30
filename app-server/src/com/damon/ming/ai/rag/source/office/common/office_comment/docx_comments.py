@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/office_comment/docx_comments.py
+# app-server/src/com/damon/ming/ai/rag/source/office/common/office_comment/docx_comments.py
 """DOCX 批注提取：comments.xml 解析 + commentRange 文字区间锚定。
 
 批注内容在 word/comments.xml（文档级 part，python-docx 未建模）；
@@ -6,7 +6,7 @@
 比 PPTX 坐标锚定更精确，锚点就是被批注的原文片段。
 """
 
-from src.com.damon.ming.ai.rag.source.office_comment.anchor import (
+from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
     CommentAnchor,
     OfficeComment,
 )

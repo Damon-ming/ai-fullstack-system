@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/office_comment/pptx_comments.py
+# app-server/src/com/damon/ming/ai/rag/source/office/common/office_comment/pptx_comments.py
 """PPTX 批注提取：comments part 解析 + 形状包围盒锚定。
 
 python-pptx 不对 comments 建模：批注存在 slide 关系指向的
@@ -6,7 +6,7 @@ ppt/comments/commentN.xml，作者在 commentAuthors.xml。
 锚定模型是 <p:pos> 坐标点 → 顶层形状包围盒命中（近似定位）。
 """
 
-from src.com.damon.ming.ai.rag.source.office_comment.anchor import (
+from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
     CommentAnchor,
     OfficeComment,
 )
