@@ -56,6 +56,17 @@ class OfficeSourceParams(_SourceParams):
     def _normalize_comment_prefix(cls, value: str | None) -> str:
         return _normalize_prefix("office", value)
 
+    # 线程评论回复标记词，产出 "作者（{prefix}{被回复者}）: 内容" 的缩进块；
+    # docx / pptx / xlsx 的现代线程批注都可能有回复（旧版文件只有扁平 Note）。
+    # 必填（yaml office 节点统一配置）：None / 空串 → 不加标记词（"作者（被回复者）"）。
+    # 不 strip：英文词条如 "reply to " 依赖尾随空格分隔被回复者名
+    comment_reply_prefix: StrictStr | None
+
+    @field_validator("comment_reply_prefix")
+    @classmethod
+    def _normalize_reply_prefix(cls, value: str | None) -> str:
+        return value or ""
+
 
 class _TabularOfficeSourceParams(OfficeSourceParams):
     """doc / pptx 共有、xlsx 没有的配置。

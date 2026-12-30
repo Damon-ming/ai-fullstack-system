@@ -6,7 +6,9 @@
     Type 以 "/comments" 结尾；authorId 是内联 <authors> 的 0 基索引。
   - 评论/Comment（Excel 365 线程批注）：xl/threadedComments/*.xml +
     xl/persons/person.xml；threadedComment 元素以 id/parentId 连成回复链，
-    personId 查 person.xml 的 displayName。
+    personId 查 person.xml 的 displayName。同一线程的回复合并为根评论的
+    replies（CommentReply 元组），输出为多轮对话缩进块而非独立行——
+    保留问题—答复上下文，对 embedding 更友好。
 
 Excel UI 层两种批注互斥（一个工作簿只会用其中一种），但现代 Excel 保存
 线程评论时会额外写一份扁平副本到 comments.xml 供旧版读取。因此对用户
@@ -25,7 +27,9 @@ import zipfile
 
 from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
     CommentAnchor,
+    CommentReply,
     OfficeComment,
+    format_reply_suffix,
 )
 
 
@@ -126,6 +130,7 @@ def _threaded_comments_for_sheet(
     all_parts: dict[str, list[dict]],
     persons: dict[str, str],
     comment_context_prefix: str,
+    reply_prefix: str,
 ) -> dict[int, list[OfficeComment]]:
     """把一个 sheet 的 threaded 评论按单元格行号归集。
 
@@ -168,27 +173,65 @@ def _threaded_comments_for_sheet(
     sort_counter = 0
     emitted_reply_ids: set[str] = set()
 
-    def emit(el: dict, is_reply: bool) -> None:
+    def author_name(el: dict) -> str:
+        return persons.get(el["personId"]) or (
+            f"#{el['personId']}" if el["personId"] else "未知作者"
+        )
+
+    def emit_root(el: dict) -> None:
+        """根评论 + 其全部后代回复合并为一条 OfficeComment。
+
+        回复经 CommentReply 挂到根下：reply_to 取直接父级作者名（嵌套回复
+        时是上一层回复者，而非根作者），由 format_comment_line 渲染为
+        "↳ 作者（回复父级）: 内容" 的缩进块。同一线程只占一个锚点、
+        一个 sort_key——它们本来就指向同一个单元格。
+        """
         nonlocal sort_counter
         text = el["text"].strip()
-        if not text:
-            return
         ref = resolve_ref(el)
         row_match = re.search(r"(\d+)$", ref) if ref else None
         if not row_match:
             return
         row_num = int(row_match.group(1))
-        name = persons.get(el["personId"]) or (
-            f"#{el['personId']}" if el["personId"] else "未知作者"
-        )
-        if is_reply:
-            name = f"{name}（回复）"
+
+        replies: list[CommentReply] = []
+        for reply in descendants(el["id"]):
+            if reply["id"]:
+                emitted_reply_ids.add(reply["id"])
+            reply_text = reply["text"].strip()
+            if not reply_text:
+                continue
+            parent = by_id.get(reply["parentId"] or "")
+            replies.append(
+                CommentReply(
+                    author=author_name(reply),
+                    reply_to=author_name(parent) if parent else "",
+                    text=reply_text,
+                )
+            )
+
+        if not text:
+            # 根无文本（罕见）：回复降级为独立批注行，避免 "[tag] author: " 空头
+            for reply in replies:
+                standalone = OfficeComment(
+                    author=f"{reply.author}{format_reply_suffix(reply_prefix, reply.reply_to)}",
+                    text=reply.text,
+                    anchor=CommentAnchor(label=f"{sheet_name}!{ref}", kind="cell"),
+                    sort_key=sort_counter,
+                    tag=comment_context_prefix,
+                )
+                sort_counter += 1
+                comments_by_row.setdefault(row_num, []).append(standalone)
+            return
+
         comment = OfficeComment(
-            author=name,
+            author=author_name(el),
             text=text,
+            replies=tuple(replies),
             anchor=CommentAnchor(label=f"{sheet_name}!{ref}", kind="cell"),
             sort_key=sort_counter,
             tag=comment_context_prefix,
+            reply_prefix=reply_prefix,
         )
         sort_counter += 1
         comments_by_row.setdefault(row_num, []).append(comment)
@@ -198,14 +241,10 @@ def _threaded_comments_for_sheet(
             if el["id"] in emitted_reply_ids:
                 continue
             if el["parentId"]:
-                # 回复元素：挂到其根下统一输出（避免重复）
+                # 回复元素：已并入根评论的 replies，不再单独输出
                 continue
             emitted_reply_ids.add(el["id"])
-            emit(el, is_reply=False)
-            for reply in descendants(el["id"]):
-                if reply["id"]:
-                    emitted_reply_ids.add(reply["id"])
-                emit(reply, is_reply=True)
+            emit_root(el)
 
     return comments_by_row
 
@@ -257,6 +296,7 @@ def load_sheet_comments(
     file_path: str,
     logger,
     comment_context_prefix: str,
+    reply_prefix: str,
     include_comments: bool = True,
 ) -> dict[str, dict[int, list[OfficeComment]]]:
     """解析批注，返回 {sheet_name: {row_num: [OfficeComment, ...]}}。
@@ -362,6 +402,7 @@ def load_sheet_comments(
                         all_threaded,
                         persons,
                         comment_context_prefix,
+                        reply_prefix=reply_prefix,
                     )
                 elif comments_part and comments_part in names:
                     comments_root = parse_xml(zf.read(comments_part))

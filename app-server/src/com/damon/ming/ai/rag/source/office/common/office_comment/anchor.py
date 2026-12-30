@@ -26,14 +26,34 @@ class CommentAnchor:
 
 
 @dataclass(frozen=True)
+class CommentReply:
+    """线程评论中的一条回复。
+
+    reply_to 是被回复者的显示名（直接父级作者）：根作者的下级回复即根作者名，
+    嵌套回复则是上一层回复者名；父级元素缺失时为空串，输出退化为 "（回复）"。
+    """
+
+    author: str
+    reply_to: str
+    text: str
+
+
+@dataclass(frozen=True)
 class OfficeComment:
-    """一条批注：作者 + 正文 + 可选锚点 + 排序键 + 标记词。
+    """一条批注：作者 + 正文 + 可选锚点 + 排序键 + 标记词 + 线程回复。
 
     sort_key 由产出方决定语义：pptx 用 cm@idx、xlsx 用行内顺序、
     docx 用 comment@id；仅用于稳定排序，不跨格式比较。
 
     tag 是输出标记词（如 "批注"/"评论"），由数据源从配置注入：
     xlsx 区分批注/Note 与评论/Comment，其余格式各只有一套批注。
+
+    replies 仅 xlsx threaded comment 使用：同一单元格上的多轮讨论合并为
+    一条记录，回复按时间序挂在根评论下；其余格式恒为空 tuple。
+
+    reply_prefix 是回复标记词（如 "回复"），仅 threaded comment 的根评论
+    需要，由数据源从 office.comment_reply_prefix 配置注入；默认空串表示
+    未配置（replies 为空时该值无意义，legacy/扁平批注不受影响）。
     """
 
     author: str
@@ -41,13 +61,41 @@ class OfficeComment:
     tag: str
     anchor: CommentAnchor | None = None
     sort_key: int = 0
+    replies: tuple[CommentReply, ...] = ()
+    reply_prefix: str = ""
+
+
+def format_reply_suffix(reply_prefix: str, reply_to: str) -> str:
+    """回复作者的后缀标注："（回复Alice）" / "（回复）" / ""。
+
+    reply_to 为空时退化为纯标记词（prefix 先 strip 尾随空格，避免
+    "reply to " 这类带空格的词条产出 "（reply to ）"）；
+    reply_prefix 也为空时无可标注，返回空串。
+    """
+    if reply_to:
+        return f"（{reply_prefix}{reply_to}）" if reply_prefix else f"（{reply_to}）"
+    marker = reply_prefix.strip()
+    return f"（{marker}）" if marker else ""
 
 
 def format_comment_line(comment: OfficeComment) -> str:
-    """统一输出行：'[{tag}] 作者: 内容'。
+    """统一输出行：'[tag] 作者: 内容'；线程回复逐行缩进追加为一个块。
+
+    带 replies 的线程评论渲染为多行：
+
+        [评论] Alice: 这个数字对吗？
+          ↳ Bob（回复Alice）: 对，已核对 Q3 报表
+          ↳ Alice（回复Bob）: 口径是含税的吗
+
+    整块作为一个 \\n\\n 分段追加到批次文本末尾——同一单元格的多轮讨论合并为一段，
+    embedding 时问题与答复保持上下文，不会被拆成语义残缺的独立行。
 
     锚点不进索引文本——`[评论@S!A3]` 这类字符串对向量语义是噪声，还会占用
-    chunk 预算。锚点由数据源写入 metadata[COMMENT_ANCHORS]，与本行顺序对应，
-    供前端定位使用。
+    chunk 预算。锚点由数据源写入 metadata[COMMENT_ANCHORS]，与本块顺序对应，
+    供前端定位使用。docx/pptx/legacy xlsx 的批注 replies 为空，输出不变。
     """
-    return f"[{comment.tag}] {comment.author}: {comment.text}"
+    lines = [f"[{comment.tag}] {comment.author}: {comment.text}"]
+    for reply in comment.replies:
+        suffix = format_reply_suffix(comment.reply_prefix, reply.reply_to)
+        lines.append(f"  ↳ {reply.author}{suffix}: {reply.text}")
+    return "\n".join(lines)

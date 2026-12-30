@@ -23,6 +23,13 @@ office: &office
   # 随模型语言调整，留空（null 或 ""）则输出 "[@锚点] 作者: 内容"
   comment_context_prefix: "评论"
 
+  # 线程评论回复标记词，产出 "作者（回复被回复者）: 内容" 的缩进块；
+  # docx / pptx / xlsx 的现代线程批注都可能有回复（旧版文件只有扁平 Note）。
+  # 随模型语言调整，如英文可改为 "reply to "（注意保留尾随空格，值不做 strip）；
+  # 必填项，null 或显式空串均不加标记词（"作者（被回复者）"）。
+  # 修改后需重建索引才对存量数据生效。
+  comment_reply_prefix: "回复"
+
 legacy_office:
   # 单个旧版 Office 文件转换超时（秒）
   conversion_timeout: 60

@@ -13,6 +13,7 @@ Excel (XLSX) 数据源 —— 纯同步实现，线程编排由上层 RagChoreog
     （xlsx 无 include_tables：逐行流式读取后直接渲染为 Markdown 表格，无可开关的表格提取步骤；
       include_comments 一个开关同时覆盖传统 Note 与 Excel 365 线程评论，
       标记词统一用 comment_context_prefix）
+  - office.comment_reply_prefix: 线程评论回复标记词，仅 threaded comment 使用
   - xlsx.batch_rows: 每个 Document 的数据行数
   - xlsx.sheet_source_prefix: SOURCE_CONTEXT 文案前缀
 
@@ -47,8 +48,8 @@ from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
 )
-from src.com.damon.ming.ai.rag.source.csv.csv_data_source import section_group_batch
 from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.csv.csv_data_source import section_group_batch
 from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
     OfficeComment,
     format_comment_line,
@@ -56,7 +57,9 @@ from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
 from src.com.damon.ming.ai.rag.source.office.common.office_comment.xlsx_comments import (
     load_sheet_comments,
 )
-from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_images import extract_sheet_images
+from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_images import (
+    extract_sheet_images,
+)
 
 
 @register_engine("xlsx")
@@ -86,6 +89,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         batch_rows: int,
         sheet_source_prefix: str,
         comment_context_prefix: str,
+        comment_reply_prefix: str,
         include_comments: bool = False,
         include_images: bool = False,
         vision_service=None,
@@ -99,6 +103,8 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         self._sheet_source_prefix = sheet_source_prefix
         # 标记词支持空/None，统一归一为 ""
         self._comment_context_prefix = comment_context_prefix or ""
+        # 回复标记词：空串表示不加标记词（"作者（被回复者）"）
+        self._comment_reply_prefix = comment_reply_prefix or ""
         self._include_comments = include_comments
         self.include_images = include_images
 
@@ -134,6 +140,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
             self.logger,
             self._comment_context_prefix,
             include_comments=self._include_comments,
+            reply_prefix=self._comment_reply_prefix,
         )
 
         # 图片按 sheet 预提取 + OCR：{sheet_name: [(anchor_row, path, text)]}
@@ -155,8 +162,13 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     # 无任何行的 sheet 不会有批次，但图片已在上面预提取；
                     # 交给"仅图片 sheet"分支生成独立 Document
                     global_page_index = self._emit_orphan_image_documents(
-                        pending_images, docs, file_name, file_path, file_sha256,
-                        global_page_index, sheet_name,
+                        pending_images,
+                        docs,
+                        file_name,
+                        file_path,
+                        file_sha256,
+                        global_page_index,
+                        sheet_name,
                     )
                     continue
 
@@ -166,8 +178,13 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 if not headers:
                     # 表头全空：没有表格数据可读，但图片仍可能有价值
                     global_page_index = self._emit_orphan_image_documents(
-                        pending_images, docs, file_name, file_path, file_sha256,
-                        global_page_index, sheet_name,
+                        pending_images,
+                        docs,
+                        file_name,
+                        file_path,
+                        file_sha256,
+                        global_page_index,
+                        sheet_name,
                     )
                     continue
 
@@ -243,8 +260,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                             ROW_START: row_start,
                             ROW_END: row_end,
                             SHEET_NAME: sheet_name,
-                            SOURCE_CONTEXT: self._sheet_source_prefix
-                            + sheet_name,
+                            SOURCE_CONTEXT: self._sheet_source_prefix + sheet_name,
                             SECTION_GROUP: section_group_batch(global_page_index),
                             COMMENT_ANCHORS: comment_anchors,
                             "images": image_paths,
@@ -295,8 +311,13 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 # 图片改为各自生成独立 Document，不随空表丢弃
                 if not sheet_batches:
                     global_page_index = self._emit_orphan_image_documents(
-                        pending_images, docs, file_name, file_path, file_sha256,
-                        global_page_index, sheet_name,
+                        pending_images,
+                        docs,
+                        file_name,
+                        file_path,
+                        file_sha256,
+                        global_page_index,
+                        sheet_name,
                     )
                 else:
                     for anchor_row, image_path, image_text in pending_images:
@@ -474,9 +495,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         extracted = extract_sheet_images(
             file_path, self._images_dir, file_sha256, self.logger
         )
-        all_paths = [
-            path for entries in extracted.values() for _, path in entries
-        ]
+        all_paths = [path for entries in extracted.values() for _, path in entries]
         if not all_paths:
             return {}
         try:

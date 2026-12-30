@@ -15,6 +15,7 @@ DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - office.include_images: 是否提取内嵌图片并 OCR
   - office.include_comments: 是否提取批注（comments）并锚定到文字区间
   - office.comment_context_prefix: 批注输出标记词
+  - office.comment_reply_prefix: 线程评论回复标记词（commentsExtended*.xml 存在时生效）
 
 page 语义：按 page break 分页，每个正文页对应一个 Document。
 """
@@ -81,6 +82,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self,
         folder_path: str,
         include_tables: bool,
+        comment_reply_prefix: str,
         include_images: bool = False,
         include_comments: bool = False,
         comment_context_prefix: str = "",
@@ -97,6 +99,8 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self._include_comments = include_comments
         # 标记词支持空/None，统一归一为 ""
         self._comment_context_prefix = comment_context_prefix or ""
+        # 回复标记词：空串表示不加标记词（"作者（被回复者）"）
+        self._comment_reply_prefix = comment_reply_prefix or ""
 
     def _extract_paragraphs(
         self, doc: DocxDocumentType
@@ -240,6 +244,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 body_element,
                 page_by_paragraph,
                 self._comment_context_prefix,
+                reply_prefix=self._comment_reply_prefix,
             )
 
         # 按 page break 分组段落
@@ -319,13 +324,9 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
             # 页尾追加本页批注（每条一个块，与正文空行分隔）；锚点只进 metadata
             page_comment_list = page_comments.get(page_no, [])
-            comment_lines = [
-                format_comment_line(c) for c in page_comment_list
-            ]
+            comment_lines = [format_comment_line(c) for c in page_comment_list]
             comment_anchors = [
-                c.anchor.label
-                for c in page_comment_list
-                if c.anchor and c.anchor.label
+                c.anchor.label for c in page_comment_list if c.anchor and c.anchor.label
             ]
             blocks = [page_text] if page_text.strip() else []
             blocks.extend(comment_lines)

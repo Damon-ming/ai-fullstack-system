@@ -15,6 +15,7 @@ PPTX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - office.include_images: 是否提取图片并 OCR
   - office.include_comments: 是否提取幻灯片批注（comments）并锚定到形状
   - office.comment_context_prefix: 批注输出标记词
+  - office.comment_reply_prefix: 线程评论回复标记词（slide rels 有 /threadedComment 时生效）
 
 page 语义：每张幻灯片 = 一"页"，page_index 按幻灯片顺序递增。
 """
@@ -87,6 +88,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         include_notes: bool,
         include_comments: bool,
         include_images: bool,
+        comment_reply_prefix: str,
         comment_context_prefix: str = "",
         # todo 看下要不要包一起
         vision_service=None,
@@ -102,6 +104,8 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         self._include_comments = include_comments
         # 标记词支持空/None，统一归一为 ""
         self._comment_context_prefix = comment_context_prefix or ""
+        # 回复标记词：空串表示不加标记词（"作者（被回复者）"）
+        self._comment_reply_prefix = comment_reply_prefix or ""
         self.include_images = include_images
 
     @staticmethod
@@ -276,6 +280,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         total_tables_count = 0
         total_comments_count = 0
         comment_authors: dict[str, str] | None = None
+        comment_persons: dict[str, str] | None = None
 
         for slide_idx, slide in enumerate(prs.slides):
             # 提取幻灯片文本
@@ -319,15 +324,20 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 from src.com.damon.ming.ai.rag.source.office.common.office_comment.pptx_comments import (
                     collect_slide_comments,
                     load_comment_authors,
+                    load_persons,
                 )
 
                 if comment_authors is None:
                     comment_authors = load_comment_authors(prs, self.logger)
+                if comment_persons is None:
+                    comment_persons = load_persons(prs, self.logger)
                 slide_comments = collect_slide_comments(
                     slide,
                     comment_authors,
                     self.logger,
                     self._comment_context_prefix,
+                    reply_prefix=self._comment_reply_prefix,
+                    persons=comment_persons,
                 )
                 comment_lines = [format_comment_line(c) for c in slide_comments]
                 comment_anchors = [

@@ -120,7 +120,9 @@ _process_single_file(file_path)
   │     ├─ Comment 路径（Excel 365 线程评论，含回复）  ← 新文件的批注形式
   │     │     ├─ 来源：xl/threadedComments/*.xml（Type 以 "/threadedComments" 结尾）
   │     │     ├─ 作者：personId → xl/persons/person.xml 的 displayName
-  │     │     └─ 回复：parentId 链，每条回复一条独立 OfficeComment，作者标"（回复）"
+  │     │     └─ 回复：parentId 链收集为 CommentReply 挂到根评论下，
+  │     │           渲染为 "  ↳ 作者（回复父级）: 内容" 缩进块；
+  │     │           同一线程合并为一条 OfficeComment（多轮对话不拆行）
   │     │
   │     └─ 分流规则- 一个工作簿只能用其中一种（每 sheet 独立判定）：
   │           有 threaded part → 只取 Comment
@@ -154,9 +156,6 @@ _process_single_file(file_path)
   │     │     ├─ if not row_cells: continue       ← 空行跳过，physical_row_num 继续递增
   │     │     │
   │     │     ├─ batch_rows.append(row_cells)
-  │     │     ├─ last_valid_row = physical_row_num ← 记录最后一个有数据的物理行号
-  │     │     ├─ data_row_count += 1
-  │     │     ├─ has_data = True
   │     │     │
   │     │     └─ if len(batch_rows) >= batch_rows: ← 攒够一批
   │     │           flush_batch(row_start, row_end) ← 每攒够一批行，就把“锚点行落在本批区间内”的图片挑走
@@ -266,9 +265,11 @@ load_sheet_comments()
   │     ├─ 全包扫描 xl/threadedComments/*.xml →
   │     │     threadedComment 元素 {id, parentId, ref, personId, dT, text}
   │     ├─ sheet rels 指向的 part 中无 parentId 的元素 = 根评论
-  │     ├─ 回复经 parentId 全局索引挂到根下，锚点继承根的 ref，
-  │     │     作者显示为 "{name}（回复）"，BFS 按 dT/id 排序
-  │     │     每条回复各生成一条独立 OfficeComment（同一线程多人回复 → 多条）
+  │     ├─ 回复经 parentId 全局索引挂到根下，锚点继承根的 ref；
+  │     │     reply_to 取直接父级作者名（嵌套回复时是上一层回复者），
+  │     │     BFS 按 dT/id 排序后作为 CommentReply 元组挂在根评论的
+  │     │     replies 字段——同一线程合并为一条 OfficeComment，
+  │     │     format_comment_line 渲染为多行缩进块
   │     └─ OfficeComment.tag = comment_context_prefix
   │
   └─ legacy 路径（传统批注/Note）：
@@ -294,10 +295,8 @@ load_sheet_comments()
 │ n2  │ 2   │      │  第4行 ← B4 单条批注        | n2  | 2   |
 └─────┴─────┴──────┘
                                                [评论] Alice: 这个数字对吗？
-
-                                               [评论] Bob（回复）: 对，已核对 Q3 报表
-
-                                               [评论] Carol（回复）: 补充：口径是含税
+                                                 ↳ Bob（回复Alice）: 对，已核对 Q3 报表
+                                                 ↳ Carol（回复Alice）: 补充：口径是含税
 
                                                [评论] Dave: 年龄核对过了
 
@@ -305,16 +304,16 @@ load_sheet_comments()
                                                12%
                                                2024 Q1
 
-metadata["comment_anchors"] = ["S!A3", "S!A3", "S!A3", "S!B4"]   ← 与批注行顺序一致，回复继承根的锚点
+metadata["comment_anchors"] = ["S!A3", "S!B4"]   ← 与批注块顺序一致；整条线程只占一个锚点
 metadata["images"]         = ["images/png/…/sheet1_img1.png"]
 ```
 
-**线程回复的形态**：A3 上 Alice 发起、Bob 和 Carol 回复，产出 **3 条独立记录**而非 1 条合并——回复作者带 `（回复）` 后缀，锚点继承根评论的单元格（所以 `comment_anchors` 里 `S!A3` 出现三次）。B4 是单条批注，1 条记录。Note（老文件）没有回复链，每条 Note 恒为 1 条记录。
+**线程回复的形态**：A3 上 Alice 发起、Bob 和 Carol 回复，产出 **1 条合并记录**而非多条独立行——回复挂在根评论的 `replies` 字段，渲染为 `  ↳ 作者（回复父级）: 内容` 缩进块，`reply_to` 取直接父级作者名（嵌套回复时是上一层回复者，父级缺失时退化为 `（回复）`）。"回复"这个标记词来自 `office.comment_reply_prefix` 配置（必填，英文模型可改 `"reply to "`；null 或空串则输出 `作者（被回复者）`），与 `office.comment_context_prefix` 一样随模型语言调整，改后需重建索引。整条线程共享根的单元格锚点（`comment_anchors` 里 `S!A3` 只出现一次）。这样同一单元格的多轮讨论在 embedding 时保持问题—答复的上下文，不会被拆成语义残缺的独立行。B4 是单条批注，1 条记录。Note（老文件）没有回复链，每条 Note 恒为 1 条记录。根评论无文本的罕见情况下降级为每条回复一条独立记录（作者带 `（回复父级）` 后缀）。
 
 **图片 OCR 为什么是分行碎片**：PaddleOCR 按图上的文本块逐行识别（`"
 ".join(lines)`），"华东区"、"12%"、"2024 Q1" 在图上是三个独立文本块，所以是三行而不是一句话。gpu 模式下 VLM 描述是一段话，但后面拼接的未覆盖 OCR 行仍按行分隔。
 
-拼接顺序固定：**表格 → 批注（每条一段，`[tag] 作者: 内容`）→ 图片 OCR（每张一段，裸文本无标记）**。
+拼接顺序固定：**表格 → 批注（每条一段，`[tag] 作者: 内容`；线程评论为多行缩进块）→ 图片 OCR（每张一段，裸文本无标记）**。
 
 **锚点不进 text，只进 metadata**：`S!A3` 这类字符串对向量语义是噪声，还会占 chunk 预算；放 `metadata["comment_anchors"]` 既保持索引文本干净，又比解析字符串更便于前端定位。无锚点的批注不占位，列表只含有锚点的项。图片路径同理不进 text，在 `metadata["images"]`；OCR 文本就是图里识别出的字（cpu）或 VLM 描述 + 未覆盖的 OCR 行（gpu）。
 
@@ -539,12 +538,15 @@ _process_single_file(file_path)
   │     └─ VLM 失败 → 回退 OCR；OCR 失败 → 返回 ""
   │
   ├─ 批注（include_comments）                        ← page_comment_lines: page_no → [line]
-  │     └─ office/common/office_comment/docx_comments.py::build_page_comments(doc, body, page_by_paragraph, comment_context_prefix)
+  │     └─ office/common/office_comment/docx_comments.py::build_page_comments(doc, body, page_by_paragraph, comment_context_prefix, reply_prefix)
   │           ├─ collect_comment_anchors：w:commentRangeStart/End 配对，
   │           │     区间内 w:t/w:tab/w:br 累积 → {cid: 锚点文字} + {cid: 顶层段落索引}
   │           ├─ load_comments_part + parse_comments_xml(blob, tag=comment_context_prefix)：
   │           │     word/comments.xml（python-docx 未建模，走 rels/partname 取 blob）
-  │           │     → {cid: OfficeComment(author, text, tag=comment_context_prefix)}，content 按 w:p 分段
+  │           │     → ({cid: OfficeComment(author, text, tag=...)}, {cid: paraId})，content 按 w:p 分段
+  │           ├─ load_threading_parents(doc)：commentsExtended*.xml → {paraId: paraIdParent}
+  │           │     有父链的 w:comment 归并为根评论的 replies（回复无 commentRange，
+  │           │     锚点/页码继承根）；父链断裂降级为独立批注行；无该 part 全扁平
   │           └─ 锚点 label=format_anchor_label（≤50字+引号）经 page_by_paragraph
   │                 映射到页 → 正文行 format_comment_line，锚点进 metadata["comment_anchors"]
   │
@@ -753,8 +755,14 @@ _process_single_file(file_path)
   │     │     └─ office/common/office_comment/pptx_comments.py
   │     │           ├─ load_comment_authors(prs, logger)  ← 每文件一次，惰性
   │     │           │     └─ commentAuthors.xml → {authorId: name}
-  │     │           └─ collect_slide_comments(slide, authors, logger, comment_context_prefix)
-  │     │                 ├─ _extract_comments_from_slide：
+  │     │           ├─ load_persons(prs, logger)         ← 每文件一次，惰性
+  │     │           │     └─ persons/person.xml → {personId: displayName}（线程评论作者）
+  │     │           └─ collect_slide_comments(slide, authors, logger, comment_context_prefix, reply_prefix, persons)
+  │     │                 ├─ _extract_threaded_comments：slide rels 中 /threadedComment 关系
+  │     │                 │     → threadedComments/*.xml 的 threadedComment 元素（有则走线程路径）
+  │     │                 ├─ _build_threaded_comments：parentId 链合并为 replies
+  │     │                 │     （threadedComment 无 pos → 无锚点；threaded 与 legacy 互斥）
+  │     │                 ├─ _extract_comments_from_slide（legacy 兜底）：
   │     │                 │     slide.part.rels 中 reltype=.../comments 的 part
   │     │                 │     → defusedxml 解析 cmLst/cm → (idx,x,y,author,text)
   │     │                 ├─ _shape_bounds(slide)        ← 顶层形状包围盒 (EMU)
@@ -886,9 +894,10 @@ office/common/office_comment/
 | --- | --- | --- | --- |
 | **锚定模型** | `p:pos` 坐标点 → 顶层形状包围盒命中 | `comment@ref` / `threadedComment@ref` 单元格引用（`B2`） | `w:commentRangeStart~End` 标记的文字区间 |
 | **锚定精度** | 近似（点落在哪个形状算谁的，边缘/空白处落兜底） | 精确（天然绑单元格） | 最精确（直接圈定被批注的原文） |
-| **解析路径** | `slide.part.rels` 找 `/comments` 关系 → `target_part.blob` → lxml 解析 `cmLst/cm`；作者走 `commentAuthors.xml` | zipfile 直读：`workbook.xml` → sheet rId → `worksheets/_rels` → `comments*.xml`（legacy）或 `threadedComments/*.xml` + `persons/person.xml`（threaded） | `doc.part.rels`/`iter_parts` 取 `word/comments.xml` blob → lxml；锚点在 `body.iter()` 里配对 `commentRangeStart/End` |
-| **作者模型** | `commentAuthors.xml` 独立表，`@authorId` 按 id 查（缺失 → `#id`） | legacy：内联 `<authors>` 列表按 0 基索引；threaded：`personId` 查 `persons/person.xml` 的 `displayName` | `w:comment@w:author` 属性直接带名字（无独立作者表） |
-| **归属粒度** | 形状（GROUP 只取整体 bounds，不递归子形状） | 单元格 → 物理行号 → 所属 batch（表头行/末尾行外的批注丢弃） | 文字区间 → 顶层段落索引 → 物理页（表格内锚点按最近顶层段落近似） |
-| **回复/线程** | 无 | threaded `parentId` 链，回复继承根锚点、作者标 `（回复）`，每条回复一条独立记录；有 threaded part 时跳过 comments.xml 镜像，否则读 legacy Note（老文件唯一形式） | 无（Word 批注本身无线程） |
+| **解析路径** | slide rels 分两路：`/comments` → `commentN.xml` 的 `cmLst/cm`（legacy，作者走 `commentAuthors.xml`）；`/threadedComment` → `threadedComments/*.xml` + `persons/person.xml`（现代线程评论） | zipfile 直读：`workbook.xml` → sheet rId → `worksheets/_rels` → `comments*.xml`（legacy）或 `threadedComments/*.xml` + `persons/person.xml`（threaded） | `doc.part.rels`/`iter_parts` 取 `word/comments.xml` blob → lxml；锚点在 `body.iter()` 里配对 `commentRangeStart/End`；线程关系在 `commentsExtended*.xml` 的 `paraIdParent` 链 |
+| **作者模型** | legacy：`commentAuthors.xml` 独立表，`@authorId` 按 id 查（缺失 → `#id`）；threaded：`personId` 查 `persons/person.xml` 的 `displayName` | legacy：内联 `<authors>` 列表按 0 基索引；threaded：`personId` 查 `persons/person.xml` 的 `displayName` | `w:comment@w:author` 属性直接带名字（无独立作者表，回复同此） |
+| **归属粒度** | 形状（GROUP 只取整体 bounds，不递归子形状）；threadedComment 无 pos 坐标 → 无锚点 | 单元格 → 物理行号 → 所属 batch（区间外批注兜底到首批/末批） | 文字区间 → 顶层段落索引 → 物理页（表格内锚点按最近顶层段落近似）；回复无 commentRange → 锚点/页码继承根评论 |
+| **回复/线程** | slide rels 有 `/threadedComment` → 取 threadedComments（`parentId` 链合并为 `replies`，threaded 无坐标故无锚点）；否则取 legacy `cm`（老版本唯一形式） | threaded `parentId` 链合并为 `replies`；有 threaded part 时跳过 comments.xml 镜像，否则读 legacy Note | `commentsExtended*.xml` 存在时按 `paraId→paraIdParent` 归并回复进根评论 `replies`（锚点继承根）；无该 part 全部按扁平 Note |
 | **标记词 tag** | `office.comment_context_prefix` | `office.comment_context_prefix`（threaded 与 legacy 同一个词） | `office.comment_context_prefix` |
+| **回复标记词** | `office.comment_reply_prefix`（必填） | 同左 | 同左 |
 | **锚点 label** | 形状名（`kind="shape"`） | `"{sheet}!{cell_ref}"`（`kind="cell"`） | `"“被批注原文…”`（`kind="text"`，≤50 字加引号） |
