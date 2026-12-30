@@ -14,6 +14,7 @@ from src.com.damon.ming.ai.metadata_keys import (
     PAGE,
     SOURCE_REF_ID,
     TOTAL_PAGES,
+    ContentType,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
@@ -56,7 +57,7 @@ class LocalImageDataSource(LocalDirectoryDataSource):
                     SOURCE_REF_ID: file_sha256,
                     PAGE: 1,
                     TOTAL_PAGES: 1,
-                    CONTENT_TYPE: "image_text",
+                    CONTENT_TYPE: ContentType.IMAGE_TEXT,
                 },
             )
         ]

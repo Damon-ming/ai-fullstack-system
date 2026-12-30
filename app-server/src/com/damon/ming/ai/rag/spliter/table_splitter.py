@@ -10,6 +10,7 @@ from llama_index.core.schema import TextNode
 from src.com.damon.ming.ai.metadata_keys import (
     CONTENT_TYPE,
     RECONSTRUCTION_SKIP_CHARS,
+    ContentType,
 )
 
 _TABLE_SEP_RE = re.compile(r"^\s*\|[\s\-:|]+\|\s*$")
@@ -151,7 +152,7 @@ class TableAwareSplitter:
                 table_node = TextNode(text=table_text)
                 table_node.start_char_idx = start
                 table_node.end_char_idx = end
-                table_node.metadata[CONTENT_TYPE] = "table"
+                table_node.metadata[CONTENT_TYPE] = ContentType.TABLE
                 table_node.metadata[RECONSTRUCTION_SKIP_CHARS] = skip_chars
                 result_nodes.append(table_node)
 

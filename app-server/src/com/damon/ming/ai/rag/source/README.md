@@ -90,8 +90,8 @@ SourceLoadResult { documents: K 个 Document, errors: [...] }
 XLSX 文件
   │
   ▼
-LocalXlsxDataSource.load_files(file_paths)         ← base.py 模板方法（与 CSV 相同）
-  │  过滤 .xlsx → 逐文件 _process_single_file（try/except 隔离）
+LocalXlsxDataSource.load_files(file_paths)        
+  │  
   ▼
 _process_single_file(file_path)
   │
@@ -300,3 +300,207 @@ SourceLoadResult { documents: N 个 Document, errors: [...] }
 | 引擎 / 扩展名 | `"md"`，固定 `.md`（`_extensions` 类属性） | `"text"`，扩展名由 `text_source.extensions` 配置注入构造函数 |
 | 行号定位 | 无 `LINE_START`——章节定位靠 splitter 的 `header_path` | 有 `LINE_START`（前导空行换算），定位原文件行号 |
 | 其余流程 | 完全一致（解码、strip、空文件、单 Document、metadata） | 同左 |
+
+
+# DOCX 数据源完整流程
+
+文件：`doc_data_source.py`，引擎名 `"doc"`，扩展名 `.docx`；旧版 `.doc` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.docx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+
+```
+DOCX 文件（.docx）
+  │
+  ▼
+DataSourceManager.load_files(file_paths)
+  │  按扩展名分组：.docx 直接进入 doc 引擎；.doc 先 convert_legacy_office() 转 .docx
+  ▼
+LocalDocDataSource.load_files(file_paths)         
+  │  
+  ▼
+_process_single_file(file_path)
+  │
+  ├─ _get_file_sha256(file_path)
+  │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底
+  │
+  ├─ suffix == ".doc" → warning + return []       ← 直接调用时不解析旧版 .doc
+  │
+  ├─ DocxDocument(file_path)                      ← python-docx 打开文档
+  │
+  ├─ body_element.iter()
+  │     ├─ 只处理 w:p 段落节点
+  │     ├─ body 直接子 w:p → 顶层段落索引（doc.paragraphs 口径）
+  │     ├─ 建立 page_by_paragraph：顶层段落索引 → 页号
+  │     ├─ 建立 body_index_to_top：递归段落索引 → 顶层段落索引
+  │     └─ w:type="page" → page_break_indices + current_page += 1
+  │
+  ├─ _extract_paragraphs(doc)
+  │     └─ [(text.strip(), heading_level)]
+  │           style.name 匹配 Heading 1~9 → 1~9；普通段落 → None
+  │
+  ├─ 空文档判断
+  │     ├─ body 没有任何 w:p → warning + return []
+  │     └─ 无非空段落 + 未启用表格/图片 → warning + return []
+  │
+  ├─ 按 page_break_indices 分组 paragraphs
+  │     └─ 遇到分页符段落 → 当前页结束；无分页符 → 整篇作为 1 页
+  │
+  ├─ _extract_tables(doc)                          ← include_tables=True
+  │     ├─ 遍历 body 顶层元素，识别 w:tbl
+  │     ├─ 按 doc.tables 顺序取表格
+  │     ├─ 第一行为表头，format_markdown_table(header_row, data_rows)
+  │     └─ 返回 (table_text, paragraph_index)，用于页码映射
+  │
+  ├─ extract_images_from_docx(...)                 ← include_images=True
+  │     ├─ 遍历段落 a:blip，通过 relationship 找 image_part
+  │     └─ 图片写入 images/<ext>/<source-dir>/
+  │
+  ├─ extract_image_texts(...)
+  │     ├─ PaddleOCR 串行提取图片文字
+  │     ├─ vision_service.describe_image() 生成 VLM 描述（可选并发）
+  │     └─ VLM 失败 → 回退 OCR；OCR 失败 → 返回 ""
+  │
+  ├─ 每个物理页生成正文 Document（含空白页）
+  │     ├─ 标题转 Markdown：# 到 ######（Heading 7~9 截断为 6）
+  │     ├─ PAGE = 物理页号，TOTAL_PAGES = len(pages)
+  │     └─ 空白页 text=""（is_empty_page 仅用于本地统计，不写入 metadata）
+  │
+  ├─ 每个表格生成独立 Document
+  │     ├─ PAGE = 表格前最近段落映射页（近似定位）
+  │     └─ CONTENT_TYPE = "table"
+  │
+  └─ 每张有 OCR/VLM 文本的图片生成独立 Document
+        ├─ SECTION_GROUP = "docx_image:{page}:{index}"
+        ├─ CONTENT_TYPE = "image_text"
+        └─ images = [图片路径]
+  │
+  ▼
+SourceLoadResult { documents: 正文页 + 表格 + 图片文档, errors: [...] }
+```
+
+### 正文页 Document metadata
+
+| metadata key | 说明 |
+| --- | --- |
+| `FILE_NAME` / `FILE_PATH` / `FILE_SHA256` / `SOURCE_REF_ID` | 文件身份与内容指纹 |
+| `PAGE` | 物理页号，从 1 开始 |
+| `TOTAL_PAGES` | 物理页总数（含空白页） |
+
+### 输出 Document 总览
+
+```
+docs
+├─ 正文页 Document × N
+│    CONTENT_TYPE: 无，普通正文
+│
+├─ 表格 Document × M
+│    CONTENT_TYPE: "table"
+│
+└─ 图片 OCR/VLM Document × K
+     CONTENT_TYPE: "image_text"
+```
+
+输出顺序固定：先所有物理页，再所有表格，最后所有图片 Document——不保持原文档中的混合顺序。
+
+### 整体调用链
+
+```
+DataSourceManager.load_files
+  ├─ .docx → LocalDocDataSource.load_files
+  └─ .doc  → LibreOffice 转 .docx → LocalDocDataSource.load_files
+
+LocalDocDataSource._process_single_file
+  ├─ SHA256
+  ├─ python-docx 打开文档
+  ├─ 提取段落 + Heading 1~9
+  ├─ 按 w:type="page" 分页
+  ├─ 建立页码映射（page_by_paragraph / body_index_to_top / page_break_indices）
+  ├─ 可选提取表格 → Markdown
+  ├─ 可选提取图片 → OCR/VLM
+  ├─ 每个物理页生成正文 Document
+  ├─ 每个表格生成独立 Document
+  └─ 每张图片生成独立 Document
+```
+
+### 页码映射建立
+
+遍历 `doc.element.body.iter()` 中所有 `w:p`，同时维护三张表：
+
+| 结构 | 键 → 值 | 用途 |
+| --- | --- | --- |
+| `page_by_paragraph` | 顶层段落索引 → 页号 | 正文页、表格、图片的 PAGE 定位 |
+| `body_index_to_top` | body 递归段落索引 → 顶层段落索引 | 把表格内/嵌套段落映射回 `doc.paragraphs` 口径 |
+| `page_break_indices` | 含分页符的顶层段落索引集合 | 把段落分组为物理页 |
+
+判定规则：
+
+- `element.getparent() is body_element` → 顶层段落，`top_level_index += 1` 并记录 `page_by_paragraph`
+- 否则 → 嵌套段落（表格内等），只更新 `body_index_to_top`
+- 段落 XML 含 `w:type="page"` → 该段落归入当前页末尾，`current_page += 1`
+
+两套索引必须分开：`doc.paragraphs` / `_extract_paragraphs` 只含顶层段落，而图片提取返回的是 body 递归顺序索引（含表格内段落），混用会导致页码错位。
+
+**顶层段落 vs 嵌套段落**：把 DOCX 想象成一棵树——
+
+```text
+body（根）
+├── w:p                          ← 顶层段落（树枝）
+│   ├── w:r/w:t "第一章"          ← 普通文本
+│   └── w:r/w:br w:type="page"   ← 分页符（段落内部属性，不是独立节点）表示：这里开始新的一页
+├── w:tbl                        ← 表格（树枝）
+│   └── w:tr
+│       └── w:tc                 ← 单元格
+│           ├── w:p "表头"        ← 嵌套段落（树叶）
+│           │   └── w:r/w:t "数据"
+│           └── w:p              ← 嵌套段落（树叶）
+│               └── w:r/a:blip   ← 图片（DrawingML，r:embed 关联 image_part）
+├── w:p                          ← 顶层段落（树枝）
+│   └── w:r/w:t "第二章"
+├── w:p                          ← 顶层段落（树枝）
+│   └── w:r/w:drawing            ← 文本框/图片容器
+│       └── w:txbxContent        ← 文本框内容
+│           └── w:p "备注"        ← 嵌套段落（树叶）
+│               └── w:r/w:t "文本框文字"
+└── w:p                          ← 顶层段落（树枝）
+    └── w:r/w:t "第三章"
+```
+
+- **顶层段落**：`w:p` 的父元素是 `w:body`，`doc.paragraphs` 只收这些；
+- **嵌套段落**：`w:p` 的父元素是 `w:tc` / `w:txbxContent` 等，`doc.paragraphs` 不收，但 `body.iter()` 会收；
+- **分页符**：`w:br w:type="page"` 是段落内部的 `w:r` 属性，不是独立节点，但代码通过 `'w:type="page"' in element.xml` 检测它；
+- **图片**：`a:blip` 嵌在 `w:r/w:drawing` 里，可能出现在顶层段落或嵌套段落中；
+- **表格**：`w:tbl` 是 body 的直接子元素，内部单元格 `w:tc` 含嵌套 `w:p`；
+- **文本框**：`w:txbxContent` 内含嵌套 `w:p`，图片和文字都可能在里面。
+
+判定方式：`element.getparent() is body_element` → 顶层，否则嵌套。遍历时只处理 `w:p` 节点，表格/文本框/图片作为其内部结构被间接覆盖。
+
+为什么要区分：分页符作用于正文流，正文页 `text` 由 `doc.paragraphs` 拼接；若把表格/文本框内段落混进来，页码索引会错位、正文与表格内容重复。图片提取函数遍历所有 `w:p`（含嵌套），所以它返回的 `paragraph_index` 是递归索引，必须先经 `body_index_to_top` 映射回顶层索引才能查页码。
+
+### 标题 → Markdown 转换
+
+正文页拼接段落时，标题层级转成 `#` 前缀：
+
+```
+Heading 1 -> "# 标题"
+Heading 3 -> "### 标题"
+Heading 9 -> "###### 标题"   ← min(level, 6) 截断
+```
+
+### 图片页码定位
+
+`extract_images_from_docx()` 返回 `(img_path, paragraph_index)`，其中 `paragraph_index` 是 body 递归索引。映射到页号分两步：
+
+```
+图片 paragraph_index（递归口径）
+  │
+  ▼
+body_index_to_top[paragraph_index]  → 顶层段落索引
+  │
+  ▼
+page_by_paragraph[top_index]        → 页号；查不到兜底 1
+```
+
+### 已知边界
+
+- 分页只识别显式分页符，不识别 Word 自动分页/视觉分页。
+- 表格页码是“表格前最近顶层段落”的页码，复杂嵌套结构下可能不精确。
+- `.doc` 不由本类直接解析，必须经 `DataSourceManager` 的 LibreOffice 转换链路。
+- `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。

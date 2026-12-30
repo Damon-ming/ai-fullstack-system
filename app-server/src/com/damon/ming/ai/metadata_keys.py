@@ -1,6 +1,19 @@
 # app-server/src/com/damon/ming/ai/metadata_keys.py
 """知识库 Document 和 TextNode 共用的 metadata 字段名。"""
 
+from enum import Enum
+
+
+class ContentType(str, Enum):
+    """Document/Node 的内容类型枚举。
+
+    str 继承使枚举值可直接当字符串使用（比较、JSON 序列化均兼容）。
+    """
+
+    TABLE = "table"  # 表格内容（DOCX/PDF/PPTX/HTML 提取的表格）
+    IMAGE_TEXT = "image_text"  # 图片 OCR/VLM 提取的文本
+
+
 # 文件身份及磁盘位置。
 FILE_SHA256 = "file_sha256"  # 文件内容的 SHA-256，用于去重和向量对账。
 FILE_PATH = "file_path"  # 文件当前在磁盘上的路径。
@@ -22,7 +35,7 @@ PAGE_END = "page_end"  # chunk 覆盖的末页页号。
 TOTAL_PAGES = "total_pages"  # 文件在数据源中的总页数或总批次数。
 
 # 内容结构、位置及重建信息。
-CONTENT_TYPE = "content_type"  # 内容类型，例如 table 或 image_text。
+CONTENT_TYPE = "content_type"  # 内容类型，值见 ContentType 枚举。
 HEADER_PATH = "header_path"  # Markdown 解析器生成的标题层级路径。
 HEADING_PATH = "heading_path"  # 传给重排和最终上下文的标题路径。
 RECONSTRUCTION_SKIP_CHARS = "reconstruction_skip_chars"  # 重建时跳过的重复前缀字符数。

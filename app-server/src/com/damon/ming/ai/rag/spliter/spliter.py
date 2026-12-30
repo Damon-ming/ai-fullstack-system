@@ -36,6 +36,7 @@ from src.com.damon.ming.ai.metadata_keys import (
     TOKEN_COUNT,
     TOTAL_CHUNKS_IN_SECTION,
     TOTAL_PAGES,
+    ContentType,
 )
 from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_hex
@@ -306,8 +307,9 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
                         previous_node is not None
                         and chunk_section_seq > 0
                         and RECONSTRUCTION_SKIP_CHARS not in sub_node.metadata
-                        and previous_node.metadata.get(CONTENT_TYPE) != "table"
-                        and sub_node.metadata.get(CONTENT_TYPE) != "table"
+                        and previous_node.metadata.get(CONTENT_TYPE)
+                        != ContentType.TABLE
+                        and sub_node.metadata.get(CONTENT_TYPE) != ContentType.TABLE
                     ):
                         sub_node.metadata[RECONSTRUCTION_SKIP_CHARS] = (
                             self._overlap_prefix_chars(

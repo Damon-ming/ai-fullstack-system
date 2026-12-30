@@ -38,6 +38,7 @@ from src.com.damon.ming.ai.metadata_keys import (
     SECTION_GROUP,
     SOURCE_REF_ID,
     TOTAL_PAGES,
+    ContentType,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import (
@@ -276,10 +277,6 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 for text, level in page_paras
             )
 
-            # 检测页面内最高标题层级
-            heading_levels = [l for _, l in page_paras if l is not None]
-            min_heading = min(heading_levels) if heading_levels else None
-
             # 空白页也生成文档，标记为空白。
             # 判断基于段落原始文本：仅含空标题（如 "# "）的页面同样视为空白，
             # 避免拼接出 "#" 这类无意义文本流入 splitter。
@@ -296,8 +293,6 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                         SOURCE_REF_ID: file_sha256,
                         PAGE: page_no,
                         TOTAL_PAGES: total_physical_pages,
-                        "heading_level": min_heading,
-                        "is_empty_page": is_empty_page,
                     },
                 )
             )
@@ -316,7 +311,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     SOURCE_REF_ID: file_sha256,
                     PAGE: table_page,
                     TOTAL_PAGES: total_physical_pages,
-                    CONTENT_TYPE: "table",
+                    CONTENT_TYPE: ContentType.TABLE,
                 },
             )
             docs.append(doc)
@@ -333,16 +328,14 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     PAGE: page_no,
                     TOTAL_PAGES: total_physical_pages,
                     SECTION_GROUP: f"docx_image:{page_no}:{image_index}",
-                    CONTENT_TYPE: "image_text",
+                    CONTENT_TYPE: ContentType.IMAGE_TEXT,
                     "images": [img_path],
                 },
             )
             docs.append(doc)
 
         # 统计实际有内容的页数（排除空白页）
-        content_pages = sum(
-            1 for doc in docs if not doc.metadata.get("is_empty_page", False)
-        )
+        content_pages = sum(1 for doc in docs if doc.text.strip())
 
         self._stats["total_pages"] += content_pages
         self._stats["total_tables"] += len(tables_with_position)
