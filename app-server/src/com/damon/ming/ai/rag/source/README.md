@@ -140,10 +140,12 @@ _process_single_file(file_path)
   │     ├─ pending_images = list(sheet_images[sheet_name])   ← 本 sheet 待归属图片，flush_batch 逐批消费
   │     │
   │     ├─ header_row = next(rows_iter)             ← 第 1 行当表头
-  │     │     ├─ None → 无数据 sheet：没有任何行，没有批次可挂；图片（若有）各自生成独立 Document 
+  │     │     ├─ None → 无数据 sheet：没有任何行，没有批次可挂；
+  │     │     │     图片/批注走 _emit_orphan_content_document 聚合 Document（无表头段）
   │     │     ├─ headers = _trim_trailing_empty()
   │     │     │     └─ _trim_trailing_empty：去尾部空单元格
-  │     │     └─ headers 空 → 无数据 sheet：表头全空，没有表格数据；图片（若有）各自生成独立 Document 
+  │     │     └─ headers 空 → 无数据 sheet：表头全空，没有表格数据；
+  │     │           图片/批注同走聚合 Document（headers 为空不渲染表格段）
   │     │
   │     ├─ 初始化：batch_rows=[]
   │     │
@@ -330,6 +332,17 @@ metadata["images"]         = ["images/png/…/sheet1_img1.png"]
 与图片的差异：图片区间外按"离锚点行最近的批次"挂，批注则只分首批/末批两端——因为批注要么在表头说整表，要么在末尾补充说明，中间不存在"区间外"的行。
 
 **无数据批次的聚合 Document**：sheet 没有任何数据行时（纯图表页、扫描件贴图、只有说明性批注的表，或表头为空），不存在可挂靠的批次。`_emit_orphan_content_document` 把 **表头（若有，渲染为只有表头的 Markdown 表格）→ 批注 → 图片 OCR 文本** 合并为一条 Document，占一个 PAGE 号——图片 OCR 碎片需要表头/表名提供上下文，拆成独立 doc 反而语义残缺；同时让无处可去的批注也有了宿主（此前此类批注是直接丢弃的）。无任何可输出内容时不产出 Document；`metadata["images"]` 记录全部图片路径（含无 OCR 文本的），不再设置 `CONTENT_TYPE=image_text`（内容已混合）。
+
+XLSX 批注/图片的完整去向表（PPTX/DOCX 无此问题：页 Document 恒存在，批注/图片永远有宿主）：
+
+| 情况 | 去向 |
+| --- | --- |
+| 批注行号在某批次 `row_start..row_end` 内 | 该批次 |
+| 批注行号 < 首批起始行（含表头行） | 首批 |
+| 批注行号 > 末批末行 | 末批 |
+| 图片锚点行在批次区间内 | 该批次 |
+| 图片锚点行在区间外 / 无锚点 | 离锚点行最近的批次；无锚点归首批 |
+| sheet 无任何数据批次（含无表头/表头全空） | 聚合 Document：表头（若有）+ 全部批注 + 全部图片 OCR，1 个 PAGE |
 
 ### 图片提取（include_images）
 
