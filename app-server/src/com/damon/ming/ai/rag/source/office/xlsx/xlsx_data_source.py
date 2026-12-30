@@ -19,7 +19,8 @@ Excel (XLSX) 数据源 —— 纯同步实现，线程编排由上层 RagChoreog
 
 图片锚定：drawing part 的 <xdr:from><xdr:row> 给出 0 基行号，+1 后与
 physical_row_num 对齐；OCR 文本追加到锚定行所在的行分批 Document，
-锚点落在表头/数据区间外的图片归入行号最近的批次。
+锚点落在表头/数据区间外的图片归入行号最近的批次；sheet 无任何数据
+批次时，表头 + 批注 + 图片 OCR 合并为一条聚合 Document（占一个 PAGE）。
 
 page 语义：每个 sheet 的每个 batch = 一"页"，sheet_name 写入 metadata。
 """
@@ -29,7 +30,6 @@ import os
 from llama_index.core import Document
 from src.com.damon.ming.ai.metadata_keys import (
     COMMENT_ANCHORS,
-    CONTENT_TYPE,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
@@ -41,7 +41,6 @@ from src.com.damon.ming.ai.metadata_keys import (
     SOURCE_CONTEXT,
     SOURCE_REF_ID,
     TOTAL_PAGES,
-    ContentType,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import (
@@ -157,38 +156,45 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 # 本 sheet 待归属的图片：(anchor_row, path, text)；
                 # flush_batch 消费锚定行落在批次区间内的项
                 pending_images = list(sheet_images.get(sheet_name, []))
+                comments_by_row = sheet_comments.get(sheet_name, {})
 
                 if header_row is None:
-                    # 无任何行的 sheet 不会有批次，但图片已在上面预提取；
-                    # 交给"仅图片 sheet"分支生成独立 Document
-                    global_page_index = self._emit_orphan_image_documents(
-                        pending_images,
-                        docs,
-                        file_name,
-                        file_path,
-                        file_sha256,
-                        global_page_index,
-                        sheet_name,
+                    # 无任何行的 sheet 不会有批次，但图片/批注已在上面预提取；
+                    # 交给"表头外内容"分支生成聚合 Document
+                    global_page_index, orphan_comments = (
+                        self._emit_orphan_content_document(
+                            pending_images,
+                            docs,
+                            file_name,
+                            file_path,
+                            file_sha256,
+                            global_page_index,
+                            sheet_name,
+                            comments_by_row=comments_by_row,
+                        )
                     )
+                    total_comments_count += orphan_comments
                     continue
 
                 headers = self._trim_trailing_empty(
                     [self._cell_to_text(cell) for cell in header_row]
                 )
                 if not headers:
-                    # 表头全空：没有表格数据可读，但图片仍可能有价值
-                    global_page_index = self._emit_orphan_image_documents(
-                        pending_images,
-                        docs,
-                        file_name,
-                        file_path,
-                        file_sha256,
-                        global_page_index,
-                        sheet_name,
+                    # 表头全空：没有表格数据可读，但图片/批注仍可能有价值
+                    global_page_index, orphan_comments = (
+                        self._emit_orphan_content_document(
+                            pending_images,
+                            docs,
+                            file_name,
+                            file_path,
+                            file_sha256,
+                            global_page_index,
+                            sheet_name,
+                            comments_by_row=comments_by_row,
+                        )
                     )
+                    total_comments_count += orphan_comments
                     continue
-
-                comments_by_row = sheet_comments.get(sheet_name, {})
                 consumed_comment_rows: set[int] = set()  # 已被某批次认领的批注行号
                 sheet_batches: list[tuple[Document, int, int]] = []
                 batch_rows: list[list[str]] = []
@@ -299,7 +305,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 # 批注内容本身有价值，不因位置错而丢弃——
                 #   行号 < 首批起始行（含表头）→ 归首批（它说的往往是整列/整表）
                 #   行号 > 末批末行            → 归末批
-                # 无数据批次时，批注没有宿主，随空表跳过
+                # 无数据批次时批注随"表头外内容"聚合 Document 输出（见下）
                 if sheet_batches:
                     total_comments_count += self._attach_unclaimed_comments(
                         comments_by_row, consumed_comment_rows, sheet_batches
@@ -308,17 +314,22 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 # 锚点落在表头/数据区间外的图片（含 absoluteAnchor）：
                 # 归入行号最近的批次；无锚点时归入首个批次。
                 # sheet 没有任何数据批次时（表头有内容但无数据行），
-                # 图片改为各自生成独立 Document，不随空表丢弃
+                # 图片/批注/表头合并为一条聚合 Document，不随空表丢弃
                 if not sheet_batches:
-                    global_page_index = self._emit_orphan_image_documents(
-                        pending_images,
-                        docs,
-                        file_name,
-                        file_path,
-                        file_sha256,
-                        global_page_index,
-                        sheet_name,
+                    global_page_index, orphan_comments = (
+                        self._emit_orphan_content_document(
+                            pending_images,
+                            docs,
+                            file_name,
+                            file_path,
+                            file_sha256,
+                            global_page_index,
+                            sheet_name,
+                            headers=headers,
+                            comments_by_row=comments_by_row,
+                        )
                     )
+                    total_comments_count += orphan_comments
                 else:
                     for anchor_row, image_path, image_text in pending_images:
                         if anchor_row is None:
@@ -435,7 +446,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
             doc.metadata[COMMENT_ANCHORS] = merged
         return attached
 
-    def _emit_orphan_image_documents(
+    def _emit_orphan_content_document(
         self,
         pending_images: list[tuple[int | None, str, str]],
         docs: list[Document],
@@ -444,43 +455,66 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         file_sha256: str,
         global_page_index: int,
         sheet_name: str = "",
-    ) -> int:
-        """为没有数据批次可挂靠的图片各自生成独立 Document。
+        headers: list[str] | None = None,
+        comments_by_row: dict[int, list[OfficeComment]] | None = None,
+    ) -> tuple[int, int]:
+        """为没有数据批次可挂靠的 sheet 生成一条聚合 Document。
 
-        适用场景：sheet 只有图片没有数据行（纯图表页、扫描件贴图），
-        或者表头为空导致整个 sheet 被跳过。这类图片以前会随 sheet 一起丢弃，
-        现在按 docx 的约定输出 CONTENT_TYPE=image_text 的独立 Document，
-        让 OCR/VLM 文本仍可被检索。
+        适用场景：sheet 只有表头/批注/图片但无数据行（纯图表页、扫描件
+        贴图、只有说明性批注的表），或表头为空导致整个 sheet 无批次。
+        以前每张有 OCR 文本的图片各自生成独立 Document 占一个 PAGE；
+        现在合并为一条：表头（若有）→ 批注 → 图片 OCR 文本，整条只占
+        一个 PAGE——图片 OCR 碎片需要表头/表名提供上下文，拆成独立
+        doc 反而语义残缺；同时让无处可去的批注也有了宿主（此前无数据
+        批次时批注是直接丢弃的）。
 
-        每张有文本的图片占一个 PAGE 号（从 global_page_index 起连续递增），
-        与数据批次共用同一套页号空间，保证下游按 PAGE 排序 / 回填 TOTAL_PAGES
-        时不会出现 PAGE=0 或与批次冲突。
-
-        只对有 OCR 文本的图片产出 Document；无文本的图片只落盘不入索引。
-        返回新的 global_page_index。
+        无任何可输出内容（无表头、无批注、无图片文本）时不产出 Document。
+        返回 (新 global_page_index, 挂上的批注数)。
         """
-        for image_index, (_, image_path, image_text) in enumerate(pending_images):
-            if not image_text:
-                continue
-            global_page_index += 1
-            docs.append(
-                Document(
-                    text=image_text,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: global_page_index,
-                        SHEET_NAME: sheet_name,
-                        SOURCE_CONTEXT: self._sheet_source_prefix + sheet_name,
-                        SECTION_GROUP: f"xlsx_image:{sheet_name}:{image_index}",
-                        CONTENT_TYPE: ContentType.IMAGE_TEXT,
-                        "images": [image_path],
-                    },
-                )
+        sections: list[str] = []
+        if headers:
+            header_table = format_markdown_table(headers, [])
+            if header_table:
+                sections.append(header_table)
+
+        comment_lines: list[str] = []
+        comment_anchors: list[str] = []
+        comments_count = 0
+        for row_num in sorted(comments_by_row or {}):
+            for comment in (comments_by_row or {}).get(row_num, []):
+                comment_lines.append(format_comment_line(comment))
+                if comment.anchor and comment.anchor.label:
+                    comment_anchors.append(comment.anchor.label)
+                comments_count += 1
+        sections.extend(comment_lines)
+
+        image_paths = [path for _, path, _ in pending_images]
+        sections.extend(text for _, _, text in pending_images if text)
+
+        if not sections:
+            return global_page_index, 0
+
+        global_page_index += 1
+        docs.append(
+            Document(
+                text="\n\n".join(sections),
+                metadata={
+                    FILE_NAME: file_name,
+                    FILE_PATH: file_path,
+                    FILE_SHA256: file_sha256,
+                    SOURCE_REF_ID: file_sha256,
+                    PAGE: global_page_index,
+                    ROW_START: 1,
+                    ROW_END: 1,
+                    SHEET_NAME: sheet_name,
+                    SOURCE_CONTEXT: self._sheet_source_prefix + sheet_name,
+                    SECTION_GROUP: section_group_batch(global_page_index),
+                    COMMENT_ANCHORS: comment_anchors,
+                    "images": image_paths,
+                },
             )
-        return global_page_index
+        )
+        return global_page_index, comments_count
 
     def _extract_sheet_images(
         self, file_path: str, file_sha256: str

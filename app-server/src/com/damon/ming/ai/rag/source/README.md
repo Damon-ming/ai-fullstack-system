@@ -140,12 +140,10 @@ _process_single_file(file_path)
   │     ├─ pending_images = list(sheet_images[sheet_name])   ← 本 sheet 待归属图片，flush_batch 逐批消费
   │     │
   │     ├─ header_row = next(rows_iter)             ← 第 1 行当表头
-  │     │     ├─ None → 无数据 sheet：没有任何行，没有批次可挂；
-  │     │     │     图片（若有）各自生成独立 Document 后 continue
+  │     │     ├─ None → 无数据 sheet：没有任何行，没有批次可挂；图片（若有）各自生成独立 Document 
   │     │     ├─ headers = _trim_trailing_empty()
   │     │     │     └─ _trim_trailing_empty：去尾部空单元格
-  │     │     └─ headers 空 → 无数据 sheet：表头全空，没有表格数据；
-  │     │           图片（若有）各自生成独立 Document 后 continue
+  │     │     └─ headers 空 → 无数据 sheet：表头全空，没有表格数据；图片（若有）各自生成独立 Document 
   │     │
   │     ├─ 初始化：batch_rows=[]
   │     │
@@ -168,7 +166,7 @@ _process_single_file(file_path)
   │     │
   │     ├─ 剩余图片兜底（pending_images 中锚点落在表头/数据区间外的项）
   │     │     ├─ sheet_batches 非空 → 找一个批次挂上去：有锚点的挂到离锚点行最近的批次；无锚点的挂到第 1 个批次
-  │     │     └─ sheet_batches 为空（有表头但无数据行）→ 没有批次可挂，每张有 OCR 文本的图片各自生成一个独立 Document，占一个 PAGE 号
+  │     │     └─ sheet_batches 为空（有表头但无数据行）→ 表头 + 批注 + 图片 OCR 合并为一条聚合 Document，占一个 PAGE 号
   │     │
   │     ├─ if has_data: total_sheets += 1
   │     └─ total_rows_all += data_row_count
@@ -327,9 +325,11 @@ metadata["images"]         = ["images/png/…/sheet1_img1.png"]
 | < 首批起始行（含表头第 1 行） | **首批** | 表头批注往往针对整列/整表（如"此列口径为含税"），挂在开头最合理 |
 | > 末批末行 | **末批** | 就近归尾 |
 
-兜底批注追加在宿主批次的正常批注之后、图片之前，`comment_anchors` 里保留原始锚点（如 `S!A1`），检索侧可据此看出它原本指向表头。sheet 没有任何数据批次时批注没有宿主，随空表跳过。
+兜底批注追加在宿主批次的正常批注之后、图片之前，`comment_anchors` 里保留原始锚点（如 `S!A1`），检索侧可据此看出它原本指向表头。sheet 没有任何数据批次时，批注随"表头外内容"聚合 Document 输出（见下）。
 
 与图片的差异：图片区间外按"离锚点行最近的批次"挂，批注则只分首批/末批两端——因为批注要么在表头说整表，要么在末尾补充说明，中间不存在"区间外"的行。
+
+**无数据批次的聚合 Document**：sheet 没有任何数据行时（纯图表页、扫描件贴图、只有说明性批注的表，或表头为空），不存在可挂靠的批次。`_emit_orphan_content_document` 把 **表头（若有，渲染为只有表头的 Markdown 表格）→ 批注 → 图片 OCR 文本** 合并为一条 Document，占一个 PAGE 号——图片 OCR 碎片需要表头/表名提供上下文，拆成独立 doc 反而语义残缺；同时让无处可去的批注也有了宿主（此前此类批注是直接丢弃的）。无任何可输出内容时不产出 Document；`metadata["images"]` 记录全部图片路径（含无 OCR 文本的），不再设置 `CONTENT_TYPE=image_text`（内容已混合）。
 
 ### 图片提取（include_images）
 
@@ -370,7 +370,7 @@ _extract_sheet_images(file_path, file_sha256)            ← 数据源侧入口
 | 表头 | pandas 第一行自动识别 | 手动 `next(rows_iter)` 取第 1 行 |
 | 空值处理 | `keep_default_na=False` 保留原始字符串 | `_cell_to_text(None)=""` + `_trim_trailing_empty` 去尾部空 |
 | 特有 metadata | 无 | `SHEET_NAME` + `SOURCE_CONTEXT="工作表 xxx"` + `images`（本批图片路径） |
-| 批注 / 图片 | 不支持 | 批注按物理行号归批（区间外兜底到首批/末批）；图片按锚定行归批（区间外兜底到最近批次，仅图片 sheet 各自成 Document） |
+| 批注 / 图片 | 不支持 | 批注按物理行号归批（区间外兜底到首批/末批）；图片按锚定行归批（区间外兜底到最近批次；无数据批次的 sheet 聚合为一条表头+批注+图片 Document） |
 | 统计 | `total_rows` | `total_rows` + `total_sheets` + `total_comments` + `total_images` |
 
 
