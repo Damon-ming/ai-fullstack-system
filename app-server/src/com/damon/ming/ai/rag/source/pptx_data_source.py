@@ -74,6 +74,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         include_tables: bool,
         include_notes: bool,
         include_images: bool,
+        # todo 看下要不要包一起
         vision_service=None,
         vision_pool=None,
     ):
@@ -315,7 +316,6 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                         SOURCE_CONTEXT: f"幻灯片 {slide_idx + 1}",
                         SECTION_GROUP: f"slide:{slide_idx}",
                         "images": all_image_paths,
-                        "has_notes": bool(notes_text.strip()),
                     },
                 )
             )

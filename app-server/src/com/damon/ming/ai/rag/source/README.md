@@ -29,6 +29,9 @@
 CSV 文件
   │
   ▼
+DataSourceManager.load_files(file_paths)
+  │  按扩展名分组：.csv → csv 引擎（无旧版格式，无需转换）
+  ▼
 LocalCsvDataSource.load_files(file_paths)         
   │  
   ▼
@@ -89,6 +92,9 @@ SourceLoadResult { documents: K 个 Document, errors: [...] }
 ```
 XLSX 文件
   │
+  ▼
+DataSourceManager.load_files(file_paths)
+  │  按扩展名分组：.xlsx 直接进入 xlsx 引擎；.xls 先 convert_legacy_office() 转 .xlsx
   ▼
 LocalXlsxDataSource.load_files(file_paths)        
   │  
@@ -209,6 +215,9 @@ workbook.sheetnames = ["Sheet1", "Sheet2", "Sheet3"]
 TXT 文件
   │
   ▼
+DataSourceManager.load_files(file_paths)
+  │  按扩展名分组：扩展名命中 text_source.extensions → text 引擎
+  ▼
 LocalTextDataSource.load_files(file_paths)         
   │  
   ▼
@@ -255,6 +264,9 @@ SourceLoadResult { documents: N 个 Document, errors: [...] }
 ```
 Markdown 文件（.md）
   │
+  ▼
+DataSourceManager.load_files(file_paths)
+  │  按扩展名分组：.md → md 引擎（无旧版格式，无需转换）
   ▼
 LocalMarkdownDataSource.load_files(file_paths)     
   │  
@@ -311,7 +323,7 @@ DOCX 文件（.docx）
   │
   ▼
 DataSourceManager.load_files(file_paths)
-  │  按扩展名分组：.docx 直接进入 doc 引擎；.doc 先 convert_legacy_office() 转 .docx
+  │  按扩展名分组：.docx 直接进入 docx 引擎；.doc 先 convert_legacy_office() 转 .docx
   ▼
 LocalDocDataSource.load_files(file_paths)         
   │  
@@ -505,3 +517,131 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 - `.doc` 不由本类直接解析，必须经 `DataSourceManager` 的 LibreOffice 转换链路。
 - 只识别 `Heading N` 样式名，不识别手动加粗/放大字号的"伪标题"段落（`Normal` 样式 + 视觉格式）。
 - `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。
+
+
+# PPTX 数据源完整流程
+
+文件：`pptx_data_source.py`，引擎名 `"pptx"`，扩展名 `.pptx`；旧版 `.ppt` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.pptx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+
+```
+PPTX 文件（.pptx）
+  │
+  ▼
+DataSourceManager.load_files(file_paths)
+  │  按扩展名分组：.pptx 直接进入 pptx 引擎；.ppt 先 convert_legacy_office() 转 .pptx
+  ▼
+LocalPptxDataSource.load_files(file_paths)       
+  │  
+  ▼
+_process_single_file(file_path)
+  │
+  ├─ _get_file_sha256(file_path)
+  │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底 / 图片路径基底
+  │
+  ├─ suffix == ".ppt" → warning + return []       ← 直接调用时不解析旧版 .ppt
+  │
+  ├─ Presentation(file_path)                      ← python-pptx 打开演示文稿
+  │     └─ not prs.slides → warning "空演示文稿" + return []
+  │
+  │
+  ├─ for slide_idx, slide in enumerate(prs.slides)  ← 唯一一层循环：逐幻灯片
+  │     │
+  │     ├─ _extract_text_from_shapes(slide.shapes)
+  │     │     ├─ shape.has_text_frame → para.text.strip() 非空才收
+  │     │     └─ shape_type == GROUP → 递归 shape.shapes（组合形状）
+  │     │     → slide_text = "\n".join(texts)
+  │     │
+  │     ├─ 备注（include_notes 且 slide.has_notes_slide）
+  │     │     └─ _extract_text_from_shapes(notes_slide.shapes)
+  │     │           → notes_text 非空 → total_notes_count += 1
+  │     │
+  │     ├─ 表格（include_tables）
+  │     │     └─ _extract_tables_from_shapes(slide.shapes)
+  │     │           ├─ shape.has_table → table.rows
+  │     │           │     └─ format_markdown_table(rows[0], rows[1:])  ← 复用 markdown_table
+  │     │           └─ GROUP → 递归
+  │     │           → total_tables_count += len(table_texts)
+  │     │
+  │     ├─ 图片 + OCR（include_images）
+  │     │     └─ _extract_images_from_slide(...)   ← 见下方子流程
+  │     │           → (image_texts, all_image_paths)
+  │     │
+  │     ├─ 合并 full_text（顺序固定）：
+  │     │     slide_text
+  │     │     + "\n\n[备注]\n" + notes_text        ← 仅 notes_text 非空
+  │     │     + 每个 table_text 直接追加 "\n\n" + tbl
+  │     │     + 每个 image_text 直接追加 "\n\n" + img_txt
+  │     │     → strip 后仍为空 → continue（该页不产出 Document）
+  │     │
+  │     └─ Document(text=full_text, metadata={
+  │            FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,
+  │            PAGE:           slide_idx + 1,      ← 与幻灯片序号一致（1 起）
+  │            SLIDE_INDEX:    slide_idx,          ← 0 起原始序号
+  │            SOURCE_CONTEXT: "幻灯片 {slide_idx+1}",
+  │            SECTION_GROUP:  "slide:{slide_idx}",
+  │            "images":       all_image_paths,    ← 提取成功的图片落盘路径
+  │          })
+  │          → 每张非空幻灯片 1 个 Document
+  │          → global_page_index += 1（只统计产出页，跳页不占号）
+  │
+  ├─ total_pages = global_page_index
+  ├─ for doc in docs: doc.metadata[TOTAL_PAGES] = total_pages   ← 回填
+  ├─ _stats["total_pages"/"total_tables"/"total_notes"] += ...
+  ├─ info 日志（slides / pages / tables / notes / sha256 前缀）
+  └─ return docs
+  │
+  ▼
+SourceLoadResult { documents: 有效幻灯片数 个 Document, errors: [...] }
+```
+
+### _extract_images_from_slide 子流程
+
+python-pptx 没有直接的图片 API，走 XML + package relationship：
+
+```
+slide._element.iter(qn("a:blip"))
+  │
+  ├─ elem.get(qn("r:embed")) → r_id，seen_r_ids 去重
+  │     （只匹配 <a:blip r:embed>，天然排除音视频/OLE 等非图片嵌入）
+  │
+  ├─ for r_id in blip_embeds:
+  │     ├─ slide.part.related_part(r_id) → image_part
+  │     │     └─ KeyError → continue（悬空引用跳过）
+  │     ├─ content_type.lower().split(";")[0] 归一化
+  │     │     └─ _IMAGE_CONTENT_TYPE_EXTENSIONS 白名单查扩展名
+  │     │           jpg/png/gif/bmp/tiff/webp → 放行；其余 → debug 跳过
+  │     ├─ image_bytes = image_part.blob
+  │     ├─ get_embedded_image_path(source_path, images_dir,
+  │     │     source_sha256, position_name="slide",
+  │     │     position_number=slide_idx+1, image_number, ext)
+  │     │     └─ 路径按 源文件sha + 幻灯片号 + 图序 组织，幂等可复用
+  │     └─ open(image_path,"wb").write(image_bytes)
+  │           → image_paths.append；单图异常只 debug，不中断整页
+  │
+  └─ extract_image_texts(image_paths, vision_service, vision_pool)
+        ├─ PaddleOCR 串行提取图片文字
+        ├─ vision_service.describe_image() VLM 描述（vision_pool 并发）
+        └─ 过滤空文本 → image_texts
+        整个函数外层再套 try/except：任何异常只记 exception 日志，
+        返回 ([], []) 不影响正文/表格/备注输出
+```
+
+### PAGE / SLIDE_INDEX 语义
+
+| metadata | 取值 | 说明 |
+| --- | --- | --- |
+| `PAGE` | `slide_idx + 1` | 1 起，与幻灯片播放顺序一致 |
+| `SLIDE_INDEX` | `slide_idx` | 0 起原始序号，供需要零基索引的下游使用 |
+| `TOTAL_PAGES` | `global_page_index` | **有效页数**，空页被 `continue` 跳过后不占号——与"幻灯片总数"可能不等 |
+| `SECTION_GROUP` | `"slide:{slide_idx}"` | 以原始 slide_idx 分组，跳页不影响分组稳定性 |
+
+注意 `PAGE` 与 `SECTION_GROUP` 的基数不同：PAGE 是产出序号（1 起、跳页后连续），SECTION_GROUP 用原始 slide_idx——同一文件内两者都唯一，但 PAGE≠slide_idx+1 当存在空页时。
+
+### 已知边界
+
+- 空幻灯片（正文+备注+表格+图片 OCR 合并后为空）不产出 Document，`TOTAL_PAGES` 是有效页数而非幻灯片总数。
+- 表格只取第一行为表头（`rows[0]`），多级表头会被压平；单元格内换行由 `format_markdown_table` 转 `<br>`。
+- 组合形状（GROUP）递归提取文本/表格，但**图片提取不递归**——`a:blip` 的 `slide._element.iter()` 是全 XML 遍历，理论上能命中组合形状内图片，依赖 OOXML 实际嵌套。
+- `.ppt` 旧版不直接解析，必须经 `DataSourceManager` 的 LibreOffice 转换链路。
+- 图片 OCR/VLM 失败静默降级：单图失败跳过、整页图片提取异常只记日志，页面文本不受影响。
+- 非白名单 content_type（音视频、OLE 对象、EMF/WMF 矢量图等）直接跳过，不落盘。
