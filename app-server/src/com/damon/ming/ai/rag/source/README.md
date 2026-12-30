@@ -503,4 +503,5 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 - 分页只识别显式分页符，不识别 Word 自动分页/视觉分页。
 - 表格页码是“表格前最近顶层段落”的页码，复杂嵌套结构下可能不精确。
 - `.doc` 不由本类直接解析，必须经 `DataSourceManager` 的 LibreOffice 转换链路。
+- 只识别 `Heading N` 样式名，不识别手动加粗/放大字号的"伪标题"段落（`Normal` 样式 + 视觉格式）。
 - `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。

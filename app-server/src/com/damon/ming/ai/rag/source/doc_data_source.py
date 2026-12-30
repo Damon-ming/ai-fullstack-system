@@ -258,6 +258,12 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     # extract_images_from_docx 返回的是 body 递归顺序索引
                     # （含表格内段落），先映射到顶层段落索引再查页号。
                     top_index = body_index_to_top.get(paragraph_index, -1)
+                    if top_index not in page_by_paragraph:
+                        self.logger.warning(
+                            f"[DocDataSource] 图片页码映射失败 | "
+                            f"file={file_name} | img={img_path} | "
+                            f"paragraph_index={paragraph_index} | top_index={top_index}"
+                        )
                     image_documents.append(
                         (
                             img_text,
