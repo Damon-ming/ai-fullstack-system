@@ -500,8 +500,8 @@ _process_single_file(file_path)
   │     ├─ vision_service.describe_image() 生成 VLM 描述（可选并发）
   │     └─ VLM 失败 → 回退 OCR；OCR 失败 → 返回 ""
   │
-  ├─ 批注（include_comments）                        ← page_comment_lines: page_no → [line]
-  │     └─ office/common/office_comment/docx_comments.py::build_page_comments(doc, body, page_by_paragraph, comment_context_prefix, reply_prefix)
+  ├─ 批注（include_comments）                       
+  │     └─ office/common/office_comment/docx_comments.py::build_page_comments()
   │           ├─ collect_comment_anchors：w:commentRangeStart/End 配对，
   │           │     区间内 w:t/w:tab/w:br 累积 → {cid: 锚点文字} + {cid: 顶层段落索引}
   │           ├─ load_comments_part + parse_comments_xml(blob, tag=comment_context_prefix)：
@@ -532,14 +532,6 @@ _process_single_file(file_path)
   ▼
 SourceLoadResult { documents: 正文页 + 表格 + 图片文档, errors: [...] }
 ```
-
-### 正文页 Document metadata
-
-| metadata key | 说明 |
-| --- | --- |
-| `FILE_NAME` / `FILE_PATH` / `FILE_SHA256` / `SOURCE_REF_ID` | 文件身份与内容指纹 |
-| `PAGE` | 物理页号，从 1 开始 |
-| `TOTAL_PAGES` | 物理页总数（含空白页） |
 
 ### 输出 Document 总览
 
@@ -691,7 +683,6 @@ _process_single_file(file_path)
   ├─ Presentation(file_path)                      ← python-pptx 打开演示文稿
   │     └─ not prs.slides → warning "空演示文稿" + return []
   │
-  │
   ├─ for slide_idx, slide in enumerate(prs.slides)  ← 唯一一层循环：逐幻灯片
   │     │
   │     ├─ _extract_text_from_shapes(slide.shapes)
@@ -706,7 +697,7 @@ _process_single_file(file_path)
   │     ├─ 表格（include_tables）
   │     │     └─ _extract_tables_from_shapes(slide.shapes)
   │     │           ├─ shape.has_table → table.rows
-  │     │           │     └─ format_markdown_table(rows[0], rows[1:])  ← 复用 markdown_table
+  │     │           │     └─ format_markdown_table() 
   │     │           └─ GROUP → 递归
   │     │           → total_tables_count += len(table_texts)
   │     │
@@ -752,8 +743,6 @@ _process_single_file(file_path)
   │          → 每张非空幻灯片 1 个 Document
   │          → global_page_index += 1（只统计产出页，跳页不占号）
   │
-  ├─ total_pages = global_page_index
-  ├─ for doc in docs: doc.metadata[TOTAL_PAGES] = total_pages   ← 回填
   └─ return docs
   │
   ▼
