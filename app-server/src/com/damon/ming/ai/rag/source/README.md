@@ -246,9 +246,8 @@ load_sheet_comments()                        ← 每文件一次
   │     └─ "/comments"         → 传统 Note（老文件唯一的批注形式）
   │
   ├─ 分支规则（每 sheet 独立判定）：
-  │     ├─ 有 threaded part → 取 Comment（回复经 parentId 链合并为根评论的
-  │     │     replies，渲染为 "  ↳ 作者（回复父级）: 内容" 缩进块）
-  │     ├─ 否则有 comments part → 取 Note（每条一条 OfficeComment）
+  │     ├─ 有 threaded part → 取 Comment
+  │     ├─ 否则有 comments part → 取 Note
   │     └─ 否则该 sheet 无输出
   │
   └─ 两条路径产出同一 {sheet_name: {row_num: [OfficeComment]}} 结构、
@@ -282,32 +281,11 @@ metadata["comment_anchors"] = ["S!A3", "S!B4"]   ← 与批注块顺序一致；
 metadata["images"]         = ["images/png/…/sheet1_img1.png"]
 ```
 
-**线程回复的形态**：A3 上 Alice 发起、Bob 和 Carol 回复，产出 **1 条合并记录**而非多条独立行——回复挂在根评论的 `replies` 字段，渲染为 `  ↳ 作者（回复父级）: 内容` 缩进块，`reply_to` 取直接父级作者名（嵌套回复时是上一层回复者，父级缺失时退化为 `（回复）`）。"回复"这个标记词来自 `office.comment_reply_prefix` 配置（必填，英文模型可改 `"reply to "`；null 或空串则输出 `作者（被回复者）`），与 `office.comment_context_prefix` 一样随模型语言调整，改后需重建索引。整条线程共享根的单元格锚点（`comment_anchors` 里 `S!A3` 只出现一次）。这样同一单元格的多轮讨论在 embedding 时保持问题—答复的上下文，不会被拆成语义残缺的独立行。B4 是单条批注，1 条记录。Note（老文件）没有回复链，每条 Note 恒为 1 条记录。根评论无文本的罕见情况下降级为每条回复一条独立记录（作者带 `（回复父级）` 后缀）。
-
 **图片 OCR 为什么是分行碎片**：PaddleOCR 按图上的文本块逐行识别（`"
 ".join(lines)`），"华东区"、"12%"、"2024 Q1" 在图上是三个独立文本块，所以是三行而不是一句话。gpu 模式下 VLM 描述是一段话，但后面拼接的未覆盖 OCR 行仍按行分隔。
 
-拼接顺序固定：**表格 → 批注（每条一段，`[tag] 作者: 内容`；线程评论为多行缩进块）→ 图片 OCR（每张一段，裸文本无标记）**。
 
-**锚点不进 text，只进 metadata**：`S!A3` 这类字符串对向量语义是噪声，还会占 chunk 预算；放 `metadata["comment_anchors"]` 既保持索引文本干净，又比解析字符串更便于前端定位。无锚点的批注不占位，列表只含有锚点的项。图片路径同理不进 text，在 `metadata["images"]`；OCR 文本就是图里识别出的字（cpu）或 VLM 描述 + 未覆盖的 OCR 行（gpu）。
-
-批注和图片都**追加在末尾**，不插入表格中间：Markdown 表格中间插一行会让列数错位，下游按行解析会把它当成数据行。
-
-**区间外批注的兜底**：表头行（第 1 行）和最后一个数据行之后的批注不属于任何批次区间，但**不丢弃**——内容本身有价值，用户手误放错位置也不该丢信息。规则：
-
-| 批注行号 | 去向 | 理由 |
-| --- | --- | --- |
-| 在某批次 `row_start..row_end` 内 | 该批次 | 正常归属 |
-| < 首批起始行（含表头第 1 行） | **首批** | 表头批注往往针对整列/整表（如"此列口径为含税"），挂在开头最合理 |
-| > 末批末行 | **末批** | 就近归尾 |
-
-兜底批注追加在宿主批次的正常批注之后、图片之前，`comment_anchors` 里保留原始锚点（如 `S!A1`），检索侧可据此看出它原本指向表头。sheet 没有任何数据批次时，批注随"表头外内容"聚合 Document 输出（见下）。
-
-与图片的差异：图片区间外按"离锚点行最近的批次"挂，批注则只分首批/末批两端——因为批注要么在表头说整表，要么在末尾补充说明，中间不存在"区间外"的行。
-
-**无数据批次的聚合 Document**：sheet 没有任何数据行时（纯图表页、扫描件贴图、只有说明性批注的表，或表头为空），不存在可挂靠的批次。`_emit_orphan_content_document` 把 **表头（若有，渲染为只有表头的 Markdown 表格）→ 批注 → 图片 OCR 文本** 合并为一条 Document，占一个 PAGE 号——图片 OCR 碎片需要表头/表名提供上下文，拆成独立 doc 反而语义残缺；同时让无处可去的批注也有了宿主（此前此类批注是直接丢弃的）。无任何可输出内容时不产出 Document；`metadata["images"]` 记录全部图片路径（含无 OCR 文本的），不再设置 `CONTENT_TYPE=image_text`（内容已混合）。
-
-XLSX 批注/图片的完整去向表（PPTX/DOCX 无此问题：页 Document 恒存在，批注/图片永远有宿主）：
+**无数据批次的聚合 Document**：sheet 没有任何数据行时（纯图表页、扫描件贴图、只有说明性批注的表，或表头为空），不存在可挂靠的批次。`_emit_orphan_content_document` 把 **表头（若有，渲染为只有表头的 Markdown 表格）→ 批注 → 图片 OCR 文本** 合并为一条 Document，占一个 PAGE 号。
 
 | 情况 | 去向 |
 | --- | --- |
@@ -319,8 +297,6 @@ XLSX 批注/图片的完整去向表（PPTX/DOCX 无此问题：页 Document 恒
 | sheet 无任何数据批次（含无表头/表头全空） | 聚合 Document：表头（若有）+ 全部批注 + 全部图片 OCR，1 个 PAGE |
 
 ### 图片提取（include_images）
-
-开关来自 office 公共节点（`office.include_images`）。实现抽到 `office/xlsx/xlsx_images.py::extract_sheet_images`；与批注同理，openpyxl `read_only` 模式不加载图片，直接读 zip 内 drawing part：
 
 ```
 _extract_sheet_images(file_path, file_sha256)            ← 数据源侧入口
