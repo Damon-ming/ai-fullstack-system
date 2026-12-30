@@ -9,6 +9,7 @@ from src.com.damon.ming.ai.rag.source.params import (
     ImageSourceParams,
     LegacyOfficeSourceParams,
     OcrParams,
+    OfficeSourceParams,
     PdfSourceParams,
     PptxSourceParams,
     TextSourceParams,
@@ -17,39 +18,47 @@ from src.com.damon.ming.ai.rag.source.params import (
 
 
 class SourceConfig(BaseModel):
-    """数据源总配置。所有参数由应用配置显式提供，无内置默认值。"""
+    """数据源总配置。所有参数由应用配置显式提供，无内置默认值。
+
+    节点名与 source.yaml 一致（不带 _source 后缀）；office 节点是
+    doc / pptx / xlsx 三者公共项的锚点来源，YAML 侧经 <<: *office 展开到
+    各格式节点，因此 pydantic 侧各格式模型已含公共字段，无需再合并。
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    # Office 公共配置（表格 / 图片 / 批注开关与批注标记词）
+    office: OfficeSourceParams
+
     # CSV 数据源配置
-    csv_source: CsvSourceParams
+    csv: CsvSourceParams
 
     # XLSX 数据源配置
-    xlsx_source: XlsxSourceParams
+    xlsx: XlsxSourceParams
 
     # 图片数据源配置
-    image_source: ImageSourceParams
+    image: ImageSourceParams
 
     # OCR 推理配置（PDF、Office 内嵌图片和独立图片共用）
     ocr: OcrParams
 
     # 旧版 Office 转换配置
-    legacy_office_source: LegacyOfficeSourceParams
+    legacy_office: LegacyOfficeSourceParams
 
     # 文本数据源配置
-    text_source: TextSourceParams
+    text: TextSourceParams
 
     # PDF 数据源配置
-    pdf_source: PdfSourceParams
+    pdf: PdfSourceParams
 
     # DOC/DOCX 数据源配置
-    doc_source: DocSourceParams
+    doc: DocSourceParams
 
     # PPTX 数据源配置
-    pptx_source: PptxSourceParams
+    pptx: PptxSourceParams
 
     # HTML 数据源配置
-    html_source: HtmlSourceParams
+    html: HtmlSourceParams
 
     @classmethod
     def parse(cls, raw: dict) -> "SourceConfig":

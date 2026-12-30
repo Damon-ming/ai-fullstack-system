@@ -107,15 +107,41 @@ _process_single_file(file_path)
   │     ├─ read_only=True  → 流式读取，不整本载入内存
   │     └─ data_only=True  → 公式读缓存值（=SUM(...) → 结果数字），不是公式字符串; 文件从未被电子表格软件打开 → None
   │
+  ├─ sheet_comments = load_sheet_comments()
+  │     │   Excel 有两套独立的批注功能，走两条解析路径，由 sheet rels 分流：
+  │     │
+  │     ├─ Note 路径（传统黄色便签，无回复）        
+  │     │     ├─ 来源：xl/comments*.xml（sheet rels Type 以 "/comments" 结尾）
+  │     │     ├─ 作者：<authors> 内联列表，authorId 0 基索引
+  │     │     └─ 锚点：<comment ref="B2"> → 物理行号
+  │     │
+  │     ├─ Comment 路径（Excel 365 线程评论，含回复）  ← 新文件的批注形式
+  │     │     ├─ 来源：xl/threadedComments/*.xml（Type 以 "/threadedComments" 结尾）
+  │     │     ├─ 作者：personId → xl/persons/person.xml 的 displayName
+  │     │     └─ 回复：parentId 链，每条回复一条独立 OfficeComment，作者标"（回复）"
+  │     │
+  │     └─ 分流规则- 一个工作簿只能用其中一种（每 sheet 独立判定）：
+  │           有 threaded part → 只取 Comment
+  │           否则有 comments part → 取 Note
+  │           否则该 sheet 无批注
+  │     → {sheet_name: {row_num: [OfficeComment, ...]}}，两条路径产出同一结构、
+  │       同一标记词，下游不区分；
+  │
+  ├─ sheet_images = _extract_sheet_images(file_path, file_sha256)   
+  │
   ├─ for sheet_name in workbook.sheetnames          ← 第一层循环：逐 sheet
   │     │
-  │     ├─ rows_iter = worksheet.iter_rows(values_only=True) false = 返回 Cell 对象; true = 直接返回值
+  ├─ rows_iter = worksheet.iter_rows(values_only=True) false = 返回 Cell 对象; true = 直接返回值
+  │     │
+  │     ├─ pending_images = list(sheet_images[sheet_name])   ← 本 sheet 待归属图片，flush_batch 逐批消费
   │     │
   │     ├─ header_row = next(rows_iter)             ← 第 1 行当表头
-  │     │     ├─ None → continue（空 sheet 跳过）
+  │     │     ├─ None → 无数据 sheet：没有任何行，没有批次可挂；
+  │     │     │     图片（若有）各自生成独立 Document 后 continue
   │     │     ├─ headers = _trim_trailing_empty()
   │     │     │     └─ _trim_trailing_empty：去尾部空单元格
-  │     │     └─ headers 空 → continue（表头全空跳过）
+  │     │     └─ headers 空 → 无数据 sheet：表头全空，没有表格数据；
+  │     │           图片（若有）各自生成独立 Document 后 continue
   │     │
   │     ├─ 初始化：batch_rows=[]
   │     │
@@ -131,9 +157,17 @@ _process_single_file(file_path)
   │     │     ├─ has_data = True
   │     │     │
   │     │     └─ if len(batch_rows) >= batch_rows: ← 攒够一批
-  │     │           flush_batch(row_start, row_end)
+  │     │           flush_batch(row_start, row_end) ← 每攒够一批行，就把“锚点行落在本批区间内”的图片挑走
   │     │
   │     ├─ flush_batch(余量)                        ← sheet 结束，处理最后一批
+  │     │
+  │     ├─ 剩余批注兜底（未被任何批次认领的批注行：表头行 / 末尾数据行之后）
+  │     │     └─ sheet_batches 非空 → 行号 < 首批起始行（含表头）归首批；行号 > 末批末行归末批
+  │     │        （批注内容本身有价值，不因位置错而丢弃；锚点原样进 comment_anchors）
+  │     │
+  │     ├─ 剩余图片兜底（pending_images 中锚点落在表头/数据区间外的项）
+  │     │     ├─ sheet_batches 非空 → 找一个批次挂上去：有锚点的挂到离锚点行最近的批次；无锚点的挂到第 1 个批次
+  │     │     └─ sheet_batches 为空（有表头但无数据行）→ 没有批次可挂，每张有 OCR 文本的图片各自生成一个独立 Document，占一个 PAGE 号
   │     │
   │     ├─ if has_data: total_sheets += 1
   │     └─ total_rows_all += data_row_count
@@ -141,9 +175,6 @@ _process_single_file(file_path)
   ├─ workbook.close()（finally 保证）
   ├─ docs 为空 → warning "空文件/无有效 sheet" → return []
   ├─ total_pages = global_page_index → 回填 TOTAL_PAGES
-  ├─ _stats["total_rows"] += total_rows_all
-  ├─ _stats["total_sheets"] += total_sheets
-  └─ info 日志 → return docs
   │
   ▼
 SourceLoadResult { documents: sheet × batch 个 Document, errors: [...] }
@@ -156,7 +187,15 @@ flush_batch(row_start, row_end)
   │
   ├─ if not batch_rows: return
   ├─ table_text = format_markdown_table(headers, batch_rows)  
-  ├─ Document(text=table_text, metadata={
+  ├─ 批注行（按物理行号归入本批次）
+  │
+  ├─ 图片行（按锚定行归入本批次）
+  │     ├─ matched   = anchor_row 在 row_start..row_end 内的项 → 从 pending_images 移除
+  │     ├─ remaining = 其余项（含 anchor_row=None）→ 留给后续批次 / 末尾兜底
+  │     └─ 每条有 OCR 文本的 matched 追加 "\n\n{image_text}"
+  │
+  ├─ text = table_text + 批注行 + 图片行      ← 顺序固定：表格 → 批注 → 图片
+  ├─ Document(text=text, metadata={
   │     FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,
   │     PAGE:           global_page_index + 1,   ← 跨 sheet 连续递增
   │     ROW_START:      row_start,               ← 物理行号（含空行间隔）
@@ -164,7 +203,10 @@ flush_batch(row_start, row_end)
   │     SHEET_NAME:     sheet_name,              ← XLSX 特有：来源 sheet
   │     SOURCE_CONTEXT: "工作表 {sheet_name}",    ← 给前端/LLM 的上下文提示
   │     SECTION_GROUP:  "batch:{global_page_index}",
+  │     COMMENT_ANCHORS: comment_anchors,        ← 本批次各批注的锚点，与批注行顺序一致
+  │     "images":       image_paths,             ← 本批次匹配到的图片落盘路径
   │   })
+  ├─ sheet_batches.append((doc, row_start, row_end))  ← 供末尾剩余图片按行距归批 (这个 sheet 产出了哪些批次、每个批次覆盖哪些行”，供后面兜底时查表用。)
   ├─ global_page_index += 1
   └─ batch_rows = []                             ← 清空，准备下一批
 ```
@@ -193,6 +235,129 @@ workbook.sheetnames = ["Sheet1", "Sheet2", "Sheet3"]
 └──────────────────────────────────────────────┘
 ```
 
+### 批注提取（include_comments）
+
+```
+load_sheet_comments()
+  ← 每文件一次，返回 {sheet_name: {row_num: [OfficeComment]}}
+  │
+  ├─ include_comments=False → return {}                ← 不解 zip，不读任何 part
+  │
+  ├─ xl/workbook.xml → sheet name → rId（{rels}id 属性）
+  ├─ xl/_rels/workbook.xml.rels → rId → worksheets/sheetN.xml
+  │     （Target 兼容绝对 "/xl/.." 和相对 "../.." 两种写法）
+  ├─ xl/worksheets/_rels/sheetN.xml.rels
+  │     ├─ Type 以 "/threadedComments" 结尾 → xl/threadedComments/*.xml
+  │     └─ Type 以 "/comments" 结尾 → xl/comments*.xml
+  │
+  ├─ 分支规则（每 sheet 独立判定）：
+  │     ├─ 有 threaded part → 只取 threaded
+  │     │     （comments.xml 此时必然只是兼容镜像：Excel UI 层两种批注互斥，
+  │     │       一个工作簿只会用其中一种；但保存线程评论时会额外写一份扁平副本
+  │     │       到 comments.xml 供旧版读取，两份都取会重复）
+  │     ├─ 否则有 comments part → 取 legacy
+  │     │     （老文件只有 Note，这是它唯一的批注形式）
+  │     └─ 否则该 sheet 无输出
+  │
+  ├─ threaded 路径（Excel 365 线程评论）：
+  │     ├─ xl/persons/person.xml → {personId: displayName}
+  │     ├─ 全包扫描 xl/threadedComments/*.xml →
+  │     │     threadedComment 元素 {id, parentId, ref, personId, dT, text}
+  │     ├─ sheet rels 指向的 part 中无 parentId 的元素 = 根评论
+  │     ├─ 回复经 parentId 全局索引挂到根下，锚点继承根的 ref，
+  │     │     作者显示为 "{name}（回复）"，BFS 按 dT/id 排序
+  │     │     每条回复各生成一条独立 OfficeComment（同一线程多人回复 → 多条）
+  │     └─ OfficeComment.tag = comment_context_prefix
+  │
+  └─ legacy 路径（传统批注/Note）：
+        ├─ comments part（xl/comments/commentN.xml 或 xl/commentsN.xml）
+        │     ├─ <authors>/<author> 内联作者列表（authorId 为 0 基索引）
+        │     └─ <comment ref="B2" authorId="0"><text>…</text></comment>
+        │           ├─ ref 尾部数字 → 物理行号（与 iter_rows 的 physical_row_num 对齐）
+        │           └─ <text> 下 <t> 拼接，排除 rPh 音标子树
+        ├─ 产出 OfficeComment(anchor=CommentAnchor("{sheet}!{ref}", kind="cell"),
+        │                     tag=comment_context_prefix)
+        └─ flush_batch：format_comment_line() 出正文行；anchor.label 进 metadata["comment_anchors"]
+```
+
+**示例**：Sheet `S` 有 3 行数据，A3 / B4 各有一条批注，C3 嵌一张图，`batch_rows=50`（全部进一批）：
+
+```
+源文件 Sheet S（图片锚在第 3 行）              → Document.text
+┌─────┬─────┬──────┐
+│ name│ age │      │  第1行（表头）             | name | age |
+├─────┼─────┼──────┤                          | --- | --- |
+│ n0  │ 0   │      │  第2行                    | n0  | 0   |
+│ n1  │ 1   │ [图] │  第3行 ← A3 线程评论+2回复  | n1  | 1   |
+│ n2  │ 2   │      │  第4行 ← B4 单条批注        | n2  | 2   |
+└─────┴─────┴──────┘
+                                               [评论] Alice: 这个数字对吗？
+
+                                               [评论] Bob（回复）: 对，已核对 Q3 报表
+
+                                               [评论] Carol（回复）: 补充：口径是含税
+
+                                               [评论] Dave: 年龄核对过了
+
+                                               华东区
+                                               12%
+                                               2024 Q1
+
+metadata["comment_anchors"] = ["S!A3", "S!A3", "S!A3", "S!B4"]   ← 与批注行顺序一致，回复继承根的锚点
+metadata["images"]         = ["images/png/…/sheet1_img1.png"]
+```
+
+**线程回复的形态**：A3 上 Alice 发起、Bob 和 Carol 回复，产出 **3 条独立记录**而非 1 条合并——回复作者带 `（回复）` 后缀，锚点继承根评论的单元格（所以 `comment_anchors` 里 `S!A3` 出现三次）。B4 是单条批注，1 条记录。Note（老文件）没有回复链，每条 Note 恒为 1 条记录。
+
+**图片 OCR 为什么是分行碎片**：PaddleOCR 按图上的文本块逐行识别（`"
+".join(lines)`），"华东区"、"12%"、"2024 Q1" 在图上是三个独立文本块，所以是三行而不是一句话。gpu 模式下 VLM 描述是一段话，但后面拼接的未覆盖 OCR 行仍按行分隔。
+
+拼接顺序固定：**表格 → 批注（每条一段，`[tag] 作者: 内容`）→ 图片 OCR（每张一段，裸文本无标记）**。
+
+**锚点不进 text，只进 metadata**：`S!A3` 这类字符串对向量语义是噪声，还会占 chunk 预算；放 `metadata["comment_anchors"]` 既保持索引文本干净，又比解析字符串更便于前端定位。无锚点的批注不占位，列表只含有锚点的项。图片路径同理不进 text，在 `metadata["images"]`；OCR 文本就是图里识别出的字（cpu）或 VLM 描述 + 未覆盖的 OCR 行（gpu）。
+
+批注和图片都**追加在末尾**，不插入表格中间：Markdown 表格中间插一行会让列数错位，下游按行解析会把它当成数据行。
+
+**区间外批注的兜底**：表头行（第 1 行）和最后一个数据行之后的批注不属于任何批次区间，但**不丢弃**——内容本身有价值，用户手误放错位置也不该丢信息。规则：
+
+| 批注行号 | 去向 | 理由 |
+| --- | --- | --- |
+| 在某批次 `row_start..row_end` 内 | 该批次 | 正常归属 |
+| < 首批起始行（含表头第 1 行） | **首批** | 表头批注往往针对整列/整表（如"此列口径为含税"），挂在开头最合理 |
+| > 末批末行 | **末批** | 就近归尾 |
+
+兜底批注追加在宿主批次的正常批注之后、图片之前，`comment_anchors` 里保留原始锚点（如 `S!A1`），检索侧可据此看出它原本指向表头。sheet 没有任何数据批次时批注没有宿主，随空表跳过。
+
+与图片的差异：图片区间外按"离锚点行最近的批次"挂，批注则只分首批/末批两端——因为批注要么在表头说整表，要么在末尾补充说明，中间不存在"区间外"的行。
+
+### 图片提取（include_images）
+
+开关来自 office 公共节点（`office.include_images`）。实现抽到 `xlsx_images.py::extract_sheet_images`；与批注同理，openpyxl `read_only` 模式不加载图片，直接读 zip 内 drawing part：
+
+```
+_extract_sheet_images(file_path, file_sha256)            ← 数据源侧入口
+  │
+  ├─ include_images=False → return {}                     ← 短路：不解 drawing part、不跑 OCR
+  │
+  ├─ extract_sheet_images()
+  │     ← 每文件一次，返回 {sheet_name: [(anchor_row, image_path)]}
+  │     │
+  │     ├─ sheet rels 中 Type 以 "/drawing" 结尾 → xl/drawings/drawingN.xml
+  │     ├─ drawing 锚点元素：twoCellAnchor / oneCellAnchor / absoluteAnchor
+  │     │     ├─ <xdr:from><xdr:row> 为 0 基行号，+1 对齐 physical_row_num
+  │     │     └─ absoluteAnchor 无 from 标记 → anchor_row=None
+  │     ├─ <a:blip r:embed> → drawing rels → xl/media/*
+  │     │     ├─ 扩展名白名单（bmp/gif/jpeg/jpg/png/tif/tiff/webp），EMF/WMF/SVG 跳过
+  │     │     └─ 同一 media part 多锚点引用只保留首个（去重防重复 OCR）
+  │     └─ 图片落盘：images/{ext}/{name}_{sha8}/sheet{N}_img{M}.{ext}
+  │           （复用 get_embedded_image_path，position_name="sheet"）
+  │
+  ├─ all_paths 为空 → return {}                       ← 文件无内嵌图片，不跑 OCR
+  │
+  └─ extract_image_texts()                   ← 全文件图片一次性 OCR
+        → {sheet_name: [(anchor_row, image_path, image_text)]}
+```
+
 ### 与 CSV 的核心差异
 
 | 维度 | CSV | XLSX |
@@ -203,20 +368,21 @@ workbook.sheetnames = ["Sheet1", "Sheet2", "Sheet3"]
 | 行号 | `total_rows` 逻辑行号 | `physical_row_num` **物理行号**（空行也占号） |
 | 表头 | pandas 第一行自动识别 | 手动 `next(rows_iter)` 取第 1 行 |
 | 空值处理 | `keep_default_na=False` 保留原始字符串 | `_cell_to_text(None)=""` + `_trim_trailing_empty` 去尾部空 |
-| 特有 metadata | 无 | `SHEET_NAME` + `SOURCE_CONTEXT="工作表 xxx"` |
-| 统计 | `total_rows` | `total_rows` + `total_sheets` |
+| 特有 metadata | 无 | `SHEET_NAME` + `SOURCE_CONTEXT="工作表 xxx"` + `images`（本批图片路径） |
+| 批注 / 图片 | 不支持 | 批注按物理行号归批（区间外兜底到首批/末批）；图片按锚定行归批（区间外兜底到最近批次，仅图片 sheet 各自成 Document） |
+| 统计 | `total_rows` | `total_rows` + `total_sheets` + `total_comments` + `total_images` |
 
 
 # TXT 数据源完整流程
 
-文件：`text_data_source.py`，引擎名 `"text"`，扩展名由 `text_source.extensions` 配置（Markdown 走独立的 `markdown_data_source.py`）。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+文件：`text_data_source.py`，引擎名 `"text"`，扩展名由 `text.extensions` 配置（Markdown 走独立的 `markdown_data_source.py`）。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
 
 ```
 TXT 文件
   │
   ▼
 DataSourceManager.load_files(file_paths)
-  │  按扩展名分组：扩展名命中 text_source.extensions → text 引擎
+  │  按扩展名分组：扩展名命中 text.extensions → text 引擎
   ▼
 LocalTextDataSource.load_files(file_paths)         
   │  
@@ -309,7 +475,7 @@ SourceLoadResult { documents: N 个 Document, errors: [...] }
 
 | 维度 | MD | TXT |
 | --- | --- | --- |
-| 引擎 / 扩展名 | `"md"`，固定 `.md`（`_extensions` 类属性） | `"text"`，扩展名由 `text_source.extensions` 配置注入构造函数 |
+| 引擎 / 扩展名 | `"md"`，固定 `.md`（`_extensions` 类属性） | `"text"`，扩展名由 `text.extensions` 配置注入构造函数 |
 | 行号定位 | 无 `LINE_START`——章节定位靠 splitter 的 `header_path` | 有 `LINE_START`（前导空行换算），定位原文件行号 |
 | 其余流程 | 完全一致（解码、strip、空文件、单 Document、metadata） | 同左 |
 
@@ -370,8 +536,20 @@ _process_single_file(file_path)
   │     ├─ vision_service.describe_image() 生成 VLM 描述（可选并发）
   │     └─ VLM 失败 → 回退 OCR；OCR 失败 → 返回 ""
   │
+  ├─ 批注（include_comments）                        ← page_comment_lines: page_no → [line]
+  │     └─ office_comment/docx_comments.py::build_page_comments(doc, body, page_by_paragraph, comment_context_prefix)
+  │           ├─ collect_comment_anchors：w:commentRangeStart/End 配对，
+  │           │     区间内 w:t/w:tab/w:br 累积 → {cid: 锚点文字} + {cid: 顶层段落索引}
+  │           ├─ load_comments_part + parse_comments_xml(blob, tag=comment_context_prefix)：
+  │           │     word/comments.xml（python-docx 未建模，走 rels/partname 取 blob）
+  │           │     → {cid: OfficeComment(author, text, tag=comment_context_prefix)}，content 按 w:p 分段
+  │           └─ 锚点 label=format_anchor_label（≤50字+引号）经 page_by_paragraph
+  │                 映射到页 → 正文行 format_comment_line，锚点进 metadata["comment_anchors"]
+  │
   ├─ 每个物理页生成正文 Document（含空白页）
   │     ├─ 标题转 Markdown：# 到 ######（Heading 7~9 截断为 6）
+  │     ├─ 页尾追加本页批注行（每条一个 \n\n 块）
+  │     ├─ 仅含批注的页面不算空白（is_empty_page 需同时无段落文本无批注）
   │     ├─ PAGE = 物理页号，TOTAL_PAGES = len(pages)
   │     └─ 空白页 text=""（is_empty_page 仅用于本地统计，不写入 metadata）
   │
@@ -427,6 +605,7 @@ LocalDocDataSource._process_single_file
   ├─ 建立页码映射（page_by_paragraph / body_index_to_top / page_break_indices）
   ├─ 可选提取表格 → Markdown
   ├─ 可选提取图片 → OCR/VLM
+  ├─ 可选提取批注 → 锚点文字区间 + comments.xml → 页尾追加
   ├─ 每个物理页生成正文 Document
   ├─ 每个表格生成独立 Document
   └─ 每张图片生成独立 Document
@@ -517,6 +696,8 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 - `.doc` 不由本类直接解析，必须经 `DataSourceManager` 的 LibreOffice 转换链路。
 - 只识别 `Heading N` 样式名，不识别手动加粗/放大字号的"伪标题"段落（`Normal` 样式 + 视觉格式）。
 - `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。
+- 批注锚点是 `commentRangeStart~End` 间的文字区间，跨表格/文本框内的锚点按"最近顶层段落"近似定位页码；锚点文本截断到 50 字。
+- 批注正文按 `w:p` 分段拼接，修订标记（w:ins/w:del）内的文字按 XML 实际内容收集，不做修订状态过滤。
 
 
 # PPTX 数据源完整流程
@@ -566,11 +747,25 @@ _process_single_file(file_path)
   │     │     └─ _extract_images_from_slide(...)   ← 见下方子流程
   │     │           → (image_texts, all_image_paths)
   │     │
+  │     ├─ 批注（include_comments）
+  │     │     └─ office_comment/pptx_comments.py
+  │     │           ├─ load_comment_authors(prs, logger)  ← 每文件一次，惰性
+  │     │           │     └─ commentAuthors.xml → {authorId: name}
+  │     │           └─ collect_slide_comments(slide, authors, logger, comment_context_prefix)
+  │     │                 ├─ _extract_comments_from_slide：
+  │     │                 │     slide.part.rels 中 reltype=.../comments 的 part
+  │     │                 │     → defusedxml 解析 cmLst/cm → (idx,x,y,author,text)
+  │     │                 ├─ _shape_bounds(slide)        ← 顶层形状包围盒 (EMU)
+  │     │                 └─ pos 命中形状 bounds → CommentAnchor(形状名, "shape")
+  │     │                       → 正文行 format_comment_line，锚点进 metadata["comment_anchors"]
+  │     │     → comment_lines，total_comments_count += len
+  │     │
   │     ├─ 合并 full_text（顺序固定）：
   │     │     slide_text
   │     │     + "\n\n[备注]\n" + notes_text        ← 仅 notes_text 非空
   │     │     + 每个 table_text 直接追加 "\n\n" + tbl
   │     │     + 每个 image_text 直接追加 "\n\n" + img_txt
+  │     │     + 每个 comment_line 直接追加 "\n\n" + line
   │     │     → strip 后仍为空 → continue（该页不产出 Document）
   │     │
   │     └─ Document(text=full_text, metadata={
@@ -586,8 +781,6 @@ _process_single_file(file_path)
   │
   ├─ total_pages = global_page_index
   ├─ for doc in docs: doc.metadata[TOTAL_PAGES] = total_pages   ← 回填
-  ├─ _stats["total_pages"/"total_tables"/"total_notes"] += ...
-  ├─ info 日志（slides / pages / tables / notes / sha256 前缀）
   └─ return docs
   │
   ▼
@@ -618,24 +811,30 @@ slide._element.iter(qn("a:blip"))
   │     └─ open(image_path,"wb").write(image_bytes)
   │           → image_paths.append；单图异常只 debug，不中断整页
   │
-  └─ extract_image_texts(image_paths, vision_service, vision_pool)
-        ├─ PaddleOCR 串行提取图片文字
-        ├─ vision_service.describe_image() VLM 描述（vision_pool 并发）
-        └─ 过滤空文本 → image_texts
-        整个函数外层再套 try/except：任何异常只记 exception 日志，
-        返回 ([], []) 不影响正文/表格/备注输出
+  └─ extract_image_texts()
+
 ```
 
-### PAGE / SLIDE_INDEX 语义
+### 批注提取子流程（include_comments）
 
-| metadata | 取值 | 说明 |
-| --- | --- | --- |
-| `PAGE` | `slide_idx + 1` | 1 起，与幻灯片播放顺序一致 |
-| `SLIDE_INDEX` | `slide_idx` | 0 起原始序号，供需要零基索引的下游使用 |
-| `TOTAL_PAGES` | `global_page_index` | **有效页数**，空页被 `continue` 跳过后不占号——与"幻灯片总数"可能不等 |
-| `SECTION_GROUP` | `"slide:{slide_idx}"` | 以原始 slide_idx 分组，跳页不影响分组稳定性 |
+实现已抽到 `office_comment/pptx_comments.py`（`load_comment_authors` / `collect_slide_comments`）。批注不在 slide XML 里，而在独立的 comments part；python-pptx 未建模，走 OPC relationship + defusedxml 解析：
 
-注意 `PAGE` 与 `SECTION_GROUP` 的基数不同：PAGE 是产出序号（1 起、跳页后连续），SECTION_GROUP 用原始 slide_idx——同一文件内两者都唯一，但 PAGE≠slide_idx+1 当存在空页时。
+```
+slide.part.rels.values()
+  │
+  ├─ rel.reltype == RT.COMMENT_AUTHORS（presentation 级）
+  │     └─ target_part.blob → lxml → cmAuthor@id/@name → {authorId: name}
+  │           兜底：iter_parts() 按 partname 结尾 /commentAuthors.xml 扫描
+  │
+  └─ rel.reltype 以 "/comments" 结尾（slide 级，每页可有一个）
+        └─ target_part.blob → lxml 解析 <p:cmLst>/<p:cm>
+              ├─ @authorId → 查作者表（缺失 → "#id"）
+              ├─ @idx → 排序键
+              ├─ <p:pos x y> → EMU 坐标（缺失 → x=y=None → 未锚定）
+              └─ <p:text> 内 a:t 拼接、a:br → \n → 批注正文
+```
+
+形状锚定（`_shape_bounds`）：收集**顶层形状**包围盒 `(name, left, top, right, bottom)`（EMU）；`pos` 落在 `left<=x<right and top<=y<bottom` 内即归属，多命中取后出现者（上层）；GROUP 只取整体 bounds 不递归子形状。产出 `OfficeComment(anchor=CommentAnchor(形状名, "shape"))`，无锚点命中时 anchor=None。
 
 ### 已知边界
 
@@ -645,3 +844,49 @@ slide._element.iter(qn("a:blip"))
 - `.ppt` 旧版不直接解析，必须经 `DataSourceManager` 的 LibreOffice 转换链路。
 - 图片 OCR/VLM 失败静默降级：单图失败跳过、整页图片提取异常只记日志，页面文本不受影响。
 - 非白名单 content_type（音视频、OLE 对象、EMF/WMF 矢量图等）直接跳过，不落盘。
+- 批注只处理现代 comments part（`ppt/comments/commentN.xml`），不覆盖 PowerPoint 2010 前的 VML 旧版批注。
+- 批注锚定是包围盒命中：pos 落在形状边缘外或空白处 → 归入无锚点 `[{comment_context_prefix}]`；GROUP 形状内子形状不单独锚定。
+- 批注 pos 是标记点坐标而非选区范围，锚定到形状是近似定位；批注正文为空白的条目跳过。
+
+
+# office_comment —— Office 批注（comments）统一模块
+
+目录：`office_comment/`，三个格式（pptx/xlsx/docx）的批注提取实现 + 共享锚点/输出约定。
+
+```
+office_comment/
+├── anchor.py            ← CommentAnchor / OfficeComment / format_comment_line
+├── pptx_comments.py     ← load_comment_authors / collect_slide_comments
+│                           锚定：p:pos 坐标 → 顶层形状包围盒（近似）
+├── xlsx_comments.py     ← load_sheet_comments()
+│                           锚定：comment@ref / threadedComment@ref 单元格
+│                           → 物理行号（精确）；threaded 含 parentId 回复链
+└── docx_comments.py     ← build_page_comments()
+                            锚定：commentRangeStart~End 文字区间（最精确）
+```
+
+**抽象边界**：提取层不统一（锚定模型完全不同），统一的是输出约定——
+
+- `OfficeComment(author, text, anchor: CommentAnchor|None, sort_key, tag)`：三格式的公共产物；
+  `tag` 无内置默认值，必由数据源从配置注入（见下方"标记词来源"）
+- `CommentAnchor.label`：面向阅读的完整锚点描述，格式细节由产出方决定；
+  **不进索引文本**，由各数据源收集到 `metadata[COMMENT_ANCHORS]`（列表顺序 = 批注行顺序，无锚点的批注不占位）
+  - pptx → 形状名（`kind="shape"`）
+  - xlsx → `"{sheet}!{cell_ref}"`（`kind="cell"`）
+  - docx → `"“被批注原文…”`（`kind="text"`，≤50 字加引号）
+- `format_comment_line()`：统一输出 `[{tag}] 作者: 内容`；`tag` 为空串时输出 `[] 作者: 内容`。
+  **锚点不拼进行内**——由数据源写入 `metadata[COMMENT_ANCHORS]`，与本页/本批的批注行顺序一致
+
+
+### 三格式批注模型对比
+
+| 维度 | PPTX | XLSX | DOCX |
+| --- | --- | --- | --- |
+| **锚定模型** | `p:pos` 坐标点 → 顶层形状包围盒命中 | `comment@ref` / `threadedComment@ref` 单元格引用（`B2`） | `w:commentRangeStart~End` 标记的文字区间 |
+| **锚定精度** | 近似（点落在哪个形状算谁的，边缘/空白处落兜底） | 精确（天然绑单元格） | 最精确（直接圈定被批注的原文） |
+| **解析路径** | `slide.part.rels` 找 `/comments` 关系 → `target_part.blob` → lxml 解析 `cmLst/cm`；作者走 `commentAuthors.xml` | zipfile 直读：`workbook.xml` → sheet rId → `worksheets/_rels` → `comments*.xml`（legacy）或 `threadedComments/*.xml` + `persons/person.xml`（threaded） | `doc.part.rels`/`iter_parts` 取 `word/comments.xml` blob → lxml；锚点在 `body.iter()` 里配对 `commentRangeStart/End` |
+| **作者模型** | `commentAuthors.xml` 独立表，`@authorId` 按 id 查（缺失 → `#id`） | legacy：内联 `<authors>` 列表按 0 基索引；threaded：`personId` 查 `persons/person.xml` 的 `displayName` | `w:comment@w:author` 属性直接带名字（无独立作者表） |
+| **归属粒度** | 形状（GROUP 只取整体 bounds，不递归子形状） | 单元格 → 物理行号 → 所属 batch（表头行/末尾行外的批注丢弃） | 文字区间 → 顶层段落索引 → 物理页（表格内锚点按最近顶层段落近似） |
+| **回复/线程** | 无 | threaded `parentId` 链，回复继承根锚点、作者标 `（回复）`，每条回复一条独立记录；有 threaded part 时跳过 comments.xml 镜像，否则读 legacy Note（老文件唯一形式） | 无（Word 批注本身无线程） |
+| **标记词 tag** | `office.comment_context_prefix` | `office.comment_context_prefix`（threaded 与 legacy 同一个词） | `office.comment_context_prefix` |
+| **锚点 label** | 形状名（`kind="shape"`） | `"{sheet}!{cell_ref}"`（`kind="cell"`） | `"“被批注原文…”`（`kind="text"`，≤50 字加引号） |

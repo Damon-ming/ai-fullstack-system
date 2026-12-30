@@ -112,7 +112,7 @@ class DataSourceManager:
             for file_path in paths:
                 folder = (
                     self._source_folder_for_file(file_path)
-                    if engine in {"doc", "pdf", "pptx"}
+                    if engine in {"doc", "pdf", "pptx", "xlsx"}
                     else root.resolve()
                 )
                 paths_by_folder.setdefault(folder, []).append(file_path)
@@ -172,7 +172,7 @@ class DataSourceManager:
         try:
             with convert_legacy_office(
                 original_path,
-                config.legacy_office_source.conversion_timeout,
+                config.legacy_office.conversion_timeout,
             ) as converted_path:
                 result = source.load_files([str(converted_path)])
 
@@ -266,8 +266,8 @@ class DataSourceManager:
         }
         configured_owner: dict[str, str] = {}
         for engine, extensions in (
-            ("image", config.image_source.extensions),
-            ("text", config.text_source.extensions),
+            ("image", config.image.extensions),
+            ("text", config.text.extensions),
         ):
             for extension in sorted(extensions):
                 if extension in fixed_owner:
@@ -300,8 +300,8 @@ class DataSourceManager:
             for extension in extensions
         }
         for engine, extensions in (
-            ("image", config.image_source.extensions),
-            ("text", config.text_source.extensions),
+            ("image", config.image.extensions),
+            ("text", config.text.extensions),
         ):
             for extension in extensions:
                 extension_engine_map.setdefault(extension.lower(), engine)
@@ -322,40 +322,49 @@ class DataSourceManager:
         vision_service = self._vision_service
         vision_pool = self._vision_pool
         configs = {
-            "csv": {"batch_rows": config.csv_source.batch_rows},
+            "csv": {"batch_rows": config.csv.batch_rows},
             "doc": {
-                "include_tables": config.doc_source.include_tables,
-                "include_images": config.doc_source.include_images,
+                "include_tables": config.doc.include_tables,
+                "include_images": config.doc.include_images,
+                "include_comments": config.doc.include_comments,
+                "comment_context_prefix": config.doc.comment_context_prefix,
                 "vision_service": vision_service,
                 "vision_pool": vision_pool,
             },
             "html": {
-                "include_links": config.html_source.include_links,
-                "include_tables": config.html_source.include_tables,
+                "include_links": config.html.include_links,
+                "include_tables": config.html.include_tables,
             },
             "image": {
-                "supported_extensions": config.image_source.extensions,
+                "supported_extensions": config.image.extensions,
                 "vision_service": vision_service,
             },
             "pptx": {
-                "include_tables": config.pptx_source.include_tables,
-                "include_notes": config.pptx_source.include_notes,
-                "include_images": config.pptx_source.include_images,
+                "include_tables": config.pptx.include_tables,
+                "include_notes": config.pptx.include_notes,
+                "include_comments": config.pptx.include_comments,
+                "include_images": config.pptx.include_images,
+                "comment_context_prefix": config.pptx.comment_context_prefix,
                 "vision_service": vision_service,
                 "vision_pool": vision_pool,
             },
             "pdf": {
-                "include_images": config.pdf_source.include_images,
-                "min_avg_chars_per_page": config.pdf_source.min_avg_chars_per_page,
+                "include_images": config.pdf.include_images,
+                "min_avg_chars_per_page": config.pdf.min_avg_chars_per_page,
                 "vision_service": vision_service,
                 "vision_pool": vision_pool,
             },
             "text": {
-                "supported_extensions": config.text_source.extensions,
+                "supported_extensions": config.text.extensions,
             },
             "xlsx": {
-                "batch_rows": config.xlsx_source.batch_rows,
-                "source_context_prefix": config.xlsx_source.source_context_prefix,
+                "batch_rows": config.xlsx.batch_rows,
+                "sheet_source_prefix": config.xlsx.sheet_source_prefix,
+                "comment_context_prefix": config.xlsx.comment_context_prefix,
+                "include_comments": config.xlsx.include_comments,
+                "include_images": config.xlsx.include_images,
+                "vision_service": vision_service,
+                "vision_pool": vision_pool,
             },
         }
         return configs.get(engine, {})

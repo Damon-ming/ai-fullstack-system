@@ -9,10 +9,12 @@ PPTX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - 表格提取：Word/PPT 内嵌表格格式化为 Markdown 表格
   - 图片提取：幻灯片内嵌图片 OCR 后追加到当页文本
 
-可配置项由 DataSourceManager 注入：
-  - pptx_source.include_tables: 是否提取表格
-  - pptx_source.include_notes: 是否提取演讲者备注
-  - pptx_source.include_images: 是否提取图片并 OCR
+可配置项由 DataSourceManager 注入（图片 / 批注公共项来自 source.yaml 的 office 节点）：
+  - pptx.include_tables: 是否提取表格
+  - pptx.include_notes: 是否提取演讲者备注
+  - office.include_images: 是否提取图片并 OCR
+  - office.include_comments: 是否提取幻灯片批注（comments）并锚定到形状
+  - office.comment_context_prefix: 批注输出标记词
 
 page 语义：每张幻灯片 = 一"页"，page_index 按幻灯片顺序递增。
 """
@@ -22,6 +24,7 @@ from pathlib import Path
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.metadata_keys import (
+    COMMENT_ANCHORS,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
@@ -65,15 +68,26 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
     _logger_name = "LocalPptxDataSource"
     _extensions = (".pptx",)
     _skip_warning = "跳过不支持的格式/不存在文件"
-    _extra_stats = (("total_pages", 0), ("total_tables", 0), ("total_notes", 0))
-    _summary_fields = (("total_pages", "总页数"), ("total_notes", "总备注"))
+    _extra_stats = (
+        ("total_pages", 0),
+        ("total_tables", 0),
+        ("total_notes", 0),
+        ("total_comments", 0),
+    )
+    _summary_fields = (
+        ("total_pages", "总页数"),
+        ("total_notes", "总备注"),
+        ("total_comments", "总批注"),
+    )
 
     def __init__(
         self,
         folder_path: str,
         include_tables: bool,
         include_notes: bool,
+        include_comments: bool,
         include_images: bool,
+        comment_context_prefix: str = "",
         # todo 看下要不要包一起
         vision_service=None,
         vision_pool=None,
@@ -85,6 +99,9 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
 
         self._include_tables = include_tables
         self._include_notes = include_notes
+        self._include_comments = include_comments
+        # 标记词支持空/None，统一归一为 ""
+        self._comment_context_prefix = comment_context_prefix or ""
         self.include_images = include_images
 
     @staticmethod
@@ -257,6 +274,8 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         global_page_index = 0
         total_notes_count = 0
         total_tables_count = 0
+        total_comments_count = 0
+        comment_authors: dict[str, str] | None = None
 
         for slide_idx, slide in enumerate(prs.slides):
             # 提取幻灯片文本
@@ -290,6 +309,34 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                     file_sha256,
                 )
 
+            # 提取批注（作者表每文件只解析一次）；正文行进 text，锚点进 metadata
+            comment_lines: list[str] = []
+            comment_anchors: list[str] = []
+            if self._include_comments:
+                from src.com.damon.ming.ai.rag.source.office_comment import (
+                    format_comment_line,
+                )
+                from src.com.damon.ming.ai.rag.source.office_comment.pptx_comments import (
+                    collect_slide_comments,
+                    load_comment_authors,
+                )
+
+                if comment_authors is None:
+                    comment_authors = load_comment_authors(prs, self.logger)
+                slide_comments = collect_slide_comments(
+                    slide,
+                    comment_authors,
+                    self.logger,
+                    self._comment_context_prefix,
+                )
+                comment_lines = [format_comment_line(c) for c in slide_comments]
+                comment_anchors = [
+                    c.anchor.label
+                    for c in slide_comments
+                    if c.anchor and c.anchor.label
+                ]
+                total_comments_count += len(comment_lines)
+
             # 合并页面文本
             full_text = slide_text
             if notes_text:
@@ -298,27 +345,27 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 full_text += f"\n\n{tbl}"
             for img_txt in image_texts:
                 full_text += f"\n\n{img_txt}"
+            for line in comment_lines:
+                full_text += f"\n\n{line}"
 
             full_text = full_text.strip()
             if not full_text:
                 continue
 
-            docs.append(
-                Document(
-                    text=full_text,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: slide_idx + 1,
-                        SLIDE_INDEX: slide_idx,
-                        SOURCE_CONTEXT: f"幻灯片 {slide_idx + 1}",
-                        SECTION_GROUP: f"slide:{slide_idx}",
-                        "images": all_image_paths,
-                    },
-                )
-            )
+            metadata = {
+                FILE_NAME: file_name,
+                FILE_PATH: file_path,
+                FILE_SHA256: file_sha256,
+                SOURCE_REF_ID: file_sha256,
+                PAGE: slide_idx + 1,
+                SLIDE_INDEX: slide_idx,
+                SOURCE_CONTEXT: f"幻灯片 {slide_idx + 1}",
+                SECTION_GROUP: f"slide:{slide_idx}",
+                "images": all_image_paths,
+            }
+            if comment_anchors:
+                metadata[COMMENT_ANCHORS] = comment_anchors
+            docs.append(Document(text=full_text, metadata=metadata))
             global_page_index += 1
 
         total_pages = global_page_index
@@ -329,11 +376,13 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         self._stats["total_pages"] += total_pages
         self._stats["total_tables"] += total_tables_count
         self._stats["total_notes"] += total_notes_count
+        self._stats["total_comments"] += total_comments_count
 
         self.logger.info(
             f"[PptxDataSource] 读取成功 | file={file_name} | "
             f"slides={len(prs.slides)} | pages={total_pages} | "
             f"tables={total_tables_count} | notes={total_notes_count} | "
+            f"comments={total_comments_count} | "
             f"sha256={file_sha256[:8]}..."
         )
         return docs

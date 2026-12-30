@@ -52,6 +52,9 @@ ROW_END = "row_end"  # CSV/XLSX 当前批次的末尾数据行号，包含此行
 SLIDE_INDEX = "slide_index"  # PPTX 原始幻灯片序号，从 0 开始。
 LINE_START = "line_start"  # TXT 命中 chunk 在原始文件中的起始行号，从 1 开始。
 
+# Office 批注锚点；与批注正文分离存储，避免锚点字符串进入索引文本污染向量语义。
+COMMENT_ANCHORS = "comment_anchors"  # 本页/批次内各条批注的锚点描述列表，与 text 中批注行顺序一致。
+
 # 需要从源 Document 透传到 chunk 和重建后章节的可选字段。
 SOURCE_METADATA_KEYS = (
     SOURCE_CONTEXT,
@@ -60,4 +63,5 @@ SOURCE_METADATA_KEYS = (
     ROW_END,
     SLIDE_INDEX,
     LINE_START,
+    COMMENT_ANCHORS,
 )

@@ -8,7 +8,7 @@
 切分由下游 splitter 统一负责（标题 / token 预算），数据源层不再做预分块。
 
 可配置项由 DataSourceManager 注入：
-  - text_source.extensions: 文本数据源支持的文件扩展名
+  - text.extensions: 文本数据源支持的文件扩展名
 
 Markdown 文件由独立的 markdown_data_source.py 处理。
 """

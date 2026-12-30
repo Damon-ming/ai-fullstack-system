@@ -10,9 +10,11 @@ DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - 表格提取：将 Word 表格格式化为 Markdown 表格
   - 可配置：是否包含表格、是否提取内嵌图片
 
-可配置项由 DataSourceManager 注入：
-  - doc_source.include_tables: 是否提取表格为 Markdown 表格
-  - doc_source.include_images: 是否提取内嵌图片并 OCR
+可配置项由 DataSourceManager 注入（图片 / 批注公共项来自 source.yaml 的 office 节点）：
+  - doc.include_tables: 是否提取表格为 Markdown 表格
+  - office.include_images: 是否提取内嵌图片并 OCR
+  - office.include_comments: 是否提取批注（comments）并锚定到文字区间
+  - office.comment_context_prefix: 批注输出标记词
 
 page 语义：按 page break 分页，每个正文页对应一个 Document。
 """
@@ -30,6 +32,7 @@ if TYPE_CHECKING:
     from docx.document import Document as DocxDocumentType
 
 from src.com.damon.ming.ai.metadata_keys import (
+    COMMENT_ANCHORS,
     CONTENT_TYPE,
     FILE_NAME,
     FILE_PATH,
@@ -46,6 +49,10 @@ from src.com.damon.ming.ai.rag.source.base import (
     LocalDirectoryDataSource,
 )
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.office_comment import (
+    OfficeComment,
+    format_comment_line,
+)
 
 # 匹配 Word 内置标题样式的正则：Heading 1 ~ Heading 9
 _HEADING_PATTERN = re.compile(r"^Heading\s+(\d+)$", re.IGNORECASE)
@@ -63,14 +70,20 @@ class LocalDocDataSource(LocalDirectoryDataSource):
     _logger_name = "LocalDocDataSource"
     _extensions = (".docx",)
     _skip_warning = "跳过不支持的格式/不存在文件"
-    _extra_stats = (("total_pages", 0), ("total_tables", 0))
-    _summary_fields = (("total_pages", "总页数"), ("total_tables", "总表格"))
+    _extra_stats = (("total_pages", 0), ("total_tables", 0), ("total_comments", 0))
+    _summary_fields = (
+        ("total_pages", "总页数"),
+        ("total_tables", "总表格"),
+        ("total_comments", "总批注"),
+    )
 
     def __init__(
         self,
         folder_path: str,
         include_tables: bool,
         include_images: bool = False,
+        include_comments: bool = False,
+        comment_context_prefix: str = "",
         vision_service=None,
         vision_pool=None,
     ):
@@ -81,6 +94,9 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self.vision_pool = vision_pool
 
         self._include_tables = include_tables
+        self._include_comments = include_comments
+        # 标记词支持空/None，统一归一为 ""
+        self._comment_context_prefix = comment_context_prefix or ""
 
     def _extract_paragraphs(
         self, doc: DocxDocumentType
@@ -208,6 +224,24 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 page_break_indices.add(top_level_index)
                 current_page += 1
 
+        # ── 批注提取：comments.xml 内容 + 正文 commentRange 锚点 ──
+        # 锚点是被批注的文字区间（比 pptx 坐标锚定更精确）；
+        # 按锚点所在页分组，正文行 "[批注] 作者: 内容" 进 text，
+        # 锚点描述进 metadata[COMMENT_ANCHORS]。
+        page_comments: dict[int, list[OfficeComment]] = {}
+        total_comments_count = 0
+        if self._include_comments:
+            from src.com.damon.ming.ai.rag.source.office_comment.docx_comments import (
+                build_page_comments,
+            )
+
+            page_comments, total_comments_count = build_page_comments(
+                doc,
+                body_element,
+                page_by_paragraph,
+                self._comment_context_prefix,
+            )
+
         # 按 page break 分组段落
         pages: list[list[tuple[str, int | None]]] = []
         current_page_paras: list[tuple[str, int | None]] = []
@@ -283,23 +317,41 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 for text, level in page_paras
             )
 
+            # 页尾追加本页批注（每条一个块，与正文空行分隔）；锚点只进 metadata
+            page_comment_list = page_comments.get(page_no, [])
+            comment_lines = [
+                format_comment_line(c) for c in page_comment_list
+            ]
+            comment_anchors = [
+                c.anchor.label
+                for c in page_comment_list
+                if c.anchor and c.anchor.label
+            ]
+            blocks = [page_text] if page_text.strip() else []
+            blocks.extend(comment_lines)
+            page_text = "\n\n".join(blocks)
+
             # 空白页也生成文档，标记为空白。
             # 判断基于段落原始文本：仅含空标题（如 "# "）的页面同样视为空白，
             # 避免拼接出 "#" 这类无意义文本流入 splitter。
+            # 例外：仅含批注的页面不算空白（批注本身是内容）。
             has_content = any(text.strip() for text, _ in page_paras)
-            is_empty_page = not has_content
+            is_empty_page = not has_content and not comment_lines
 
+            metadata = {
+                FILE_NAME: file_name,
+                FILE_PATH: file_path,
+                FILE_SHA256: file_sha256,
+                SOURCE_REF_ID: file_sha256,
+                PAGE: page_no,
+                TOTAL_PAGES: total_physical_pages,
+            }
+            if comment_anchors:
+                metadata[COMMENT_ANCHORS] = comment_anchors
             docs.append(
                 Document(
                     text="" if is_empty_page else page_text.strip(),
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: page_no,
-                        TOTAL_PAGES: total_physical_pages,
-                    },
+                    metadata=metadata,
                 )
             )
 
@@ -345,11 +397,13 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
         self._stats["total_pages"] += content_pages
         self._stats["total_tables"] += len(tables_with_position)
+        self._stats["total_comments"] += total_comments_count
 
         self.logger.info(
             f"[DocDataSource] 读取成功 | file={file_name} | "
             f"物理页={total_physical_pages} | 内容页={content_pages} | "
             f"表格={len(tables_with_position)} | 图片={len(image_texts)} | "
+            f"批注={total_comments_count} | "
             f"sha256={file_sha256[:8]}..."
         )
         return docs

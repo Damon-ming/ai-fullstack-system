@@ -12,8 +12,8 @@ HTML 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - 表格提取：HTML 表格格式化为 Markdown 表格
 
 可配置项由 DataSourceManager 注入：
-  - html_source.include_links: 是否保留超链接 URL
-  - html_source.include_tables: 是否提取 HTML 表格
+  - html.include_links: 是否保留超链接 URL
+  - html.include_tables: 是否提取 HTML 表格
 
 page 语义：整个 HTML 文件为一页（PAGE=1）。
 """

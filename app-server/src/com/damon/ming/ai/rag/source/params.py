@@ -27,6 +27,47 @@ class _SourceParams(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
+def _normalize_prefix(section_name: str, value: str | None) -> str:
+    """标记词前缀归一：None / 空串 → ""，表示输出时不加标记词。"""
+    if value is None:
+        return ""
+    return value.strip()
+
+
+class OfficeSourceParams(_SourceParams):
+    """Office（doc / pptx / xlsx）公共配置。
+
+    三种格式真正共享的只有图片与批注两项；对应 source.yaml 的 office 节点，
+    各格式节点通过 YAML 锚点（<<: *office）复用，pydantic 侧经继承复用。
+    """
+
+    # 是否提取内嵌图片并 OCR 提取文字
+    include_images: bool = Field(strict=True)
+
+    # 是否提取批注（comments）
+    include_comments: bool = Field(strict=True)
+
+    # 批注输出标记词，产出 "[{comment_context_prefix}@锚点] 作者: 内容"；
+    # None / 空串 → ""（不加标记词）
+    comment_context_prefix: StrictStr | None
+
+    @field_validator("comment_context_prefix")
+    @classmethod
+    def _normalize_comment_prefix(cls, value: str | None) -> str:
+        return _normalize_prefix("office", value)
+
+
+class _TabularOfficeSourceParams(OfficeSourceParams):
+    """doc / pptx 共有、xlsx 没有的配置。
+
+    xlsx 不解析"表格对象"——它逐行流式读取后把每个批次直接渲染为
+    Markdown 表格，没有可开关的表格提取步骤，因此不含 include_tables。
+    """
+
+    # 是否提取表格为 Markdown 表格
+    include_tables: bool = Field(strict=True)
+
+
 class TextSourceParams(_SourceParams):
     """文本数据源配置。"""
 
@@ -36,7 +77,7 @@ class TextSourceParams(_SourceParams):
     @field_validator("extensions")
     @classmethod
     def _normalize(cls, value: frozenset[str]) -> frozenset[str]:
-        return _normalize_extensions("text_source", value)
+        return _normalize_extensions("text", value)
 
 
 class CsvSourceParams(_SourceParams):
@@ -46,15 +87,19 @@ class CsvSourceParams(_SourceParams):
     batch_rows: int = Field(gt=0, strict=True)
 
 
-class XlsxSourceParams(_SourceParams):
-    """XLSX 数据源配置。"""
+class XlsxSourceParams(OfficeSourceParams):
+    """XLSX 数据源配置。
+
+    include_comments / comment_context_prefix 继承自 office 节点，一个开关
+    同时覆盖传统 Note 与 Excel 365 线程评论（二者在 Excel UI 层互斥）。
+    """
 
     # 每个 Document 包含的数据行数（不含表头）
     batch_rows: int = Field(gt=0, strict=True)
 
-    # SOURCE_CONTEXT 文案前缀，直接拼接在工作表名之前；
+    # sheet_source_prefix：SOURCE_CONTEXT 文案前缀，直接拼接在工作表名之前；
     # 随 embedding 模型语言能力调整（如英文模型可改为 "Sheet "）
-    source_context_prefix: StrictStr
+    sheet_source_prefix: StrictStr
 
 
 class ImageSourceParams(_SourceParams):
@@ -66,7 +111,7 @@ class ImageSourceParams(_SourceParams):
     @field_validator("extensions")
     @classmethod
     def _normalize(cls, value: frozenset[str]) -> frozenset[str]:
-        return _normalize_extensions("image_source", value)
+        return _normalize_extensions("image", value)
 
 
 class OcrParams(_SourceParams):
@@ -92,27 +137,15 @@ class PdfSourceParams(_SourceParams):
     min_avg_chars_per_page: int = Field(gt=0, strict=True)
 
 
-class DocSourceParams(_SourceParams):
-    """DOCX 数据源配置。"""
-
-    # 是否提取表格为 Markdown 表格
-    include_tables: bool = Field(strict=True)
-
-    # 是否提取 Word 内嵌图片并 OCR 提取文字
-    include_images: bool = Field(strict=True)
+class DocSourceParams(_TabularOfficeSourceParams):
+    """DOCX 数据源配置；公共项见 OfficeSourceParams。"""
 
 
-class PptxSourceParams(_SourceParams):
-    """PPTX 数据源配置。"""
-
-    # 是否提取表格为 Markdown 表格
-    include_tables: bool = Field(strict=True)
+class PptxSourceParams(_TabularOfficeSourceParams):
+    """PPTX 数据源配置；公共项见 OfficeSourceParams。"""
 
     # 是否提取演讲者备注
     include_notes: bool = Field(strict=True)
-
-    # 是否提取图片并 OCR
-    include_images: bool = Field(strict=True)
 
 
 class HtmlSourceParams(_SourceParams):

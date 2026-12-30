@@ -8,6 +8,18 @@ Excel (XLSX) 数据源 —— 纯同步实现，线程编排由上层 RagChoreog
   - 空单元格自动填充为空字符串
   - 公式结果读取缓存值（openpyxl 的 data_only=True）
 
+可配置项由 DataSourceManager 注入（公共项来自 source.yaml 的 office 节点）：
+  - office.include_images / include_comments / comment_context_prefix
+    （xlsx 无 include_tables：逐行流式读取后直接渲染为 Markdown 表格，无可开关的表格提取步骤；
+      include_comments 一个开关同时覆盖传统 Note 与 Excel 365 线程评论，
+      标记词统一用 comment_context_prefix）
+  - xlsx.batch_rows: 每个 Document 的数据行数
+  - xlsx.sheet_source_prefix: SOURCE_CONTEXT 文案前缀
+
+图片锚定：drawing part 的 <xdr:from><xdr:row> 给出 0 基行号，+1 后与
+physical_row_num 对齐；OCR 文本追加到锚定行所在的行分批 Document，
+锚点落在表头/数据区间外的图片归入行号最近的批次。
+
 page 语义：每个 sheet 的每个 batch = 一"页"，sheet_name 写入 metadata。
 """
 
@@ -15,6 +27,8 @@ import os
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.metadata_keys import (
+    COMMENT_ANCHORS,
+    CONTENT_TYPE,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
@@ -26,11 +40,23 @@ from src.com.damon.ming.ai.metadata_keys import (
     SOURCE_CONTEXT,
     SOURCE_REF_ID,
     TOTAL_PAGES,
+    ContentType,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
-from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
+from src.com.damon.ming.ai.rag.source.base import (
+    IMAGES_DIR_NAME,
+    LocalDirectoryDataSource,
+)
 from src.com.damon.ming.ai.rag.source.csv_data_source import section_group_batch
 from src.com.damon.ming.ai.rag.source.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.office_comment import (
+    OfficeComment,
+    format_comment_line,
+)
+from src.com.damon.ming.ai.rag.source.office_comment.xlsx_comments import (
+    load_sheet_comments,
+)
+from src.com.damon.ming.ai.rag.source.xlsx_images import extract_sheet_images
 
 
 @register_engine("xlsx")
@@ -41,18 +67,40 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
     _logger_name = "LocalXlsxDataSource"
     _extensions = (".xlsx",)
     _skip_warning = "跳过非Excel/不存在文件"
-    _extra_stats = (("total_rows", 0), ("total_sheets", 0))
-    _summary_fields = (("total_sheets", "sheets"), ("total_rows", "总行数"))
+    _extra_stats = (
+        ("total_rows", 0),
+        ("total_sheets", 0),
+        ("total_comments", 0),
+        ("total_images", 0),
+    )
+    _summary_fields = (
+        ("total_sheets", "sheets"),
+        ("total_rows", "总行数"),
+        ("total_comments", "总批注"),
+        ("total_images", "总图片"),
+    )
 
     def __init__(
         self,
         folder_path: str,
         batch_rows: int,
-        source_context_prefix: str,
+        sheet_source_prefix: str,
+        comment_context_prefix: str,
+        include_comments: bool = False,
+        include_images: bool = False,
+        vision_service=None,
+        vision_pool=None,
     ):
         super().__init__(folder_path)
+        self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
+        self.vision_service = vision_service
+        self.vision_pool = vision_pool
         self._batch_rows = batch_rows
-        self._source_context_prefix = source_context_prefix
+        self._sheet_source_prefix = sheet_source_prefix
+        # 标记词支持空/None，统一归一为 ""
+        self._comment_context_prefix = comment_context_prefix or ""
+        self._include_comments = include_comments
+        self.include_images = include_images
 
     @staticmethod
     def _cell_to_text(value: object) -> str:
@@ -77,6 +125,20 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         global_page_index = 0
         total_rows_all = 0
         total_sheets = 0
+        total_comments_count = 0
+
+        # 批注按 sheet 预解析：{sheet_name: {row_num: [OfficeComment, ...]}}
+        # include_comments=False 时 load_sheet_comments 直接返回 {}，无需外层再判
+        sheet_comments = load_sheet_comments(
+            file_path,
+            self.logger,
+            self._comment_context_prefix,
+            include_comments=self._include_comments,
+        )
+
+        # 图片按 sheet 预提取 + OCR：{sheet_name: [(anchor_row, path, text)]}
+        sheet_images = self._extract_sheet_images(file_path, file_sha256)
+        total_images_count = sum(len(entries) for entries in sheet_images.values())
 
         workbook = load_workbook(file_path, read_only=True, data_only=True)
         try:
@@ -84,15 +146,34 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 worksheet = workbook[sheet_name]
                 rows_iter = worksheet.iter_rows(values_only=True)
                 header_row = next(rows_iter, None)
+
+                # 本 sheet 待归属的图片：(anchor_row, path, text)；
+                # flush_batch 消费锚定行落在批次区间内的项
+                pending_images = list(sheet_images.get(sheet_name, []))
+
                 if header_row is None:
+                    # 无任何行的 sheet 不会有批次，但图片已在上面预提取；
+                    # 交给"仅图片 sheet"分支生成独立 Document
+                    global_page_index = self._emit_orphan_image_documents(
+                        pending_images, docs, file_name, file_path, file_sha256,
+                        global_page_index, sheet_name,
+                    )
                     continue
 
                 headers = self._trim_trailing_empty(
                     [self._cell_to_text(cell) for cell in header_row]
                 )
                 if not headers:
+                    # 表头全空：没有表格数据可读，但图片仍可能有价值
+                    global_page_index = self._emit_orphan_image_documents(
+                        pending_images, docs, file_name, file_path, file_sha256,
+                        global_page_index, sheet_name,
+                    )
                     continue
 
+                comments_by_row = sheet_comments.get(sheet_name, {})
+                consumed_comment_rows: set[int] = set()  # 已被某批次认领的批注行号
+                sheet_batches: list[tuple[Document, int, int]] = []
                 batch_rows: list[list[str]] = []
                 last_valid_row = 1  # 表头是第1行
                 data_row_count = 0  # 实际有数据的行数
@@ -103,28 +184,74 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     row_end: int,
                     sheet_name: str = sheet_name,
                     headers: list = headers,
+                    comments_by_row: dict = comments_by_row,
                 ) -> None:
-                    nonlocal global_page_index, batch_rows
+                    nonlocal global_page_index, batch_rows, total_comments_count
                     if not batch_rows:
                         return
                     table_text = format_markdown_table(headers, batch_rows)
-                    docs.append(
-                        Document(
-                            text=table_text,
-                            metadata={
-                                FILE_NAME: file_name,
-                                FILE_PATH: file_path,
-                                FILE_SHA256: file_sha256,
-                                SOURCE_REF_ID: file_sha256,
-                                PAGE: global_page_index + 1,
-                                ROW_START: row_start,
-                                ROW_END: row_end,
-                                SHEET_NAME: sheet_name,
-                                SOURCE_CONTEXT: self._source_context_prefix + sheet_name,
-                                SECTION_GROUP: section_group_batch(global_page_index),
-                            },
-                        )
+                    # 批注按物理行号归入本批次（含被跳过的空行上的批注）
+                    batch_comments = [
+                        comment
+                        for row_num in range(row_start, row_end + 1)
+                        for comment in comments_by_row.get(row_num, [])
+                    ]
+                    # 记录已被批次认领的批注行号，供末尾兜底挑出剩余项
+                    consumed_comment_rows.update(
+                        row_num
+                        for row_num in comments_by_row
+                        if row_start <= row_num <= row_end
                     )
+                    comment_lines = [
+                        format_comment_line(comment) for comment in batch_comments
+                    ]
+                    # 锚点只进 metadata，不进索引文本
+                    comment_anchors = [
+                        comment.anchor.label
+                        for comment in batch_comments
+                        if comment.anchor and comment.anchor.label
+                    ]
+                    # 锚定行落在本批行区间内的图片归入本批
+                    matched_images: list[tuple[int | None, str, str]] = []
+                    remaining_images: list[tuple[int | None, str, str]] = []
+                    for entry in pending_images:
+                        anchor_row = entry[0]
+                        if (
+                            anchor_row is not None
+                            and row_start <= anchor_row <= row_end
+                        ):
+                            matched_images.append(entry)
+                        else:
+                            remaining_images.append(entry)
+                    pending_images[:] = remaining_images
+                    image_lines = [text for _, _, text in matched_images if text]
+                    image_paths = [path for _, path, _ in matched_images]
+                    text = table_text
+                    for line in comment_lines:
+                        text += f"\n\n{line}"
+                    for line in image_lines:
+                        text += f"\n\n{line}"
+                    total_comments_count += len(comment_lines)
+                    doc = Document(
+                        text=text,
+                        metadata={
+                            FILE_NAME: file_name,
+                            FILE_PATH: file_path,
+                            FILE_SHA256: file_sha256,
+                            SOURCE_REF_ID: file_sha256,
+                            PAGE: global_page_index + 1,
+                            ROW_START: row_start,
+                            ROW_END: row_end,
+                            SHEET_NAME: sheet_name,
+                            SOURCE_CONTEXT: self._sheet_source_prefix
+                            + sheet_name,
+                            SECTION_GROUP: section_group_batch(global_page_index),
+                            COMMENT_ANCHORS: comment_anchors,
+                            "images": image_paths,
+                        },
+                    )
+                    docs.append(doc)
+                    sheet_batches.append((doc, row_start, row_end))
                     global_page_index += 1
                     batch_rows = []
 
@@ -152,6 +279,47 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 if batch_rows:
                     flush_batch(last_valid_row - len(batch_rows) + 1, last_valid_row)
 
+                # 未被任何批次认领的批注兜底（表头行 / 末尾数据行之后）：
+                # 批注内容本身有价值，不因位置错而丢弃——
+                #   行号 < 首批起始行（含表头）→ 归首批（它说的往往是整列/整表）
+                #   行号 > 末批末行            → 归末批
+                # 无数据批次时，批注没有宿主，随空表跳过
+                if sheet_batches:
+                    total_comments_count += self._attach_unclaimed_comments(
+                        comments_by_row, consumed_comment_rows, sheet_batches
+                    )
+
+                # 锚点落在表头/数据区间外的图片（含 absoluteAnchor）：
+                # 归入行号最近的批次；无锚点时归入首个批次。
+                # sheet 没有任何数据批次时（表头有内容但无数据行），
+                # 图片改为各自生成独立 Document，不随空表丢弃
+                if not sheet_batches:
+                    global_page_index = self._emit_orphan_image_documents(
+                        pending_images, docs, file_name, file_path, file_sha256,
+                        global_page_index, sheet_name,
+                    )
+                else:
+                    for anchor_row, image_path, image_text in pending_images:
+                        if anchor_row is None:
+                            target_doc = sheet_batches[0][0]
+                        else:
+                            target_doc = min(
+                                sheet_batches,
+                                key=lambda b: self._row_distance(
+                                    anchor_row, b[1], b[2]
+                                ),
+                            )[0]
+                        if image_text:
+                            current_text = target_doc.text_resource.text or ""
+                            target_doc.text_resource.text = (
+                                f"{current_text}\n\n{image_text}"
+                                if current_text
+                                else image_text
+                            )
+                        image_paths = target_doc.metadata.get("images")
+                        if isinstance(image_paths, list):
+                            image_paths.append(image_path)
+
                 if has_data:
                     total_sheets += 1
                 total_rows_all += data_row_count
@@ -169,10 +337,162 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
 
         self._stats["total_rows"] += total_rows_all
         self._stats["total_sheets"] += total_sheets
+        self._stats["total_comments"] += total_comments_count
+        self._stats["total_images"] += total_images_count
 
         self.logger.info(
             f"[XlsxDataSource] 读取成功 | file={file_name} | "
             f"sheets={total_sheets} | rows={total_rows_all} | "
-            f"batches={total_pages} | sha256={file_sha256[:8]}..."
+            f"batches={total_pages} | comments={total_comments_count} | "
+            f"images={total_images_count} | "
+            f"sha256={file_sha256[:8]}..."
         )
         return docs
+
+    @staticmethod
+    def _row_distance(row: int, row_start: int, row_end: int) -> int:
+        """锚点行到批次行区间的距离（区间内为 0）。"""
+        if row < row_start:
+            return row_start - row
+        if row > row_end:
+            return row - row_end
+        return 0
+
+    def _attach_unclaimed_comments(
+        self,
+        comments_by_row: dict[int, list[OfficeComment]],
+        consumed_rows: set[int],
+        sheet_batches: list[tuple[Document, int, int]],
+    ) -> int:
+        """把未被任何批次认领的批注挂到首批或末批，返回挂上的条数。
+
+        表头行（第 1 行）的批注往往针对整列/整表（如"此列口径为含税"），
+        末尾数据行之后的批注也常有实质内容；只因位置不在数据区间就丢弃
+        会损失信息。兜底规则：
+          - 行号 < 首批起始行 → 首批
+          - 行号 > 末批末行   → 末批
+        锚点仍原样写入 COMMENT_ANCHORS，检索侧可据此看出它原本指向表头。
+        """
+        if not sheet_batches:
+            return 0
+        first_doc, first_start, _ = sheet_batches[0]
+        last_doc, _, last_end = sheet_batches[-1]
+
+        first_lines: list[str] = []
+        first_anchors: list[str] = []
+        last_lines: list[str] = []
+        last_anchors: list[str] = []
+
+        attached = 0
+        for row_num in sorted(comments_by_row):
+            if row_num in consumed_rows:
+                continue
+            target_lines, target_anchors = (
+                (first_lines, first_anchors)
+                if row_num < first_start
+                else (last_lines, last_anchors)
+            )
+            for comment in comments_by_row[row_num]:
+                target_lines.append(format_comment_line(comment))
+                if comment.anchor and comment.anchor.label:
+                    target_anchors.append(comment.anchor.label)
+                attached += 1
+
+        for doc, lines, anchors in (
+            (first_doc, first_lines, first_anchors),
+            (last_doc, last_lines, last_anchors),
+        ):
+            if not lines:
+                continue
+            current = doc.text_resource.text or ""
+            doc.text_resource.text = (
+                f"{current}\n\n" + "\n\n".join(lines) if current else "\n\n".join(lines)
+            )
+            existing = doc.metadata.get(COMMENT_ANCHORS)
+            merged = list(existing) if isinstance(existing, list) else []
+            merged.extend(anchors)
+            doc.metadata[COMMENT_ANCHORS] = merged
+        return attached
+
+    def _emit_orphan_image_documents(
+        self,
+        pending_images: list[tuple[int | None, str, str]],
+        docs: list[Document],
+        file_name: str,
+        file_path: str,
+        file_sha256: str,
+        global_page_index: int,
+        sheet_name: str = "",
+    ) -> int:
+        """为没有数据批次可挂靠的图片各自生成独立 Document。
+
+        适用场景：sheet 只有图片没有数据行（纯图表页、扫描件贴图），
+        或者表头为空导致整个 sheet 被跳过。这类图片以前会随 sheet 一起丢弃，
+        现在按 docx 的约定输出 CONTENT_TYPE=image_text 的独立 Document，
+        让 OCR/VLM 文本仍可被检索。
+
+        每张有文本的图片占一个 PAGE 号（从 global_page_index 起连续递增），
+        与数据批次共用同一套页号空间，保证下游按 PAGE 排序 / 回填 TOTAL_PAGES
+        时不会出现 PAGE=0 或与批次冲突。
+
+        只对有 OCR 文本的图片产出 Document；无文本的图片只落盘不入索引。
+        返回新的 global_page_index。
+        """
+        for image_index, (_, image_path, image_text) in enumerate(pending_images):
+            if not image_text:
+                continue
+            global_page_index += 1
+            docs.append(
+                Document(
+                    text=image_text,
+                    metadata={
+                        FILE_NAME: file_name,
+                        FILE_PATH: file_path,
+                        FILE_SHA256: file_sha256,
+                        SOURCE_REF_ID: file_sha256,
+                        PAGE: global_page_index,
+                        SHEET_NAME: sheet_name,
+                        SOURCE_CONTEXT: self._sheet_source_prefix + sheet_name,
+                        SECTION_GROUP: f"xlsx_image:{sheet_name}:{image_index}",
+                        CONTENT_TYPE: ContentType.IMAGE_TEXT,
+                        "images": [image_path],
+                    },
+                )
+            )
+        return global_page_index
+
+    def _extract_sheet_images(
+        self, file_path: str, file_sha256: str
+    ) -> dict[str, list[tuple[int | None, str, str]]]:
+        """提取工作表内嵌图片并 OCR，返回 {sheet_name: [(anchor_row, path, text)]}。"""
+        if not self.include_images:
+            return {}
+        from src.com.damon.ming.ai.rag.source.image_text_extractor import (
+            extract_image_texts,
+        )
+
+        extracted = extract_sheet_images(
+            file_path, self._images_dir, file_sha256, self.logger
+        )
+        all_paths = [
+            path for entries in extracted.values() for _, path in entries
+        ]
+        if not all_paths:
+            return {}
+        try:
+            texts = extract_image_texts(
+                all_paths, self.vision_service, self.vision_pool
+            )
+        except Exception as e:
+            self.logger.exception(
+                f"[XlsxDataSource] 图片 OCR 失败 | file={file_path} | {e!s}"
+            )
+            texts = [""] * len(all_paths)
+        text_by_path = dict(zip(all_paths, texts))
+        return {
+            sheet_name: [
+                (anchor_row, path, text_by_path.get(path, ""))
+                for anchor_row, path in entries
+            ]
+            for sheet_name, entries in extracted.items()
+        }
