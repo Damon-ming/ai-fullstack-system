@@ -230,29 +230,28 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
         # ── 批注提取：comments.xml 内容 + 正文 commentRange 锚点 ──
         # 锚点是被批注的文字区间（比 pptx 坐标锚定更精确）；
-        # 按锚点所在页分组，正文行 "[批注] 作者: 内容" 进 text，
+        # 批注块插到锚点所在段落正后方（保持与锚点的邻近性），
         # 锚点描述进 metadata[COMMENT_ANCHORS]。
-        page_comments: dict[int, list[OfficeComment]] = {}
+        para_comments: dict[int, list[OfficeComment]] = {}
         total_comments_count = 0
         if self._include_comments:
             from src.com.damon.ming.ai.rag.source.office.common.office_comment.docx_comments import (
                 build_page_comments,
             )
 
-            page_comments, total_comments_count = build_page_comments(
+            para_comments, total_comments_count = build_page_comments(
                 doc,
                 body_element,
-                page_by_paragraph,
                 self._comment_context_prefix,
                 reply_prefix=self._comment_reply_prefix,
             )
 
-        # 按 page break 分组段落
-        pages: list[list[tuple[str, int | None]]] = []
-        current_page_paras: list[tuple[str, int | None]] = []
+        # 按 page break 分组段落（保留全局段落索引，供批注定位）
+        pages: list[list[tuple[int, str, int | None]]] = []
+        current_page_paras: list[tuple[int, str, int | None]] = []
 
         for idx, (text, level) in enumerate(paragraphs):
-            current_page_paras.append((text, level))
+            current_page_paras.append((idx, text, level))
             if idx in page_break_indices:
                 pages.append(current_page_paras)
                 current_page_paras = []
@@ -262,7 +261,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
         # 无 page break 时整文档为一页
         if not pages:
-            pages = [paragraphs]
+            pages = [[(i, t, l) for i, (t, l) in enumerate(paragraphs)]]
 
         total_physical_pages = len(pages)
 
@@ -316,28 +315,43 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
         # 先处理所有物理页（包括空白页）
         for page_no, page_paras in enumerate(pages, start=1):
-            # 合并页面内所有段落
-            page_text = "\n".join(
-                f"{'#' * min(level, 6)} {text}" if level else text
-                for text, level in page_paras
-            )
+            # 段落间 \n 分隔；挂有批注的段落后插入批注块（\n\n 分隔的独立块），
+            # 保持批注与锚点原文的邻近性；锚点只进 metadata
+            segments: list[str] = []
+            para_lines: list[str] = []
+            page_comment_list: list[OfficeComment] = []
 
-            # 页尾追加本页批注（每条一个块，与正文空行分隔）；锚点只进 metadata
-            page_comment_list = page_comments.get(page_no, [])
-            comment_lines = [format_comment_line(c) for c in page_comment_list]
+            def flush_paragraphs() -> None:
+                if para_lines:
+                    segments.append("\n".join(para_lines))
+                    para_lines.clear()
+
+            for pidx, text, level in page_paras:
+                para_lines.append(f"{'#' * min(level, 6)} {text}" if level else text)
+                for comment in para_comments.get(pidx, []):
+                    flush_paragraphs()
+                    segments.append(format_comment_line(comment))
+                    page_comment_list.append(comment)
+
+            flush_paragraphs()
+
+            # 锚点段落未知（-1）的批注回退到第 1 页末尾
+            if page_no == 1:
+                for comment in para_comments.get(-1, []):
+                    segments.append(format_comment_line(comment))
+                    page_comment_list.append(comment)
+
+            page_text = "\n\n".join(seg for seg in segments if seg.strip())
             comment_anchors = [
                 c.anchor.label for c in page_comment_list if c.anchor and c.anchor.label
             ]
-            blocks = [page_text] if page_text.strip() else []
-            blocks.extend(comment_lines)
-            page_text = "\n\n".join(blocks)
 
             # 空白页也生成文档，标记为空白。
             # 判断基于段落原始文本：仅含空标题（如 "# "）的页面同样视为空白，
             # 避免拼接出 "#" 这类无意义文本流入 splitter。
             # 例外：仅含批注的页面不算空白（批注本身是内容）。
-            has_content = any(text.strip() for text, _ in page_paras)
-            is_empty_page = not has_content and not comment_lines
+            has_content = any(text.strip() for _, text, _ in page_paras)
+            is_empty_page = not has_content and not page_comment_list
 
             metadata = {
                 FILE_NAME: file_name,

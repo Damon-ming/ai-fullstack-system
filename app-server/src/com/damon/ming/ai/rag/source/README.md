@@ -508,22 +508,32 @@ _process_single_file(file_path)
   │     ├─ vision_service.describe_image() 生成 VLM 描述（可选并发）
   │     └─ VLM 失败 → 回退 OCR；OCR 失败 → 返回 ""
   │
-  ├─ 批注（include_comments）                       
-  │     └─ office/common/office_comment/docx_comments.py::build_page_comments()
-  │           ├─ collect_comment_anchors：w:commentRangeStart/End 配对，
-  │           │     区间内 w:t/w:tab/w:br 累积 → {cid: 锚点文字} + {cid: 顶层段落索引}
-  │           ├─ load_comments_part + parse_comments_xml(blob, tag=comment_context_prefix)：
-  │           │     word/comments.xml（python-docx 未建模，走 rels/partname 取 blob）
-  │           │     → ({cid: OfficeComment(author, text, tag=...)}, {cid: paraId})，content 按 w:p 分段
-  │           ├─ load_threading_parents(doc)：commentsExtended*.xml → {paraId: paraIdParent}
-  │           │     有父链的 w:comment 归并为根评论的 replies（回复无 commentRange，
-  │           │     锚点/页码继承根）；父链断裂降级为独立批注行；无该 part 全扁平
-  │           └─ 锚点 label=format_anchor_label（≤50字+引号）经 page_by_paragraph
-  │                 映射到页 → 正文行 format_comment_line，锚点进 metadata["comment_anchors"]
+  ├─ build_page_comments()（docx_comments.py）
+  │     └─ 返回 ({段落索引: [OfficeComment]}, 批注总数)；键 -1 = 锚点段落未知
+  │
+  │     ├─ 1. collect_comment_anchors   ← 找批注挂点
+  │     │     配对正文里的 w:commentRangeStart/End（被批注的文字区间）
+  │     │     → {cid: 锚点原文} + {cid: 锚点所在段落索引}
+  │     │
+  │     ├─ 2. load_comments_part + parse_comments_xml   ← 拿批注内容
+  │     │     word/comments.xml（python-docx 未建模，走 rels/partname 取 blob）
+  │     │     → {cid: OfficeComment(作者, 文本)} + {cid: paraId}
+  │     │
+  │     ├─ 3. load_threading_parents   ← 拿回复链
+  │     │     commentsExtended*.xml → {paraId: paraIdParent}；无该 part → 全扁平
+  │     │
+  │     ├─ 4. 归并回复到根评论
+  │     │     paraId → cid 反查，沿父链上溯；链完整挂根评论 replies，
+  │     │     断链/自指 → 降级为独立批注行（标注"回复"）
+  │     │
+  │     └─ 5. emit 按锚点段落分组
+  │           锚点原文截 50 字加引号 → CommentAnchor
+  │           → para_comments[段落索引]；页归属由段落所在页自然决定
   │
   ├─ 每个物理页生成正文 Document（含空白页）
   │     ├─ 标题转 Markdown：# 到 ######（Heading 7~9 截断为 6）
-  │     ├─ 页尾追加本页批注行（每条一个 \n\n 块）
+  │     ├─ 批注块插到锚点段落正后方（\n\n 独立块，保持与锚点邻近）；
+  │     │     锚点段落未知（-1）的回退第 1 页末尾
   │     ├─ 仅含批注的页面不算空白（is_empty_page 需同时无段落文本无批注）
   │     ├─ PAGE = 物理页号，TOTAL_PAGES = len(pages)
   │     └─ 空白页 text=""（is_empty_page 仅用于本地统计，不写入 metadata）
@@ -540,6 +550,24 @@ _process_single_file(file_path)
   ▼
 SourceLoadResult { documents: 正文页 + 表格 + 图片文档, errors: [...] }
 ```
+
+### 批注插入位置（include_comments）
+
+批注块不追加在页尾，而是**插到批注锚点所在的那个段落的正后方**（`\n\n` 分隔的独立块），保持批注与被批注原文的邻近性；锚点段落未知的批注回退到第 1 页末尾。
+
+**示例**：文档同一页有 3 个段落，Alice 把批注圈在了第 2 段的 "这个数字" 上：
+
+```
+源文档（3 个段落）                    Document.text（按出现顺序）
+─────────────────────               ─────────────────────────
+① 第一章 概述                          第一章 概述
+② 这个数字看起来不对劲，请核对。   ← 锚点    这个数字看起来不对劲，请核对。
+③ 第三章 计划                                    [评论] Alice: 已核对 Q3 报表，口径含税
+                                                      （空行分隔的独立块）
+                                                   第三章 计划
+```
+
+即批注块位于**锚点段落（第②段）之后、第③段之前**——不是页尾，也不是标题/章节末尾。同一段落有多条批注时按 comment id 顺序依次跟在该段后；批注块与前后正文均以空行分隔，和页尾追加时代的分块方式一致。
 
 ### 输出 Document 总览
 
@@ -572,7 +600,7 @@ LocalDocDataSource._process_single_file
   ├─ 建立页码映射（page_by_paragraph / body_index_to_top / page_break_indices）
   ├─ 可选提取表格 → Markdown
   ├─ 可选提取图片 → OCR/VLM
-  ├─ 可选提取批注 → 锚点文字区间 + comments.xml → 页尾追加
+  ├─ 可选提取批注 → 锚点文字区间 + comments.xml → 插到锚点段落后
   ├─ 每个物理页生成正文 Document
   ├─ 每个表格生成独立 Document
   └─ 每张图片生成独立 Document
@@ -663,7 +691,7 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 - `.doc` 不由本类直接解析，必须经 `DataSourceManager` 的 LibreOffice 转换链路。
 - 只识别 `Heading N` 样式名，不识别手动加粗/放大字号的"伪标题"段落（`Normal` 样式 + 视觉格式）。
 - `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。
-- 批注锚点是 `commentRangeStart~End` 间的文字区间，跨表格/文本框内的锚点按"最近顶层段落"近似定位页码；锚点文本截断到 50 字。
+- 批注锚点是 `commentRangeStart~End` 间的文字区间，跨表格/文本框内的锚点按"最近顶层段落"近似定位（批注块插到该段落后）；锚点文本截断到 50 字。
 - 批注正文按 `w:p` 分段拼接，修订标记（w:ins/w:del）内的文字按 XML 实际内容收集，不做修订状态过滤。
 
 

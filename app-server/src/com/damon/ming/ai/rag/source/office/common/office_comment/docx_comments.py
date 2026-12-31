@@ -204,15 +204,16 @@ def format_anchor_label(anchor_text: str) -> str:
 def build_page_comments(
     doc,
     body_element,
-    page_by_paragraph: dict[int, int],
     comment_context_prefix: str,
     reply_prefix: str,
 ) -> tuple[dict[int, list[OfficeComment]], int]:
-    """提取全部批注并按页分组，返回 (page_no → [OfficeComment], 批注总数)。
+    """提取全部批注并按锚点段落分组，返回 ({段落索引: [OfficeComment]}, 批注总数)。
 
     返回的是 OfficeComment 对象而非格式化字符串：调用方需要同时拿到
     正文行（进 text）和锚点（进 metadata），两者分开落位。
-    page_by_paragraph 由调用方的页码映射阶段提供（顶层段落索引 → 页号）。
+    键是 body 顶层段落索引（与 doc.paragraphs 同口径），调用方把批注块
+    插到该段落正后方；键 -1 表示锚点段落未知，由调用方回退处理
+    （docx 数据源放到第 1 页末尾）。
     comment_context_prefix 为输出标记词，reply_prefix 为回复标记词，
     均由调用方从配置注入。
 
@@ -287,7 +288,7 @@ def build_page_comments(
             )
         )
 
-    page_comments: dict[int, list[OfficeComment]] = {}
+    para_comments: dict[int, list[OfficeComment]] = {}
     total = 0
 
     def emit(comment: OfficeComment, cid: int) -> None:
@@ -298,8 +299,8 @@ def build_page_comments(
             if anchor_text
             else None
         )
-        page_no = page_by_paragraph.get(anchor_para.get(cid, -1), 1)
-        page_comments.setdefault(page_no, []).append(
+        para_idx = anchor_para.get(cid, -1)
+        para_comments.setdefault(para_idx, []).append(
             OfficeComment(
                 author=comment.author,
                 text=comment.text,
@@ -329,4 +330,4 @@ def build_page_comments(
     for cid, comment in sorted(orphan_replies):
         emit(comment, cid)
 
-    return page_comments, total
+    return para_comments, total
