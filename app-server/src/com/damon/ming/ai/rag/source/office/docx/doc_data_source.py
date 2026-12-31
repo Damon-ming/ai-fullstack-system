@@ -15,6 +15,8 @@ DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
 与 vision 服务）打包为 OfficeExtractOptions 经 ``office`` 参数传入，
 对应 source.yaml 的 office 节点：
   - doc.include_tables: 是否提取表格为 Markdown 表格
+  - doc.nested_table_owner_label: 嵌套表格"归属"列的列头文案
+    （缺省 "归属"，随模型语言调整）
   - office.include_images: 是否提取内嵌图片并 OCR
   - office.include_comments: 是否提取批注（comments）并锚定到文字区间
   - office.comment_context_prefix: 批注输出标记词
@@ -85,6 +87,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self,
         folder_path: str,
         include_tables: bool,
+        nested_table_owner_label: str,
         office: OfficeExtractOptions,
     ):
         super().__init__(folder_path)
@@ -92,6 +95,8 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self._office = office
 
         self._include_tables = include_tables
+        # 嵌套表格"归属"列的列头文案（source.yaml doc.nested_table_owner_label，必填）
+        self._nested_owner_label = nested_table_owner_label
 
     def _render_textbox_block(
         self,
@@ -176,7 +181,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # 锚点口径与表格/图片/批注一致：宿主顶层段落索引，表格内文本框
         # 归入表格前最近段落，文档以表格开头时为 -1（回退第 1 页末尾）。
         textbox_map, textbox_image_r_ids, textbox_comment_cids = extract_textboxes(
-            body_element
+            body_element, owner_label=self._nested_owner_label
         )
 
         # 检查文档是否有内容
@@ -272,7 +277,9 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # （与图片/批注同规则），保持原文档"正文/表格/正文"的顺序。
         tables_with_position: list[tuple[str, int]] = []
         if self._include_tables:
-            tables_with_position = extract_tables(doc)
+            tables_with_position = extract_tables(
+                doc, owner_label=self._nested_owner_label
+            )
 
         # 锚点段落索引 → 表格文本列表（保持文档顺序）；
         # 锚点 -1 表示表格位于文档首段之前

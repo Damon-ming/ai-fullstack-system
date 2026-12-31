@@ -45,6 +45,10 @@ doc:
   # 是否提取 Word 表格为 Markdown 表格（true 时每个表格生成独立 Document）
   include_tables: true
 
+  # 嵌套表格"归属"列的列头文案，随模型语言调整（英文可改 "Owner"）；
+  # 必填；空串则归属列列头渲染为空单元格；修改后需重建索引才对存量数据生效。
+  nested_table_owner_label: "归属"
+
 pptx:
   <<: *office
 

@@ -348,6 +348,7 @@ class DataSourceManager:
             "csv": {"batch_rows": config.csv.batch_rows},
             "doc": {
                 "include_tables": config.doc.include_tables,
+                "nested_table_owner_label": config.doc.nested_table_owner_label,
                 "office": self._office_options(config.doc, vision),
             },
             "html": {

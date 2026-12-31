@@ -160,6 +160,15 @@ class PdfSourceParams(_SourceParams):
 class DocSourceParams(_TabularOfficeSourceParams):
     """DOCX 数据源配置；公共项见 OfficeSourceParams。"""
 
+    # 嵌套表格"归属"列的列头文案，随模型语言调整（英文可改 "Owner"）；
+    # 必填；空串合法——归属列列头渲染为空单元格
+    nested_table_owner_label: StrictStr
+
+    @field_validator("nested_table_owner_label")
+    @classmethod
+    def _normalize_owner_label(cls, value: str) -> str:
+        return value.strip()
+
 
 class PptxSourceParams(_TabularOfficeSourceParams):
     """PPTX 数据源配置；公共项见 OfficeSourceParams。"""
