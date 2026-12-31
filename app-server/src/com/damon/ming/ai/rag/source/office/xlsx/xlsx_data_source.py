@@ -239,10 +239,10 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     image_lines = [text for _, _, text in matched_images if text]
                     image_paths = [path for _, path, _ in matched_images]
                     text = table_text
-                    for line in comment_lines:
-                        text += f"\n\n{line}"
                     for line in image_lines:
                         text += f"\n\n{self._office.format_image_text(line)}"
+                    for line in comment_lines:
+                        text += f"\n\n{line}"
                     total_comments_count += len(comment_lines)
                     doc = Document(
                         text=text,
@@ -480,14 +480,17 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         comment_lines = format_comment_lines(orphan_comments)
         comment_anchors = comment_anchor_labels(orphan_comments)
         comments_count = len(orphan_comments)
-        sections.extend(comment_lines)
 
         image_paths = [path for _, path, _ in pending_images]
-        sections.extend(
+        image_sections = [
             self._office.format_image_text(text)
             for _, _, text in pending_images
             if text
-        )
+        ]
+
+        # 顺序：表头 → 图片 → 批注（与 flush_batch 及 DOCX/PPTX 一致，批注永远最后）
+        sections.extend(image_sections)
+        sections.extend(comment_lines)
 
         if not sections:
             return global_page_index, 0

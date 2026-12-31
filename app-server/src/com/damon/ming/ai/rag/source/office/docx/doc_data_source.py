@@ -311,24 +311,28 @@ class LocalDocDataSource(LocalDirectoryDataSource):
     ) -> str:
         """将一个文本框的有序内容块渲染为单个文本段。
 
-        文本与表格不加 prefix，直接拼接；
+        连续 text 块用 \\n 连接（保持段落内文本流），
+        不同类型块之间用 \\n\\n 分隔（与段落级尾随块一致）；
         图片加 image_prefix（复用 format_image_text），批注加 comment_context_prefix
-        （复用 format_comment_line）。块间以 \\n 分隔，图片/批注的路径与锚点
+        （复用 format_comment_line）。图片/批注的路径与锚点
         同步写入 page_image_list / page_comment_list。
         """
         from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
             format_comment_line,
         )
 
-        parts: list[str] = []
+        # 先把所有块解析为 (kind, text) 列表，保留类型信息
+        resolved: list[tuple[str, str]] = []
         for kind, data in txbx_blocks:
-            if kind == "text" or kind == "table":
-                parts.append(data)  # type: ignore[arg-type]
+            if kind == "text":
+                resolved.append(("text", data))  # type: ignore[arg-type]
+            elif kind == "table":
+                resolved.append(("table", data))  # type: ignore[arg-type]
             elif kind == "image":
                 r_id = data  # type: ignore[assignment]
                 ocr_text = r_id_to_text.get(r_id, "")
                 if ocr_text:
-                    parts.append(self._office.format_image_text(ocr_text))
+                    resolved.append(("image", self._office.format_image_text(ocr_text)))
                 img_path = r_id_to_path.get(r_id, "")
                 if img_path:
                     page_image_list.append(img_path)
@@ -336,9 +340,21 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 cid = data  # type: ignore[assignment]
                 comment = comment_by_cid.get(cid)
                 if comment:
-                    parts.append(format_comment_line(comment))
+                    resolved.append(("comment", format_comment_line(comment)))
                     page_comment_list.append(comment)
-        return "\n".join(parts) if parts else ""
+
+        # 合并连续 text 块（用 \n），不同类型块之间用 \n\n
+        # 追踪上一个块的类型，只在连续 text 时用 \n 合并
+        parts: list[str] = []
+        prev_kind = ""
+        for kind, text in resolved:
+            if kind == "text" and prev_kind == "text":
+                # 连续 text 块：用 \n 追加到上一个 text 块
+                parts[-1] += "\n" + text
+            else:
+                parts.append(text)
+            prev_kind = kind
+        return "\n\n".join(parts) if parts else ""
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 DOCX 文件"""
