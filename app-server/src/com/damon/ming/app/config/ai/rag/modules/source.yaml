@@ -30,6 +30,11 @@ office: &office
   # 修改后需重建索引才对存量数据生效。
   comment_reply_prefix: "回复"
 
+  # 图片 OCR/VLM 文本输出标记词，产出 "[{image_prefix}]" 独立块；
+  # 随模型语言调整，留空（null 或 ""）则不加标记词直接追加图片文本；
+  # 修改后需重建索引才对存量数据生效。
+  image_prefix: "图片"
+
 legacy_office:
   # 单个旧版 Office 文件转换超时（秒）
   conversion_timeout: 60
@@ -48,6 +53,11 @@ pptx:
 
   # 是否提取演讲者备注（speaker notes）
   include_notes: true
+
+  # 备注输出标记词，产出 "[{notes_prefix}]" 独立块；
+  # 随模型语言调整，留空（null 或 ""）则不加标记词直接追加备注文本；
+  # 修改后需重建索引才对存量数据生效。
+  notes_prefix: "备注"
 
 xlsx:
   <<: *office

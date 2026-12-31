@@ -497,7 +497,8 @@ _process_single_file(file_path)
   │     ├─ 遍历 body 顶层元素，识别 w:tbl
   │     ├─ 按 doc.tables 顺序取表格
   │     ├─ 第一行为表头，format_markdown_table(header_row, data_rows)
-  │     └─ 返回 (table_text, paragraph_index)，用于页码映射
+  │     └─ 返回 (table_text, 锚点段落索引)——锚点 = 表格前最后一个顶层 w:p；
+  │           文档以表格开头时锚点 = -1 (文档以表格开头时它前面没有任何段落,产出时插到第 1 页开头)
   │
   ├─ extract_images_from_docx(...)                 ← include_images=True
   │     ├─ 遍历段落 a:blip，通过 relationship 找 image_part
@@ -532,23 +533,19 @@ _process_single_file(file_path)
   │
   ├─ 每个物理页生成正文 Document（含空白页）
   │     ├─ 标题转 Markdown：# 到 ######（Heading 7~9 截断为 6）
-  │     ├─ 批注块插到锚点段落正后方（\n\n 独立块，保持与锚点邻近）；
-  │     │     锚点段落未知（-1）的回退第 1 页末尾
-  │     ├─ 仅含批注的页面不算空白（is_empty_page 需同时无段落文本无批注）
+  │     ├─ 块级元素按文档顺序产出：段落 / 表格交替；
+  │     │     每个段落的尾随块顺序固定为 段落 → 图片 → 表格 → 批注
+  │     │     （批注永远最后——它是注释不是内容）
+  │     ├─ 图片 OCR/VLM 文本插到锚点段落正后方（\n\n 独立块）；
+  │     │     页 metadata["images"] 记录本页图片落盘路径
+  │     ├─ 表格文本插到锚点段落之后；锚点 -1（文档首段之前）→ 第 1 页开头
+  │     ├─ 批注块插到锚点段落正后方；锚点段落未知（-1）→ 第 1 页末尾
+  │     ├─ 仅含批注/图片/表格的页面不算空白
   │     ├─ PAGE = 物理页号，TOTAL_PAGES = len(pages)
   │     └─ 空白页 text=""（is_empty_page 仅用于本地统计，不写入 metadata）
   │
-  ├─ 每个表格生成独立 Document
-  │     ├─ PAGE = 表格前最近段落映射页（近似定位）
-  │     └─ CONTENT_TYPE = "table"
-  │
-  └─ 每张有 OCR/VLM 文本的图片生成独立 Document
-        ├─ SECTION_GROUP = "docx_image:{page}:{index}"
-        ├─ CONTENT_TYPE = "image_text"
-        └─ images = [图片路径]
-  │
   ▼
-SourceLoadResult { documents: 正文页 + 表格 + 图片文档, errors: [...] }
+SourceLoadResult { documents: 正文页（含内嵌表格/图片/批注）, errors: [...] }
 ```
 
 ### 批注插入位置（include_comments）
@@ -569,21 +566,33 @@ SourceLoadResult { documents: 正文页 + 表格 + 图片文档, errors: [...] }
 
 即批注块位于**锚点段落（第②段）之后、第③段之前**——不是页尾，也不是标题/章节末尾。同一段落有多条批注时按 comment id 顺序依次跟在该段后；批注块与前后正文均以空行分隔，和页尾追加时代的分块方式一致。
 
+**图片示例**：文档同一页有 3 个段落，第 2 段里嵌了一张图（ drawing 锚在该段的 `w:r` 中），Alice 的批注也圈在第 2 段：
+
+```
+源文档（3 个段落）                    Document.text（按出现顺序）
+─────────────────────               ─────────────────────────
+① 第一章 概述                          第一章 概述
+② 看下面这张流程图[图]。         ← 图片锚点   看下面这张流程图[图]。
+   （图：销售→审核→发货流程图）                        销售 → 审核 → 发货 → 仓库
+③ 第三章 计划                                    
+                                                      [评论] Alice: 流程图漏了退货分支
+                                                      
+                                                   第三章 计划
+```
+
+即同一锚点段落的尾随块顺序为**图片 OCR 块 → 表格 → 批注块**（本例无表格，故为图片 → 批注），均以 `\n\n` 分隔；图片块没有标记词（OCR/VLM 原文直接进 text），表格是 Markdown 表格文本，批注块带 `[评论]` 标记。页 metadata：`"images": ["images/png/…/doc_img1.png"]`，批注锚点照常进 `COMMENT_ANCHORS`。
+
 ### 输出 Document 总览
 
 ```
 docs
-├─ 正文页 Document × N
-│    CONTENT_TYPE: 无，普通正文
-│
-├─ 表格 Document × M
-│    CONTENT_TYPE: "table"
-│
-└─ 图片 OCR/VLM Document × K
-     CONTENT_TYPE: "image_text"
+└─ 正文页 Document × N
+     CONTENT_TYPE: 无，普通正文
+     （表格 / 图片 OCR / 批注块均已按锚点段落插入 text，
+       保持原文档顺序；metadata["images"] / COMMENT_ANCHORS 记录定位信息）
 ```
 
-输出顺序固定：先所有物理页，再所有表格，最后所有图片 Document——不保持原文档中的混合顺序。
+输出即物理页序列——表格、图片、批注都内联在所属页的正文 Document 里，不再有独立 Document。
 
 ### 整体调用链
 
@@ -598,12 +607,10 @@ LocalDocDataSource._process_single_file
   ├─ 提取段落 + Heading 1~9
   ├─ 按 w:type="page" 分页
   ├─ 建立页码映射（page_by_paragraph / body_index_to_top / page_break_indices）
-  ├─ 可选提取表格 → Markdown
-  ├─ 可选提取图片 → OCR/VLM
+  ├─ 可选提取表格 → Markdown（锚点 = 表格前最后一个顶层段落）
+  ├─ 可选提取图片 → OCR/VLM → 按锚点段落插入正文页
   ├─ 可选提取批注 → 锚点文字区间 + comments.xml → 插到锚点段落后
-  ├─ 每个物理页生成正文 Document
-  ├─ 每个表格生成独立 Document
-  └─ 每张图片生成独立 Document
+  └─ 每个物理页生成正文 Document（段落/表格按文档顺序，尾随块：图片→表格→批注）
 ```
 
 ### 页码映射建立
@@ -687,7 +694,7 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 ### 已知边界
 
 - 分页只识别显式分页符，不识别 Word 自动分页/视觉分页。
-- 表格页码是“表格前最近顶层段落”的页码，复杂嵌套结构下可能不精确。
+- 表格/图片的页归属由锚点段落决定：表格实际渲染跨页或紧贴页底换页时，整块仍归锚点段落所在页（块不拆分，顺序不受影响）。
 - `.doc` 不由本类直接解析，必须经 `DataSourceManager` 的 LibreOffice 转换链路。
 - 只识别 `Heading N` 样式名，不识别手动加粗/放大字号的"伪标题"段落（`Normal` 样式 + 视觉格式）。
 - `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。
@@ -741,28 +748,14 @@ _process_single_file(file_path)
   │     │     └─ _extract_images_from_slide(...)   ← 见下方子流程
   │     │           → (image_texts, all_image_paths)
   │     │
-  │     ├─ 批注（include_comments）
-  │     │     └─ office/common/office_comment/pptx_comments.py
-  │     │           ├─ load_comment_authors(prs, logger)  ← 每文件一次，惰性
-  │     │           │     └─ commentAuthors.xml → {authorId: name}
-  │     │           ├─ load_persons(prs, logger)         ← 每文件一次，惰性
-  │     │           │     └─ persons/person.xml → {personId: displayName}（线程评论作者）
-  │     │           └─ collect_slide_comments(slide, authors, logger, comment_context_prefix, reply_prefix, persons)
-  │     │                 ├─ _extract_threaded_comments：slide rels 中 /threadedComment 关系
-  │     │                 │     → threadedComments/*.xml 的 threadedComment 元素（有则走线程路径）
-  │     │                 ├─ _build_threaded_comments：parentId 链合并为 replies
-  │     │                 │     （threadedComment 无 pos → 无锚点；threaded 与 legacy 互斥）
-  │     │                 ├─ _extract_comments_from_slide（legacy 兜底）：
-  │     │                 │     slide.part.rels 中 reltype=.../comments 的 part
-  │     │                 │     → defusedxml 解析 cmLst/cm → (idx,x,y,author,text)
-  │     │                 ├─ _shape_bounds(slide)        ← 顶层形状包围盒 (EMU)
-  │     │                 └─ pos 命中形状 bounds → CommentAnchor(形状名, "shape")
-  │     │                       → 正文行 format_comment_line，锚点进 metadata["comment_anchors"]
-  │     │     → comment_lines，total_comments_count += len
+  │     ├─ 批注（include_comments）→ collect_slide_comments()
+  │     │     └─ 详见下方「批注提取子流程」；产出 comment_lines + comment_anchors，
+  │     │           total_comments_count += len(comment_lines)
   │     │
   │     ├─ 合并 full_text（顺序固定）：
   │     │     slide_text
-  │     │     + "\n\n[备注]\n" + notes_text        ← 仅 notes_text 非空
+  │     │     + "\n\n[{notes_prefix}]\n" + notes_text  ← 仅 notes_text 非空；
+  │     │       notes_prefix 来自 pptx.notes_prefix（source.yaml），空串则不加标记词
   │     │     + 每个 table_text 直接追加 "\n\n" + tbl
   │     │     + 每个 image_text 直接追加 "\n\n" + img_txt
   │     │     + 每个 comment_line 直接追加 "\n\n" + line
@@ -815,24 +808,79 @@ slide._element.iter(qn("a:blip"))
 
 ### 批注提取子流程（include_comments）
 
-实现已抽到 `office/common/office_comment/pptx_comments.py`（`load_comment_authors` / `collect_slide_comments`）。批注不在 slide XML 里，而在独立的 comments part；python-pptx 未建模，走 OPC relationship + defusedxml 解析：
+实现已抽到 `office/common/office_comment/pptx_comments.py`（`load_comment_authors` / `load_persons` / `collect_slide_comments`）。批注不在 slide XML 里，而在独立的 comments part；python-pptx 未建模，走 OPC relationship + defusedxml 解析：
 
 ```
-slide.part.rels.values()
+每文件一次（惰性，include_comments=False 时完全不解析）
   │
-  ├─ rel.reltype == RT.COMMENT_AUTHORS（presentation 级）
-  │     └─ target_part.blob → lxml → cmAuthor@id/@name → {authorId: name}
-  │           兜底：iter_parts() 按 partname 结尾 /commentAuthors.xml 扫描
+  ├─ load_comment_authors(prs, logger)         ← legacy 批注作者表
+  │     ├─ presentation 级 rels 找 COMMENT_AUTHORS → commentAuthors.xml
+  │     │     └─ cmAuthor@id/@name → {authorId: name}
+  │     └─ 兜底：iter_parts() 按 partname 结尾 /commentAuthors.xml 扫描
   │
-  └─ rel.reltype 以 "/comments" 结尾（slide 级，每页可有一个）
-        └─ target_part.blob → lxml 解析 <p:cmLst>/<p:cm>
-              ├─ @authorId → 查作者表（缺失 → "#id"）
-              ├─ @idx → 排序键
-              ├─ <p:pos x y> → EMU 坐标（缺失 → x=y=None → 未锚定）
-              └─ <p:text> 内 a:t 拼接、a:br → \n → 批注正文
+  └─ load_persons(prs, logger)                 ← 线程评论人员表
+        └─ iter_parts() 找 persons/person.xml
+              → person@id/displayName → {personId: displayName}
+
+每页一次 collect_slide_comments(slide, authors, persons, ...)
+  │
+  ├─ 1. 分流：slide.part.rels 扫两类关系
+  │     │
+  │     ├─ reltype 以 "/threadedComment" 结尾 → 线程评论路径（现代 PowerPoint）
+  │     │     └─ threadedComments/*.xml 的 <threadedComment> 元素
+  │     │           ├─ @id / @parentId / @personId / @dT / text(a:t 拼接, a:br→\n)
+  │     │           └─ _build_threaded_comments：parentId 链合并为 replies
+  │     │                 （BFS 按 dT/id 稳定排序；无 pos 坐标 → anchor=None，
+  │     │                  批注块追加页尾；threaded 与 legacy 互斥，有 threaded 只取它）
+  │     │
+  │     └─ reltype 以 "/comments" 结尾 → legacy 扁平批注路径（老版本唯一形式）
+  │           └─ comments part 的 <p:cmLst>/<p:cm> 元素
+  │                 ├─ @authorId → 查 commentAuthors（缺失 → "#id"）
+  │                 ├─ @idx → 排序键
+  │                 ├─ <p:pos x y> → EMU 坐标（缺失 → 未锚定）
+  │                 └─ <p:text> 内 a:t 拼接、a:br → \n → 批注正文
+  │
+  ├─ 2. 锚定（仅 legacy 路径产出锚点）
+  │     ├─ _shape_bounds(slide)：收集顶层形状包围盒
+  │     │     (name, left, top, right, bottom)，单位 EMU
+  │     │     GROUP 只取整体 bounds，不递归子形状
+  │     ├─ pos 落在 left<=x<right and top<=y<bottom → 归属该形状
+  │     │     多命中取后出现者（幻灯片中后绘制的形状在上层）
+  │     └─ 未命中 / 无 pos → anchor=None（批注块追加页尾）
+  │
+  └─ 3. 产出 OfficeComment(author, text, anchor, sort_key, tag)
+        └─ 数据源侧：format_comment_line → 正文行；
+              anchor.label（形状名）→ metadata[COMMENT_ANCHORS]
 ```
 
-形状锚定（`_shape_bounds`）：收集**顶层形状**包围盒 `(name, left, top, right, bottom)`（EMU）；`pos` 落在 `left<=x<right and top<=y<bottom` 内即归属，多命中取后出现者（上层）；GROUP 只取整体 bounds 不递归子形状。产出 `OfficeComment(anchor=CommentAnchor(形状名, "shape"))`，无锚点命中时 anchor=None。
+### 拼装示例（full_text 顺序）
+
+源幻灯片第 3 页同时有正文、备注、一个表格、一张图和一条线程批注：
+
+```
+源幻灯片（slide_idx=2）                        → Document.text
+┌──────────────────────────────┐
+│ 标题：Q3 销售复盘              │  slide_text         Q3 销售复盘
+│ 正文：华东区收入同比 +12%       │                    华东区收入同比 +12%
+│         （块间均以 \n\n 分隔，下方用空行表示）  │
+│                              │
+│ 备注（speaker notes）：        │  notes_text         [备注]
+│   口径：含税，已核对            │                    口径：含税，已核对
+│                              │
+│ 表格：区域 | 收入              │  table_text         | 区域 | 收入 |
+│       华东 | 1.2M             │                    | --- | --- |
+│ 图片：[柱状图截图]             │                    | 华东 | 1.2M |
+│                              │
+│                              │  image_text         华东区  1.2M  同比+12%（块内 \n 单换行）
+│                              │                    
+│                              │
+│ 批注：Alice 评论"这个数字"      │  comment_lines      [评论] Alice: 这个数字对吗？
+│   ↳ Bob 回复：对，已核对        │                      ↳ Bob（回复Alice）: 对，已核对 Q3 报表
+└──────────────────────────────┘
+
+```
+
+即 `full_text` = slide_text + `\n\n[{notes_prefix}]\n` + notes_text + `\n\n` + 每个表格 + `\n\n` + 每张图 OCR + `\n\n` + 每条批注行；锚点形状名不进 text，只进 `COMMENT_ANCHORS`。
 
 ### 已知边界
 
@@ -845,6 +893,7 @@ slide.part.rels.values()
 - 批注只处理现代 comments part（`ppt/comments/commentN.xml`），不覆盖 PowerPoint 2010 前的 VML 旧版批注。
 - 批注锚定是包围盒命中：pos 落在形状边缘外或空白处 → 归入无锚点 `[{comment_context_prefix}]`；GROUP 形状内子形状不单独锚定。
 - 批注 pos 是标记点坐标而非选区范围，锚定到形状是近似定位；批注正文为空白的条目跳过。
+- 术语注意：PPTX 的"备注"（speaker notes，走 `include_notes`）与"批注"（comments，走 `include_comments`）是两套独立机制。PPTX 没有 xlsx 的 Note/Comment 双轨——老版批注即 legacy `comments part`，`.ppt` 经 LibreOffice 转 `.pptx` 后同样走此路径；xlsx 的 Note（黄色便签）是 Excel 特有形态，PPT 无对应物。
 
 
 # office_comment —— Office 批注（comments）统一模块

@@ -16,6 +16,7 @@ DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - office.include_comments: 是否提取批注（comments）并锚定到文字区间
   - office.comment_context_prefix: 批注输出标记词
   - office.comment_reply_prefix: 线程评论回复标记词（commentsExtended*.xml 存在时生效）
+  - office.image_prefix: 图片 OCR/VLM 文本标记词（空串不加标记）
 
 page 语义：按 page break 分页，每个正文页对应一个 Document。
 """
@@ -34,15 +35,12 @@ if TYPE_CHECKING:
 
 from src.com.damon.ming.ai.metadata_keys import (
     COMMENT_ANCHORS,
-    CONTENT_TYPE,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
     PAGE,
-    SECTION_GROUP,
     SOURCE_REF_ID,
     TOTAL_PAGES,
-    ContentType,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import (
@@ -86,6 +84,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         include_images: bool = False,
         include_comments: bool = False,
         comment_context_prefix: str = "",
+        image_prefix: str = "",
         vision_service=None,
         vision_pool=None,
     ):
@@ -101,6 +100,14 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self._comment_context_prefix = comment_context_prefix or ""
         # 回复标记词：空串表示不加标记词（"作者（被回复者）"）
         self._comment_reply_prefix = comment_reply_prefix or ""
+        # 图片标记词：空串表示不加标记词（直接追加图片文本）
+        self._image_prefix = image_prefix or ""
+
+    def _format_image_text(self, text: str) -> str:
+        """图片 OCR/VLM 文本块：有标记词时输出 "[{prefix}]\n{text}"。"""
+        if self._image_prefix:
+            return f"[{self._image_prefix}]\n{text}"
+        return text
 
     def _extract_paragraphs(
         self, doc: DocxDocumentType
@@ -128,14 +135,12 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
     @staticmethod
     def _extract_tables(doc: DocxDocumentType) -> list[tuple[str, int]]:
-        """提取 Word 表格并返回（表格文本, 段落索引）。
+        """提取 Word 表格并返回（表格文本, 锚点段落索引）。
 
         返回列表中的每个元素是 (markdown_table_text, paragraph_index)，
-        paragraph_index 是表格所在位置的段落索引（0-based），
-        用于通过段落-页号映射找到表格所在的物理页。
-
-        注意：这是一个简化实现，假设表格紧跟在某个段落后面。
-        对于复杂的文档结构可能不准确。
+        paragraph_index 是表格前最后一个顶层段落的索引（0-based），
+        作为锚点：表格文本插到该段落之后、下一个块级元素之前，
+        保持与原文档的顺序一致。文档以表格开头时锚点为 -1。
         """
 
         tables: list[tuple[str, int]] = []
@@ -162,8 +167,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                         ]
                         if rows:
                             table_text = format_markdown_table(rows[0], rows[1:])
-                            # 使用当前段落索引（表格前的最后一个段落）
-                            tables.append((table_text, max(0, current_para_idx)))
+                            tables.append((table_text, current_para_idx))
 
         return tables
 
@@ -266,13 +270,25 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         total_physical_pages = len(pages)
 
         # ── 提取表格 ────────────────────────────────────────────
+        # 表格不再生成独立 Document，而是按锚点段落插入正文页
+        # （与图片/批注同规则），保持原文档"正文/表格/正文"的顺序。
         tables_with_position: list[tuple[str, int]] = []
         if self._include_tables:
             tables_with_position = self._extract_tables(doc)
 
+        # 锚点段落索引 → 表格文本列表（保持文档顺序）；
+        # 锚点 -1 表示表格位于文档首段之前
+        para_tables: dict[int, list[str]] = {}
+        for table_text, anchor_idx in tables_with_position:
+            para_tables.setdefault(anchor_idx, []).append(table_text)
+        pre_tables: list[str] = para_tables.pop(-1, [])
+
         # ── 图片提取 + OCR ─────────────────────────────────────
+        # 图片 OCR 文本不再生成独立 Document，而是按锚点段落插入正文页
+        # （与批注同规则：锚点段落正后方，\n\n 分段），保持图文上下文；
+        # 锚点段落未知（-1）的回退第 1 页末尾。
         image_texts: list[str] = []
-        image_documents: list[tuple[str, str, int]] = []
+        para_images: dict[int, list[tuple[str, str]]] = {}
         if self.include_images:
             from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
                 extract_image_texts,
@@ -291,24 +307,21 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             for (img_path, paragraph_index), img_text in zip(
                 docx_images, image_text_results
             ):
-                if img_text:
-                    image_texts.append(img_text)
-                    # extract_images_from_docx 返回的是 body 递归顺序索引
-                    # （含表格内段落），先映射到顶层段落索引再查页号。
-                    top_index = body_index_to_top.get(paragraph_index, -1)
-                    if top_index not in page_by_paragraph:
-                        self.logger.warning(
-                            f"[DocDataSource] 图片页码映射失败 | "
-                            f"file={file_name} | img={img_path} | "
-                            f"paragraph_index={paragraph_index} | top_index={top_index}"
-                        )
-                    image_documents.append(
-                        (
-                            img_text,
-                            img_path,
-                            page_by_paragraph.get(top_index, 1),
-                        )
+                if not img_text:
+                    continue
+                image_texts.append(img_text)
+                # extract_images_from_docx 返回的是 body 递归顺序索引
+                # （含表格内段落），先映射到顶层段落索引；
+                # 映射失败的归 -1，回退第 1 页末尾（与批注同规则）。
+                top_index = body_index_to_top.get(paragraph_index, -1)
+                if top_index not in page_by_paragraph:
+                    self.logger.warning(
+                        f"[DocDataSource] 图片页码映射失败 | "
+                        f"file={file_name} | img={img_path} | "
+                        f"paragraph_index={paragraph_index} | top_index={top_index}"
                     )
+                    top_index = -1
+                para_images.setdefault(top_index, []).append((img_text, img_path))
 
         # ── 构建 Document 列表 ──────────────────────────────────
         docs: list[Document] = []
@@ -320,14 +333,32 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             segments: list[str] = []
             para_lines: list[str] = []
             page_comment_list: list[OfficeComment] = []
+            page_image_list: list[str] = []
+            page_table_count = 0
 
             def flush_paragraphs() -> None:
                 if para_lines:
                     segments.append("\n".join(para_lines))
                     para_lines.clear()
 
+            # 文档以表格开头（锚点 -1）：插到第 1 页段落之前
+            if page_no == 1:
+                for tbl_text in pre_tables:
+                    segments.append(tbl_text)
+                    page_table_count += 1
+
             for pidx, text, level in page_paras:
                 para_lines.append(f"{'#' * min(level, 6)} {text}" if level else text)
+                # 图片 OCR 文本插到锚点段落正后方（与批注同规则，\n\n 分段）
+                for img_text, img_path in para_images.get(pidx, []):
+                    flush_paragraphs()
+                    segments.append(self._format_image_text(img_text))
+                    page_image_list.append(img_path)
+                # 表格按文档顺序插到锚点段落之后（批注之前，批注永远最后）
+                for tbl_text in para_tables.get(pidx, []):
+                    flush_paragraphs()
+                    segments.append(tbl_text)
+                    page_table_count += 1
                 for comment in para_comments.get(pidx, []):
                     flush_paragraphs()
                     segments.append(format_comment_line(comment))
@@ -335,11 +366,14 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
             flush_paragraphs()
 
-            # 锚点段落未知（-1）的批注回退到第 1 页末尾
+            # 锚点段落未知（-1）的批注/图片回退到第 1 页末尾
             if page_no == 1:
                 for comment in para_comments.get(-1, []):
                     segments.append(format_comment_line(comment))
                     page_comment_list.append(comment)
+                for img_text, img_path in para_images.get(-1, []):
+                    segments.append(self._format_image_text(img_text))
+                    page_image_list.append(img_path)
 
             page_text = "\n\n".join(seg for seg in segments if seg.strip())
             comment_anchors = [
@@ -349,9 +383,14 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             # 空白页也生成文档，标记为空白。
             # 判断基于段落原始文本：仅含空标题（如 "# "）的页面同样视为空白，
             # 避免拼接出 "#" 这类无意义文本流入 splitter。
-            # 例外：仅含批注的页面不算空白（批注本身是内容）。
+            # 例外：仅含批注/图片/表格的页面不算空白（这些本身是内容）。
             has_content = any(text.strip() for _, text, _ in page_paras)
-            is_empty_page = not has_content and not page_comment_list
+            is_empty_page = (
+                not has_content
+                and not page_comment_list
+                and not page_image_list
+                and page_table_count == 0
+            )
 
             metadata = {
                 FILE_NAME: file_name,
@@ -363,49 +402,14 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             }
             if comment_anchors:
                 metadata[COMMENT_ANCHORS] = comment_anchors
+            if page_image_list:
+                metadata["images"] = page_image_list
             docs.append(
                 Document(
                     text="" if is_empty_page else page_text.strip(),
                     metadata=metadata,
                 )
             )
-
-        # 表格作为独立 Document
-        for table_text, para_index in tables_with_position:
-            # 通过段落索引找到表格所在的页号（para_index 已由 _extract_tables 规整为 >= 0）
-            table_page = page_by_paragraph.get(para_index, 1)
-
-            doc = Document(
-                text=table_text,
-                metadata={
-                    FILE_NAME: file_name,
-                    FILE_PATH: file_path,
-                    FILE_SHA256: file_sha256,
-                    SOURCE_REF_ID: file_sha256,
-                    PAGE: table_page,
-                    TOTAL_PAGES: total_physical_pages,
-                    CONTENT_TYPE: ContentType.TABLE,
-                },
-            )
-            docs.append(doc)
-
-        # 图片 OCR 文本作为独立 Document
-        for image_index, (img_text, img_path, page_no) in enumerate(image_documents):
-            doc = Document(
-                text=img_text,
-                metadata={
-                    FILE_NAME: file_name,
-                    FILE_PATH: file_path,
-                    FILE_SHA256: file_sha256,
-                    SOURCE_REF_ID: file_sha256,
-                    PAGE: page_no,
-                    TOTAL_PAGES: total_physical_pages,
-                    SECTION_GROUP: f"docx_image:{page_no}:{image_index}",
-                    CONTENT_TYPE: ContentType.IMAGE_TEXT,
-                    "images": [img_path],
-                },
-            )
-            docs.append(doc)
 
         # 统计实际有内容的页数（排除空白页）
         content_pages = sum(1 for doc in docs if doc.text.strip())

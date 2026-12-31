@@ -14,6 +14,7 @@ Excel (XLSX) 数据源 —— 纯同步实现，线程编排由上层 RagChoreog
       include_comments 一个开关同时覆盖传统 Note 与 Excel 365 线程评论，
       标记词统一用 comment_context_prefix）
   - office.comment_reply_prefix: 线程评论回复标记词，仅 threaded comment 使用
+  - office.image_prefix: 图片 OCR/VLM 文本标记词（空串不加标记）
   - xlsx.batch_rows: 每个 Document 的数据行数
   - xlsx.sheet_source_prefix: SOURCE_CONTEXT 文案前缀
 
@@ -89,6 +90,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         sheet_source_prefix: str,
         comment_context_prefix: str,
         comment_reply_prefix: str,
+        image_prefix: str = "",
         include_comments: bool = False,
         include_images: bool = False,
         vision_service=None,
@@ -104,8 +106,16 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         self._comment_context_prefix = comment_context_prefix or ""
         # 回复标记词：空串表示不加标记词（"作者（被回复者）"）
         self._comment_reply_prefix = comment_reply_prefix or ""
+        # 图片标记词：空串表示不加标记词（直接追加图片文本）
+        self._image_prefix = image_prefix or ""
         self._include_comments = include_comments
         self.include_images = include_images
+
+    def _format_image_text(self, text: str) -> str:
+        """图片 OCR/VLM 文本块：有标记词时输出 \"[{prefix}]\\n{text}\"。"""
+        if self._image_prefix:
+            return f"[{self._image_prefix}]\n{text}"
+        return text
 
     @staticmethod
     def _cell_to_text(value: object) -> str:
@@ -253,7 +263,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     for line in comment_lines:
                         text += f"\n\n{line}"
                     for line in image_lines:
-                        text += f"\n\n{line}"
+                        text += f"\n\n{self._format_image_text(line)}"
                     total_comments_count += len(comment_lines)
                     doc = Document(
                         text=text,
@@ -342,6 +352,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                                 ),
                             )[0]
                         if image_text:
+                            image_text = self._format_image_text(image_text)
                             current_text = target_doc.text_resource.text or ""
                             target_doc.text_resource.text = (
                                 f"{current_text}\n\n{image_text}"
@@ -489,7 +500,9 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         sections.extend(comment_lines)
 
         image_paths = [path for _, path, _ in pending_images]
-        sections.extend(text for _, _, text in pending_images if text)
+        sections.extend(
+            self._format_image_text(text) for _, _, text in pending_images if text
+        )
 
         if not sections:
             return global_page_index, 0

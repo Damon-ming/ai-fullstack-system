@@ -12,10 +12,12 @@ PPTX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
 可配置项由 DataSourceManager 注入（图片 / 批注公共项来自 source.yaml 的 office 节点）：
   - pptx.include_tables: 是否提取表格
   - pptx.include_notes: 是否提取演讲者备注
+  - pptx.notes_prefix: 备注输出标记词（空串不加标记）
   - office.include_images: 是否提取图片并 OCR
   - office.include_comments: 是否提取幻灯片批注（comments）并锚定到形状
   - office.comment_context_prefix: 批注输出标记词
   - office.comment_reply_prefix: 线程评论回复标记词（slide rels 有 /threadedComment 时生效）
+  - office.image_prefix: 图片 OCR/VLM 文本标记词（空串不加标记）
 
 page 语义：每张幻灯片 = 一"页"，page_index 按幻灯片顺序递增。
 """
@@ -90,6 +92,8 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         include_images: bool,
         comment_reply_prefix: str,
         comment_context_prefix: str = "",
+        notes_prefix: str = "",
+        image_prefix: str = "",
         # todo 看下要不要包一起
         vision_service=None,
         vision_pool=None,
@@ -106,6 +110,10 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         self._comment_context_prefix = comment_context_prefix or ""
         # 回复标记词：空串表示不加标记词（"作者（被回复者）"）
         self._comment_reply_prefix = comment_reply_prefix or ""
+        # 备注标记词：空串表示不加标记词（直接追加备注文本）
+        self._notes_prefix = notes_prefix or ""
+        # 图片标记词：空串表示不加标记词（直接追加图片文本）
+        self._image_prefix = image_prefix or ""
         self.include_images = include_images
 
     @staticmethod
@@ -350,10 +358,15 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
             # 合并页面文本
             full_text = slide_text
             if notes_text:
-                full_text += f"\n\n[备注]\n{notes_text}"
+                if self._notes_prefix:
+                    full_text += f"\n\n[{self._notes_prefix}]\n{notes_text}"
+                else:
+                    full_text += f"\n\n{notes_text}"
             for tbl in table_texts:
                 full_text += f"\n\n{tbl}"
             for img_txt in image_texts:
+                if self._image_prefix:
+                    img_txt = f"[{self._image_prefix}]\n{img_txt}"
                 full_text += f"\n\n{img_txt}"
             for line in comment_lines:
                 full_text += f"\n\n{line}"

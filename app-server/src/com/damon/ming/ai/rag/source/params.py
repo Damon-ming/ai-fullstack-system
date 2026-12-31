@@ -67,6 +67,15 @@ class OfficeSourceParams(_SourceParams):
     def _normalize_reply_prefix(cls, value: str | None) -> str:
         return value or ""
 
+    # 图片 OCR/VLM 文本输出标记词，产出 "[{image_prefix}]\n{text}" 独立块；
+    # None / 空串 → ""（不加标记词，直接追加图片文本）
+    image_prefix: StrictStr | None
+
+    @field_validator("image_prefix")
+    @classmethod
+    def _normalize_image_prefix(cls, value: str | None) -> str:
+        return _normalize_prefix("office", value)
+
 
 class _TabularOfficeSourceParams(OfficeSourceParams):
     """doc / pptx 共有、xlsx 没有的配置。
@@ -157,6 +166,15 @@ class PptxSourceParams(_TabularOfficeSourceParams):
 
     # 是否提取演讲者备注
     include_notes: bool = Field(strict=True)
+
+    # 备注输出标记词，产出 "\n\n[{notes_prefix}]\n{text}" 独立块；
+    # None / 空串 → ""（不加标记词，直接追加备注文本）
+    notes_prefix: StrictStr | None
+
+    @field_validator("notes_prefix")
+    @classmethod
+    def _normalize_notes_prefix(cls, value: str | None) -> str:
+        return _normalize_prefix("pptx", value)
 
 
 class HtmlSourceParams(_SourceParams):

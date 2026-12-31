@@ -22,6 +22,11 @@ FILE_ID = "file_id"  # 上传记录 ID，用于按本次上传回滚向量。
 SOURCE_REF_ID = "source_refId"  # 数据源文档引用 ID，当前由文件 SHA-256 填充。
 
 # 章节及分块身份。
+# TODO(tech-debt): SECTION_GROUP 实际承担双重语义——"合并分组"（同值 Document
+# 合并后再切，如 XLSX batch:{page} / PPTX slide:{idx}）和"独立隔离"（要求不参与
+# 合并，如旧版 DOCX 图片的 docx_image:{page}:{index}）；None 表示并入默认流按
+# PAGE 排序。语义含糊已造成过误用（图片 chunk 孤立丢上下文）。后续可考虑拆分为
+# "合并分组" + "强制独立"两个字段，或约定独立前缀（如 solo:）显式化隔离语义。
 SECTION_GROUP = "section_group"  # 数据源指定的逻辑分组，仅供切分阶段确定章节边界。
 SECTION_ID = "section_id"  # 章节标识，用于检索去重和按章节重建。
 SECTION_SEQ = "section_seq"  # chunk 在所属章节内的顺序，从 0 开始。
@@ -53,7 +58,9 @@ SLIDE_INDEX = "slide_index"  # PPTX 原始幻灯片序号，从 0 开始。
 LINE_START = "line_start"  # TXT 命中 chunk 在原始文件中的起始行号，从 1 开始。
 
 # Office 批注锚点；与批注正文分离存储，避免锚点字符串进入索引文本污染向量语义。
-COMMENT_ANCHORS = "comment_anchors"  # 本页/批次内各条批注的锚点描述列表，与 text 中批注行顺序一致。
+COMMENT_ANCHORS = (
+    "comment_anchors"  # 本页/批次内各条批注的锚点描述列表，与 text 中批注行顺序一致。
+)
 
 # 需要从源 Document 透传到 chunk 和重建后章节的可选字段。
 SOURCE_METADATA_KEYS = (
