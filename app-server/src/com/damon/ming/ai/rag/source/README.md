@@ -570,8 +570,13 @@ _process_single_file(file_path)
   │     └─ 遇到分页符段落 → 当前页结束；无分页符 → 整篇作为 1 页
   │
   ├─ extract_tables(doc)                          ← include_tables=True
-  │     ├─ 遍历 body 顶层元素，识别 w:tbl
-  │     ├─ 按 doc.tables 顺序取表格
+  │     ├─ 遍历 body 顶层元素，识别 w:tbl（仅顶层，嵌套表格在单元格内）
+  │     ├─ _render_table_recursive 递归渲染：
+  │     │     ├─ 直接子 w:tr / w:tc，不受嵌套表格干扰
+  │     │     ├─ 单元格内 w:p → 文本（\\n 连接）；w:tbl → 递归渲染为独立 Markdown 块
+  │     │     ├─ 嵌套表格不塞进单元格（避免被 escape_markdown_cell 转义），
+  │     │     │   作为 extra_blocks 追加在父表格后
+  │     │     └─ w:sdt / w:customXml 穿透递归
   │     ├─ 第一行为表头，format_markdown_table(header_row, data_rows)
   │     └─ 返回 (table_text, 锚点段落索引)——锚点 = 表格前最后一个顶层 w:p；
   │           文档以表格开头时锚点 = -1 (文档以表格开头时它前面没有任何段落,产出时插到第 1 页开头)
@@ -694,6 +699,49 @@ SourceLoadResult { documents: 正文页（含内嵌表格/图片/批注）, erro
 
 文本框自身的规则：Word 的 `mc:AlternateContent` 会把同一文本框以 wps（Choice）+ VML（Fallback）双写，提取时按块列表去重只出一次；表格单元格里的文本框锚定到表格前最近段落，文档以表格开头时锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）。
 
+### 嵌套表格与文本框嵌套表格
+
+Word 的 OOXML 结构是树形的，表格单元格（`w:tc`）和文本框（`w:txbxContent`）里都可以再嵌表格、段落、图片、批注、文本框。提取层通过 `_render_table_recursive` 统一处理这种嵌套，被 `extract_tables`（body 顶层表格）和 `extract_textbox_content` 的 `w:tbl` 分支（文本框内表格）两处复用。
+
+#### 表格嵌套场景
+
+| 场景 | 结构 | 处理方式 |
+| --- | --- | --- |
+| 单元格内嵌套表格 | `w:tbl > w:tr > w:tc > w:tbl` | `_render_table_recursive` 递归渲染为独立 Markdown 块，追加在父表格后（空行分隔），不塞进单元格 |
+| 单元格内嵌套表格再嵌套 | 三层及以上 `w:tbl` | 递归到底，每层嵌套表格各自成为独立 Markdown 块，按递归顺序追加 |
+| 单元格内 w:p + w:tbl 混合 | `w:tc` 同时含段落和嵌套表格 | `w:p` 文本进单元格（`\n` 连接），`w:tbl` 递归为独立块追加在父表格后 |
+| 单元格内 w:sdt / w:customXml 包裹 | `w:tc > w:sdt > w:sdtContent > w:p/w:tbl` | `_iter_block_content` 穿透 `w:sdtContent` / `w:customXml` 递归，按内部实际内容处理 |
+| 单元格内只有嵌套表格无文本 | `w:tc` 只含 `w:tbl` | 单元格文本为空字符串，嵌套表格仍作为独立块追加 |
+
+#### 文本框嵌套场景
+
+| 场景 | 结构 | 处理方式 |
+| --- | --- | --- |
+| 文本框内含表格 | `w:txbxContent > w:tbl` | `extract_textbox_content` 的 `w:tbl` 分支走 `_render_table_recursive`，产出 `("table", markdown)` 块 |
+| 文本框内表格再嵌套表格 | `w:txbxContent > w:tbl > w:tc > w:tbl` | 同上，`_render_table_recursive` 递归到底，嵌套表格作为独立块追加在文本框表格后 |
+| 文本框内表格单元格含文本+嵌套表格 | `w:tbl > w:tc > (w:p + w:tbl)` | 与"表格嵌套场景"一致：文本进单元格，嵌套表格递归为独立块 |
+| 文本框内表格单元格含图片/批注 | `w:tbl > w:tc > w:p > a:blip / commentRangeStart` | 图片/批注由文本框块的 `("image", r_id)` / `("comment", cid)` 处理，锚定到文本框宿主段落 |
+
+#### 为什么嵌套表格不塞进单元格
+
+`format_markdown_table` 的 `escape_markdown_cell` 会把单元格内容里的 `|` 转义为 `\|`、`\n` 转为 `<br>`。如果把嵌套表格的 Markdown 塞进单元格，管道符全被转义，换行变 `<br>`，嵌套表格就变成一行不可读的转义文本。
+
+所以嵌套表格作为**独立 Markdown 块**追加在父表格后面，保持完整的表格结构：
+
+```
+| OuterA | OuterB |
+| --- | --- |
+| OuterC | OuterD |
+
+| InnerX | InnerY |    ← 嵌套表格，独立块，空行分隔
+| --- | --- |
+| InnerZ | InnerW |
+```
+
+#### 与锚点的关系
+
+嵌套表格不产生独立的锚点——它跟随父表格的锚点段落。父表格锚定到某个顶层段落，嵌套表格作为父表格 Markdown 的一部分（`extra_blocks`），一起插到该段落后面。文本框内的嵌套表格同理，跟随文本框的宿主段落锚点。
+
 ### 输出 Document 总览
 
 ```
@@ -813,7 +861,8 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 - `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。
 - 批注锚点是 `commentRangeStart~End` 间的文字区间，跨表格/文本框内的锚点按"最近顶层段落"近似定位（批注块插到该段落后）；锚点文本截断到 50 字。
 - 批注正文按 `w:p` 分段拼接，修订标记（w:ins/w:del）内的文字按 XML 实际内容收集，不做修订状态过滤。
-- 文本框（`w:txbxContent`）按宿主顶层段落归集：表格内文本框锚定到表格前最近段落，锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）；文本框内嵌套表格转 Markdown 并纳入文本框块；文本框内图片/批注由文本框块渲染（图片加 `[图片]` prefix，批注加 `[评论]` prefix），从段落级对应列表中移除避免重复；页眉页脚、脚注尾注、`w:sdt` 包裹内容不支持（与 `doc.paragraphs` 口径一致）。
+- 文本框（`w:txbxContent`）按宿主顶层段落归集：表格内文本框锚定到表格前最近段落，锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）；文本框内嵌套表格经 `_render_table_recursive` 递归渲染为 Markdown 并纳入文本框块（多层嵌套均支持）；文本框内图片/批注由文本框块渲染（图片加 `[图片]` prefix，批注加 `[评论]` prefix），从段落级对应列表中移除避免重复；页眉页脚、脚注尾注、`w:sdt` 包裹内容不支持（与 `doc.paragraphs` 口径一致）。
+- 嵌套表格（表格单元格内的 `w:tbl`）经 `_render_table_recursive` 递归渲染为独立 Markdown 块，追加在父表格后（不塞进单元格避免被 `escape_markdown_cell` 转义）；单元格内 `w:sdt` / `w:customXml` 穿透递归；合并单元格（`w:gridSpan` / `w:vMerge`）按各 `w:tc` 独立渲染，不做合并还原。
 
 
 ## PPTX 数据源

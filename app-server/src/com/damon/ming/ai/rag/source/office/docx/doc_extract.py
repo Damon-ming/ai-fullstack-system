@@ -1,5 +1,5 @@
 # app-server/src/com/damon/ming/ai/rag/source/office/docx/doc_extract.py
-"""DOCX 纯提取：段落/标题、表格、浮动文本框。
+"""DOCX 纯提取：段落/标题、表格（含嵌套表格递归）、浮动文本框。
 
 只做"从 docx 对象 / OOXML 树中取出结构化内容"，不感知分页、锚点归属、
 Document 渲染与 metadata——这些编排职责留在 doc_data_source.py。
@@ -45,6 +45,89 @@ def extract_paragraphs(doc: DocxDocumentType) -> list[tuple[str, int | None]]:
     return results
 
 
+def _iter_block_content(container_element):
+    """迭代容器内的块级内容（w:p 段落、w:tbl 表格），递归穿透 w:sdt / w:customXml。
+
+    Yields:
+        (kind, element) 元组，kind 为 "p" 或 "tbl"。
+    """
+    from docx.oxml.ns import qn
+
+    for child in container_element:
+        if not isinstance(child.tag, str):
+            continue
+        if child.tag == qn("w:p"):
+            yield ("p", child)
+        elif child.tag == qn("w:tbl"):
+            yield ("tbl", child)
+        elif child.tag == qn("w:sdt"):
+            sdt_content = child.find(qn("w:sdtContent"))
+            if sdt_content is not None:
+                yield from _iter_block_content(sdt_content)
+        elif child.tag == qn("w:customXml"):
+            yield from _iter_block_content(child)
+
+
+def _paragraph_text(p_element) -> str:
+    """从 w:p 元素提取文本，处理 w:t / w:tab / w:br / w:cr。"""
+    from docx.oxml.ns import qn
+
+    parts: list[str] = []
+    for node in p_element.iter():
+        if not isinstance(node.tag, str):
+            continue
+        if node.tag == qn("w:t") and node.text:
+            parts.append(node.text)
+        elif node.tag == qn("w:tab"):
+            parts.append("\t")
+        elif node.tag in (qn("w:br"), qn("w:cr")):
+            parts.append("\n")
+    return "".join(parts).strip()
+
+
+def _render_table_recursive(tbl_element) -> str:
+    """将 w:tbl 元素递归渲染为 Markdown，嵌套表格作为独立块追加在父表格后。
+
+    只遍历直接子 w:tr / w:tc，不受嵌套表格干扰。
+    嵌套表格的 Markdown 不塞进单元格（会被 escape_markdown_cell 转义），
+    而是收集到 extra_blocks，在父表格渲染完成后追加。
+    单元格内 w:p 文本用 \\n 连接，嵌套表格不进单元格文本。
+    """
+    from docx.oxml.ns import qn
+
+    rows: list[list[str]] = []
+    extra_blocks: list[str] = []
+
+    for tr in tbl_element:
+        if not (isinstance(tr.tag, str) and tr.tag == qn("w:tr")):
+            continue
+        cells: list[str] = []
+        for tc in tr:
+            if not (isinstance(tc.tag, str) and tc.tag == qn("w:tc")):
+                continue
+            cell_parts: list[str] = []
+            for kind, elem in _iter_block_content(tc):
+                if kind == "p":
+                    text = _paragraph_text(elem)
+                    if text:
+                        cell_parts.append(text)
+                elif kind == "tbl":
+                    nested_md = _render_table_recursive(elem)
+                    if nested_md:
+                        extra_blocks.append(nested_md)
+            cells.append("\n".join(cell_parts) if cell_parts else "")
+        if cells:
+            rows.append(cells)
+
+    if not rows:
+        return ""
+
+    table_md = format_markdown_table(rows[0], rows[1:])
+    if extra_blocks:
+        table_md += "\n\n" + "\n\n".join(extra_blocks)
+    return table_md
+
+
 def extract_tables(doc: DocxDocumentType) -> list[tuple[str, int]]:
     """提取 Word 表格并返回（表格文本, 锚点段落索引）。
 
@@ -52,33 +135,24 @@ def extract_tables(doc: DocxDocumentType) -> list[tuple[str, int]]:
     paragraph_index 是表格前最后一个顶层段落的索引（0-based），
     作为锚点：表格文本插到该段落之后、下一个块级元素之前，
     保持与原文档的顺序一致。文档以表格开头时锚点为 -1。
-    """
 
+    嵌套表格（单元格内的 w:tbl）通过 _render_table_recursive 递归渲染，
+    作为独立 Markdown 块追加在父表格后，不再被 cell.text 压平成纯文本。
+    """
     tables: list[tuple[str, int]] = []
 
     # 遍历 body 直接子元素，记录表格前最近的顶层段落
     body_elements = list(doc.element.body)
 
     current_para_idx = -1  # 当前段落索引（body 直接子 w:p，即顶层段落）
-    table_count = 0  # 已遍历到的表格数，即当前表格在 doc.tables 中的索引
 
     for element in body_elements:
         if element.tag.endswith("}p"):  # w:p 元素
-            # 更新当前段落索引
             current_para_idx += 1
-        elif element.tag.endswith("}tbl"):  # w:tbl 元素
-            table_count_before = table_count
-            table_count += 1
-
-            if table_count_before < len(doc.tables):
-                table = doc.tables[table_count_before]
-                if table and table.rows:
-                    rows: list[list[str]] = [
-                        [cell.text for cell in row.cells] for row in table.rows
-                    ]
-                    if rows:
-                        table_text = format_markdown_table(rows[0], rows[1:])
-                        tables.append((table_text, current_para_idx))
+        elif element.tag.endswith("}tbl"):  # w:tbl 元素（仅顶层，嵌套表格在单元格内）
+            table_text = _render_table_recursive(element)
+            if table_text:
+                tables.append((table_text, current_para_idx))
 
     return tables
 
@@ -97,9 +171,6 @@ def extract_textbox_content(txbx_element) -> list[tuple[str, str | int]]:
     w:t 拼接正文，w:tab→\\t、w:br/w:cr→\\n（与批注解析同规则）。
     """
     from docx.oxml.ns import qn
-    from src.com.damon.ming.ai.rag.source.common.markdown_table import (
-        format_markdown_table,
-    )
 
     blocks: list[tuple[str, str | int]] = []
     for child in txbx_element:
@@ -131,26 +202,10 @@ def extract_textbox_content(txbx_element) -> list[tuple[str, str | int]]:
                 if cid > 0:
                     blocks.append(("comment", cid))
         elif tag == qn("w:tbl"):
-            # 表格 → Markdown
-            rows: list[list[str]] = []
-            for tr in child.findall(qn("w:tr")):
-                cells: list[str] = []
-                for tc in tr.findall(qn("w:tc")):
-                    cell_parts: list[str] = []
-                    for p in tc.findall(qn("w:p")):
-                        for node in p.iter():
-                            node_tag = node.tag if isinstance(node.tag, str) else ""
-                            if node_tag == qn("w:t") and node.text:
-                                cell_parts.append(node.text)
-                            elif node_tag in (qn("w:br"), qn("w:cr")):
-                                cell_parts.append("\n")
-                    cell_text = "".join(cell_parts).strip()
-                    cells.append(cell_text)
-                rows.append(cells)
-            if rows:
-                table_text = format_markdown_table(rows[0], rows[1:])
-                if table_text:
-                    blocks.append(("table", table_text))
+            # 表格 → Markdown（递归处理嵌套表格，与 extract_tables 共用 _render_table_recursive）
+            table_text = _render_table_recursive(child)
+            if table_text:
+                blocks.append(("table", table_text))
     return blocks
 
 
