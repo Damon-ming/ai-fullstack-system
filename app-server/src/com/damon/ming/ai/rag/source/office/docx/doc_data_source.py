@@ -52,6 +52,7 @@ from src.com.damon.ming.ai.rag.source.office.common.options import (
     OfficeExtractOptions,
 )
 from src.com.damon.ming.ai.rag.source.office.docx.doc_extract import (
+    TextboxBlockKind,
     extract_paragraphs,
     extract_tables,
     extract_textboxes,
@@ -100,7 +101,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
     def _render_textbox_block(
         self,
-        txbx_blocks: list[tuple[str, str | int]],
+        txbx_blocks: list[tuple[TextboxBlockKind, str | int]],
         r_id_to_text: dict[str, str],
         r_id_to_path: dict[str, str],
         comment_by_cid: dict[int, OfficeComment],

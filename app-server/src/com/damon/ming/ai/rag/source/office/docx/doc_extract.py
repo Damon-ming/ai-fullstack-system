@@ -9,7 +9,7 @@ Document 渲染与 metadata——这些编排职责留在 doc_data_source.py。
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from src.com.damon.ming.ai.rag.source.common.markdown_table import (
     format_markdown_table,
@@ -17,6 +17,11 @@ from src.com.damon.ming.ai.rag.source.common.markdown_table import (
 
 if TYPE_CHECKING:
     from docx.document import Document as DocxDocumentType
+
+# 文本框内容块类型：text=段落文本、table=Markdown表格、
+# image=a:blip 的 r:embed 关系ID（路径/OCR 由调用方映射）、
+# comment=commentRangeStart 的 w:id（批注内容由调用方映射）
+TextboxBlockKind = Literal["text", "table", "image", "comment"]
 
 # 匹配 Word 内置标题样式的正则：Heading 1 ~ Heading 9
 _HEADING_PATTERN = re.compile(r"^Heading\s+(\d+)$", re.IGNORECASE)
@@ -190,7 +195,9 @@ def _render_table_recursive(
     return table_md
 
 
-def extract_tables(doc: DocxDocumentType, owner_label: str = "归属") -> list[tuple[str, int]]:
+def extract_tables(
+    doc: DocxDocumentType, owner_label: str = "归属"
+) -> list[tuple[str, int]]:
     """提取 Word 表格并返回（表格文本, 锚点段落索引）。
 
     返回列表中的每个元素是 (markdown_table_text, paragraph_index)，
@@ -276,7 +283,7 @@ def _iter_table_cells_with_context(tbl_element):
 
 def extract_textbox_content(
     txbx_element, context: str = "", owner_label: str = "归属"
-) -> list[tuple[str, str | int]]:
+) -> list[tuple[TextboxBlockKind, str | int]]:
     """提取一个 w:txbxContent 内的有序内容块。
 
     遍历 txbxContent 的直接子元素（w:p / w:tbl），按文档顺序产出内容块：
@@ -297,7 +304,7 @@ def extract_textbox_content(
     """
     from docx.oxml.ns import qn
 
-    blocks: list[tuple[str, str | int]] = []
+    blocks: list[tuple[TextboxBlockKind, str | int]] = []
     for child in txbx_element:
         tag = child.tag if isinstance(child.tag, str) else ""
         if tag == qn("w:p"):
@@ -338,7 +345,7 @@ def extract_textboxes(
     body_element,
     owner_label: str = "归属",
 ) -> tuple[
-    dict[int, list[list[tuple[str, str | int]]]],
+    dict[int, list[list[tuple[TextboxBlockKind, str | int]]]],
     set[int],
     set[str],
 ]:
@@ -364,7 +371,7 @@ def extract_textboxes(
     """
     from docx.oxml.ns import qn
 
-    textbox_map: dict[int, list[list[tuple[str, str | int]]]] = {}
+    textbox_map: dict[int, list[list[tuple[TextboxBlockKind, str | int]]]] = {}
     textbox_image_r_ids: set[str] = set()
     textbox_comment_cids: set[int] = set()
     top_idx = -1  # 当前最近的顶层段落索引（body 直接子 w:p）

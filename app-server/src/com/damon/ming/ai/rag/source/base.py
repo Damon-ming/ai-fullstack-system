@@ -9,6 +9,7 @@ LocalDirectoryDataSource 收拢各本地数据源重复的初始化、文件校�
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from llama_index.core import Document
 from src.com.damon.ming.log import pin
@@ -18,12 +19,16 @@ from src.com.damon.ming.security.digest import sha256_file
 IMAGES_DIR_NAME = "images"
 
 
+# 文件加载失败原因：empty=空文件/无有效内容，parse_failed=解析异常
+SourceLoadErrorReason = Literal["empty", "parse_failed"]
+
+
 @dataclass(frozen=True, kw_only=True)
 class SourceLoadError:
     """单个文件加载失败的记录，区分空文件与解析异常。"""
 
     file_path: str
-    reason: str  # "empty" | "parse_failed"
+    reason: SourceLoadErrorReason
     error: str = ""
 
 

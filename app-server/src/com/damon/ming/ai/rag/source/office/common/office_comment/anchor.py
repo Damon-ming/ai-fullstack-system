@@ -9,6 +9,10 @@ pptx_comments / xlsx_comments / docx_comments）；本模块只统一
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Literal
+
+# 批注锚点类型：shape=PPTX 形状名、cell=XLSX "{sheet}!{ref}"、text=DOCX 被批注原文
+CommentAnchorKind = Literal["shape", "cell", "text"]
 
 
 @dataclass(frozen=True)
@@ -19,11 +23,12 @@ class CommentAnchor:
       - pptx: 形状名（如 "正文框"）
       - xlsx: "{sheet}!{cell_ref}"（如 "Sheet1!B2"）
       - docx: "“被批注原文…”"（含引号，已截断）
-    kind 仅作标识："shape" | "cell" | "text"。
+    kind 仅作标识（CommentAnchorKind），当前无消费方分支，预留给
+    前端/调试按锚点类型区分展示；空串表示未标注。
     """
 
     label: str
-    kind: str = ""
+    kind: CommentAnchorKind | Literal[""] = ""
 
 
 @dataclass(frozen=True)

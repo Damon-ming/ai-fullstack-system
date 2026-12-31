@@ -7,6 +7,7 @@
 
 from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
     CommentAnchor,
+    CommentAnchorKind,
     CommentReply,
     OfficeComment,
     append_comment_blocks,
@@ -18,6 +19,7 @@ from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import
 
 __all__ = [
     "CommentAnchor",
+    "CommentAnchorKind",
     "CommentReply",
     "OfficeComment",
     "append_comment_blocks",
