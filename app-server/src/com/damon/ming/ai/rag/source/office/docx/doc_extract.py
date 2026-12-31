@@ -85,42 +85,90 @@ def _paragraph_text(p_element) -> str:
     return "".join(parts).strip()
 
 
-def _render_table_recursive(tbl_element) -> str:
+def _render_table_recursive(tbl_element, context: str = "") -> str:
     """将 w:tbl 元素递归渲染为 Markdown，嵌套表格作为独立块追加在父表格后。
 
     只遍历直接子 w:tr / w:tc，不受嵌套表格干扰。
     嵌套表格的 Markdown 不塞进单元格（会被 escape_markdown_cell 转义），
     而是收集到 extra_blocks，在父表格渲染完成后追加。
     单元格内 w:p 文本用 \\n 连接，嵌套表格不进单元格文本。
+
+    Args:
+        tbl_element: w:tbl OOXML 元素
+        context: 归属上下文（如 "华东·Q1"），非空时给当前表格加"归属"列。
+                 外层表格传 ""（无归属），嵌套表格传累积的行列头链。
     """
     from docx.oxml.ns import qn
 
-    rows: list[list[str]] = []
-    extra_blocks: list[str] = []
-
+    # Pass 1: 收集表格结构，记录每个单元格的文本和嵌套表格
+    table_grid: list[list[dict]] = []  # [{"text": str, "nested_tbls": list}]
     for tr in tbl_element:
         if not (isinstance(tr.tag, str) and tr.tag == qn("w:tr")):
             continue
-        cells: list[str] = []
+        row_cells: list[dict] = []
         for tc in tr:
             if not (isinstance(tc.tag, str) and tc.tag == qn("w:tc")):
                 continue
             cell_parts: list[str] = []
+            nested_tbls: list = []
             for kind, elem in _iter_block_content(tc):
                 if kind == "p":
                     text = _paragraph_text(elem)
                     if text:
                         cell_parts.append(text)
                 elif kind == "tbl":
-                    nested_md = _render_table_recursive(elem)
-                    if nested_md:
-                        extra_blocks.append(nested_md)
-            cells.append("\n".join(cell_parts) if cell_parts else "")
-        if cells:
-            rows.append(cells)
+                    nested_tbls.append(elem)
+            row_cells.append(
+                {
+                    "text": "\n".join(cell_parts) if cell_parts else "",
+                    "nested_tbls": nested_tbls,
+                }
+            )
+        if row_cells:
+            table_grid.append(row_cells)
+
+    if not table_grid:
+        return ""
+
+    # 提取首行文本作为列头（用于计算嵌套表格的列归属）
+    header_texts = [cell["text"] for cell in table_grid[0]]
+
+    # Pass 2: 渲染行，处理嵌套表格（计算归属上下文并递归）
+    rows: list[list[str]] = []
+    extra_blocks: list[str] = []
+    for r_idx, row_cells in enumerate(table_grid):
+        row_texts: list[str] = []
+        for c_idx, cell in enumerate(row_cells):
+            row_texts.append(cell["text"])
+            for nested_tbl in cell["nested_tbls"]:
+                # 计算嵌套表格的归属上下文：累积 context + 行头 + 列头
+                parts: list[str] = []
+                if context:
+                    parts.append(context)
+                # 行头：同行第一列（当前列不是第一列时）
+                if c_idx > 0 and row_cells:
+                    rh = row_cells[0]["text"]
+                    if rh:
+                        parts.append(rh)
+                # 列头：首行同列（当前行不是第一行时）
+                if r_idx > 0 and c_idx < len(header_texts):
+                    ch = header_texts[c_idx]
+                    if ch:
+                        parts.append(ch)
+                nested_context = "·".join(parts)
+                nested_md = _render_table_recursive(nested_tbl, nested_context)
+                if nested_md:
+                    extra_blocks.append(nested_md)
+        rows.append(row_texts)
 
     if not rows:
         return ""
+
+    # 如果有归属上下文，给当前表格加"归属"列
+    if context:
+        rows[0].insert(0, "归属")
+        for i in range(1, len(rows)):
+            rows[i].insert(0, context)
 
     table_md = format_markdown_table(rows[0], rows[1:])
     if extra_blocks:
@@ -157,7 +205,64 @@ def extract_tables(doc: DocxDocumentType) -> list[tuple[str, int]]:
     return tables
 
 
-def extract_textbox_content(txbx_element) -> list[tuple[str, str | int]]:
+def _iter_table_cells_with_context(tbl_element):
+    """迭代表格的单元格，yield (tc_element, context)。
+
+    context 是该单元格的归属上下文（行头·列头），用于传递给单元格内
+    文本框表格的嵌套渲染。行头取同行第一列文本，列头取首行同列文本。
+    首行/首列本身是表头，不产生上下文。
+    """
+    from docx.oxml.ns import qn
+
+    # Pass 1: 收集表格结构
+    rows: list[list[dict]] = []
+    for tr in tbl_element:
+        if not (isinstance(tr.tag, str) and tr.tag == qn("w:tr")):
+            continue
+        cells: list[dict] = []
+        for tc in tr:
+            if not (isinstance(tc.tag, str) and tc.tag == qn("w:tc")):
+                continue
+            text_parts: list[str] = []
+            for kind, elem in _iter_block_content(tc):
+                if kind == "p":
+                    t = _paragraph_text(elem)
+                    if t:
+                        text_parts.append(t)
+            cells.append(
+                {
+                    "element": tc,
+                    "text": "\n".join(text_parts) if text_parts else "",
+                }
+            )
+        if cells:
+            rows.append(cells)
+
+    if not rows:
+        return
+
+    # Pass 2: 计算每个单元格的上下文
+    header_texts = [c["text"] for c in rows[0]]
+    for r_idx, row in enumerate(rows):
+        for c_idx, cell in enumerate(row):
+            parts: list[str] = []
+            # 行头：同行第一列（当前列不是第一列时）
+            if c_idx > 0 and row:
+                rh = row[0]["text"]
+                if rh:
+                    parts.append(rh)
+            # 列头：首行同列（当前行不是第一行时）
+            if r_idx > 0 and c_idx < len(header_texts):
+                ch = header_texts[c_idx]
+                if ch:
+                    parts.append(ch)
+            context = "·".join(parts)
+            yield (cell["element"], context)
+
+
+def extract_textbox_content(
+    txbx_element, context: str = ""
+) -> list[tuple[str, str | int]]:
     """提取一个 w:txbxContent 内的有序内容块。
 
     遍历 txbxContent 的直接子元素（w:p / w:tbl），按文档顺序产出内容块：
@@ -169,6 +274,11 @@ def extract_textbox_content(txbx_element) -> list[tuple[str, str | int]]:
     文本框内图片只记录 r_id，路径与 OCR 文本由调用方从全局图片提取结果映射；
     文本框内批注只记录 cid，批注内容由调用方从全局批注结果映射。
     w:t 拼接正文，w:tab→\\t、w:br/w:cr→\\n（与批注解析同规则）。
+
+    Args:
+        context: 归属上下文（如 "华东·Q1"），文本框在表格单元格里时
+                 由 extract_textboxes 传入，透传给 _render_table_recursive
+                 让文本框内表格也能带归属列。文本框在普通段落里时为 ""。
     """
     from docx.oxml.ns import qn
 
@@ -203,7 +313,7 @@ def extract_textbox_content(txbx_element) -> list[tuple[str, str | int]]:
                     blocks.append(("comment", cid))
         elif tag == qn("w:tbl"):
             # 表格 → Markdown（递归处理嵌套表格，与 extract_tables 共用 _render_table_recursive）
-            table_text = _render_table_recursive(child)
+            table_text = _render_table_recursive(child, context)
             if table_text:
                 blocks.append(("table", table_text))
     return blocks
@@ -247,18 +357,24 @@ def extract_textboxes(
         tag = child.tag if isinstance(child.tag, str) else ""
         if tag == qn("w:p"):
             top_idx += 1
-        elif tag != qn("w:tbl"):
+            # 顶层段落里的文本框：无表格上下文，context=""
+            textboxes_to_process = [(child, "")]
+        elif tag == qn("w:tbl"):
+            # 表格里的文本框：按单元格遍历，传递行列头上下文
+            textboxes_to_process = []
+            for tc_element, cell_context in _iter_table_cells_with_context(child):
+                for txbx in tc_element.iter(qn("w:txbxContent")):
+                    textboxes_to_process.append((txbx, cell_context))
+        else:
             # sectPr / sdt / bookmark 等不含顶层段落，跳过
             # （sdt 内段落与 doc.paragraphs 口径一致地不展开）
             continue
-        # w:p 与 w:tbl 的子树都可能包含文本框；tbl 内文本框锚定到
-        # 表格前最近段落（top_idx 此时即该值，与表格锚点同规则）
         # 同文去重：Word 的浮动文本框以 mc:AlternateContent 双写
         # （Choice 的 wps:txbx + Fallback 的 v:textbox，内容相同），
         # iter 会命中两次，按块列表去重只保留首份。
         seen_block_keys: set[tuple[tuple[str, str | int], ...]] = set()
-        for txbx in child.iter(qn("w:txbxContent")):
-            blocks = extract_textbox_content(txbx)
+        for txbx, txbx_context in textboxes_to_process:
+            blocks = extract_textbox_content(txbx, context=txbx_context)
             if not blocks:
                 continue
             block_key = tuple(blocks)
