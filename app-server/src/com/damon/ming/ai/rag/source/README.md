@@ -1,4 +1,81 @@
-# markdown_table.py —— Markdown 表格归一化工具
+# Source 数据源模块
+
+## 公共流程（所有格式共享）
+
+所有 data source 共享同一套加载骨架、metadata 约定和错误处理模式。格式特有逻辑只在 `_process_single_file` 内部展开。各节流程图中标注 `← 公共流程 §N` 的步骤已在此说明，不再赘述。
+
+### 1. 引擎分发与加载流程
+
+```
+文件（.xxx）
+  │
+  ▼
+DataSourceManager.load_files(file_paths)
+  │  按扩展名分组 → 查引擎表（@register_engine("engine_name") 注册）
+  │  旧版格式（.doc/.ppt/.xls）先经 convert_legacy_office() 转新格式
+  ▼
+LocalXxxDataSource.load_files(file_paths)     ← 继承 LocalDirectoryDataSource
+  │  逐文件调 _process_single_file（同步）
+  ▼
+_process_single_file(file_path) → list[Document]
+  │
+  ▼
+SourceLoadResult { documents: list[Document], errors: [...] }
+```
+
+- **同步实现**：所有 data source 均为纯同步实现，线程编排由上层 `RagChoreographer` 负责（`asyncio.to_thread` / ThreadPoolExecutor），本类不感知线程环境。
+- **引擎注册**：`@register_engine("engine_name")` 装饰器，`DataSourceManager` 按扩展名查表分发。
+
+### 2. SHA256 内容指纹
+
+每个文件处理前先计算 `_get_file_sha256(file_path)`：
+
+- `file_sha256`：文件内容指纹 → 作为 `SOURCE_REF_ID` / `chunk_id` 基底
+- PPTX 额外用作图片落盘路径基底（`get_embedded_image_path` 的 `source_sha256` 参数）
+- 同一文件内容无论路径/名称如何，SHA256 相同 → 去重/幂等
+
+### 3. 基础 metadata 字段
+
+每个 Document 至少携带以下字段，各格式在此基础上追加特有字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `FILE_NAME` | 文件名（`os.path.basename`） |
+| `FILE_PATH` | 文件完整路径 |
+| `FILE_SHA256` | 文件内容指纹（= `_get_file_sha256` 结果） |
+| `SOURCE_REF_ID` | = `file_sha256`，下游 chunk_id / 去重基底 |
+| `PAGE` | 页/批/幻灯片序号（1 起，各格式语义不同，见各节） |
+| `TOTAL_PAGES` | 总页/批/幻灯片数（各格式回填时机不同） |
+
+格式特有字段（`SHEET_NAME` / `SLIDE_INDEX` / `ROW_START` / `ROW_END` / `SECTION_GROUP` / `SOURCE_CONTEXT` / `COMMENT_ANCHORS` / `images` / `LINE_START` 等）见各格式节。
+
+### 4. 空文件处理约定
+
+各格式对"无有效内容"的判断标准不同，但处理模式一致：记 warning 日志 + `return []`，由 base 类记 `reason="empty"`：
+
+| 格式 | 空文件判定 |
+| --- | --- |
+| CSV | `docs` 为空（无数据行） |
+| XLSX | `docs` 为空（无有效 sheet / 全空） |
+| TXT/MD | `text.strip()` 为空 |
+| DOCX | body 无 `w:p` 节点，或无非空段落+无文本框+未启用表格/图片 |
+| PPTX | `prs.slides` 为空，或单页合并后 `full_text.strip()` 为空（`continue` 跳过该页） |
+
+### 5. Vision OCR/VLM 门面
+
+涉及图片的格式（XLSX / DOCX / PPTX）统一通过 `self._office.vision.extract_texts()` 调用 `VisionImageExtractor` 门面：
+
+- PaddleOCR 串行提取图片文字
+- `VisionService.describe_image()` 生成 VLM 描述
+- VLM 失败 → 回退 OCR；OCR 失败 → 返回 `""`
+- 并发封装在 vision 门面内，数据源不感知
+
+### 6. 批注统一模块
+
+三格式（PPTX/XLSX/DOCX）的批注提取已抽到 `office/common/office_comment/`，详见文末「office_comment」节。各格式只负责调用对应函数并把结果插入 Document。
+
+
+## markdown_table.py —— Markdown 表格归一化工具
 
 > 文件位置：`common/markdown_table.py`
 
@@ -21,9 +98,7 @@
 **已知边界**：单元格内 `<` / `>` 不做 HTML 转义。对纯检索/embedding 无影响；若表格文本直接给前端 Markdown 渲染，单元格里的 `<xxx>` 可能被当标签吞掉，必要时需在展示层补一层 HTML 转义。
 
 
-# Source 数据源模块
-
-## CSV 数据源完整流程
+## CSV 数据源
 
 文件：`csv/csv_data_source.py`，引擎名 `"csv"`，扩展名 `.csv`
 
@@ -31,16 +106,15 @@
 CSV 文件
   │
   ▼
-DataSourceManager.load_files(file_paths)
+DataSourceManager.load_files(file_paths)     ← 公共流程 §1
   │  按扩展名分组：.csv → csv 引擎（无旧版格式，无需转换）
   ▼
-LocalCsvDataSource.load_files(file_paths)         
-  │  
+LocalCsvDataSource.load_files(file_paths)
+  │
   ▼
 _process_single_file(file_path)
   │
-  ├─ _get_file_sha256 
-  │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底
+  ├─ _get_file_sha256 → file_sha256            ← 公共流程 §2
   │
   ├─ _iter_csv_chunks(file_path)                    ← 生成器
   │     │
@@ -62,17 +136,14 @@ _process_single_file(file_path)
   │     ├─ _format_as_table(batch_df)               ← 数据提取层
   │     │     ├─ headers = [str(h) for h in df.columns]
   │     │     ├─ rows = [[str(v) ...] for v in df.itertuples(index=False)]
-  │     │     └─ format_markdown_table(headers, rows)  
+  │     │     └─ format_markdown_table(headers, rows)
   │     │           └─ 输出：
   │     │                 | name | age |
   │     │                 | --- | --- |
   │     │                 | 张三 | 30  |
   │     │
   │     └─ Document(text=表格文本, metadata={
-  │            FILE_NAME:      文件名,
-  │            FILE_PATH:      完整路径,
-  │            FILE_SHA256:    内容指纹,
-  │            SOURCE_REF_ID:  = file_sha256,
+  │            FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
   │            PAGE:           page_index + 1,   ← CSV"批"对齐 PDF/MD"页"
   │            ROW_START:      total_rows + 1,   ← 原始行号回溯
   │            ROW_END:        total_rows + len(batch_df),
@@ -80,14 +151,15 @@ _process_single_file(file_path)
   │          })
   │          → 每批一个 Document，共 K 个
   │
-  ├─ 空保护：docs 为空 → warning "空文件"，return []
+  ├─ 空保护：docs 为空 → warning "空文件"，return []   ← 公共流程 §4
   └─ 回填 TOTAL_PAGES = len(docs)
   │
   ▼
-SourceLoadResult { documents: K 个 Document, errors: [...] }
+SourceLoadResult { documents: K 个 Document, errors: [...] }   ← 公共流程 §1
 ```
 
-## XLSX 数据源完整流程
+
+## XLSX 数据源
 
 文件：`office/xlsx/xlsx_data_source.py`（编排）+ `office/xlsx/xlsx_extract.py`（纯函数提取）+ `office/xlsx/xlsx_images.py`（图片提取），引擎名 `"xlsx"`，扩展名 `.xlsx`
 
@@ -95,15 +167,15 @@ SourceLoadResult { documents: K 个 Document, errors: [...] }
 XLSX 文件
   │
   ▼
-DataSourceManager.load_files(file_paths)
+DataSourceManager.load_files(file_paths)     ← 公共流程 §1
   │  按扩展名分组：.xlsx 直接进入 xlsx 引擎；.xls 先 convert_legacy_office() 转 .xlsx
   ▼
-LocalXlsxDataSource.load_files(file_paths)        
-  │  
+LocalXlsxDataSource.load_files(file_paths)
+  │
   ▼
 _process_single_file(file_path)
   │
-  ├─ _get_file_sha256 → file_sha256                ← 内容指纹
+  ├─ _get_file_sha256 → file_sha256                ← 公共流程 §2
   │
   ├─ load_workbook(read_only=True, data_only=True)
   │     ├─ read_only=True  → 流式读取，不整本载入内存
@@ -112,7 +184,7 @@ _process_single_file(file_path)
   ├─ sheet_comments = load_sheet_comments()
   │     │   Excel 有两套独立的批注功能，走两条解析路径，由 sheet rels 分流：
   │     │
-  │     ├─ Note 路径（传统黄色便签，无回复）        
+  │     ├─ Note 路径（传统黄色便签，无回复）
   │     │     ├─ 来源：xl/comments*.xml（sheet rels Type 以 "/comments" 结尾）
   │     │     ├─ 作者：<authors> 内联列表，authorId 0 基索引
   │     │     └─ 锚点：<comment ref="B2"> → 物理行号
@@ -131,7 +203,7 @@ _process_single_file(file_path)
   │     → {sheet_name: {row_num: [OfficeComment, ...]}}，两条路径产出同一结构、
   │       同一标记词，下游不区分；
   │
-  ├─ sheet_images = _extract_sheet_images(file_path, file_sha256)   
+  ├─ sheet_images = _extract_sheet_images(file_path, file_sha256)
   │
   ├─ for sheet_name in workbook.sheetnames          ← 第一层循环：逐 sheet
   │     │
@@ -158,7 +230,7 @@ _process_single_file(file_path)
   │     │     ├─ batch_rows.append(row_cells)
   │     │     │
   │     │     └─ if len(batch_rows) >= batch_rows: ← 攒够一批
-  │     │           flush_batch(row_start, row_end) ← 每攒够一批行，就把“锚点行落在本批区间内”的图片挑走
+  │     │           flush_batch(row_start, row_end) ← 每攒够一批行，就把"锚点行落在本批区间内"的图片挑走
   │     │
   │     ├─ flush_batch(余量)                        ← sheet 结束，处理最后一批
   │     │
@@ -171,10 +243,10 @@ _process_single_file(file_path)
   │     └─
   │
   ├─ workbook.close()（finally 保证）
-  ├─ docs 为空 → warning "空文件/无有效 sheet" → return []
+  ├─ docs 为空 → warning "空文件/无有效 sheet" → return []   ← 公共流程 §4
   │
   ▼
-SourceLoadResult { documents: sheet × batch 个 Document, errors: [...] }
+SourceLoadResult { documents: sheet × batch 个 Document, errors: [...] }   ← 公共流程 §1
 ```
 
 ### flush_batch（闭包，每批触发一次）
@@ -183,7 +255,7 @@ SourceLoadResult { documents: sheet × batch 个 Document, errors: [...] }
 flush_batch(row_start, row_end)
   │
   ├─ if not batch_rows: return
-  ├─ table_text = format_markdown_table()  
+  ├─ table_text = format_markdown_table()
   ├─ 批注行（按物理行号归入本批次）
   │
   ├─ 图片行（按锚定行归入本批次）
@@ -193,7 +265,7 @@ flush_batch(row_start, row_end)
   │
   ├─ text = table_text + 图片行 + 批注行      ← 顺序固定：表格 → 图片 → 批注（批注永远最后）
   ├─ Document(text=text, metadata={
-  │     FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,
+  │     FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
   │     PAGE:           global_page_index + 1,   ← 跨 sheet 连续递增
   │     ROW_START:      row_start,               ← 物理行号（含空行间隔）
   │     ROW_END:        row_end,
@@ -325,7 +397,7 @@ extract_sheet_images()  ← 每文件一次，zip 内按关系链解析（openpy
               跳过：EMF/WMF/SVG 等矢量图及其他格式
         │
   无图片 / 全部跳过 → return {}，不跑 OCR
-  有图片 → self._office.vision.extract_texts()   ← VisionImageExtractor 门面
+  有图片 → self._office.vision.extract_texts()   ← 公共流程 §5
         → {sheet_name: [(anchor_row, image_path, image_text)]}，按锚定行归批
 ```
 
@@ -344,33 +416,32 @@ extract_sheet_images()  ← 每文件一次，zip 内按关系链解析（openpy
 | 统计 | `total_rows` | `total_rows` + `total_sheets` + `total_comments` + `total_images` |
 
 
-# TXT 数据源完整流程
+## TXT 数据源
 
-文件：`text/text_data_source.py`，引擎名 `"text"`，扩展名由 `text.extensions` 配置（Markdown 走独立的 `text/markdown_data_source.py`）。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+文件：`text/text_data_source.py`，引擎名 `"text"`，扩展名由 `text.extensions` 配置（Markdown 走独立的 `text/markdown_data_source.py`）。
 
 ```
 TXT 文件
   │
   ▼
-DataSourceManager.load_files(file_paths)
+DataSourceManager.load_files(file_paths)     ← 公共流程 §1
   │  按扩展名分组：扩展名命中 text.extensions → text 引擎
   ▼
-LocalTextDataSource.load_files(file_paths)         
-  │  
+LocalTextDataSource.load_files(file_paths)
+  │
   ▼
 _process_single_file(file_path)
   │
-  ├─ _get_file_sha256(file_path)
-  │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底
+  ├─ _get_file_sha256 → file_sha256            ← 公共流程 §2
   │
   ├─ _read_text(file_path)
   │     └─ open(file_path, "rb").read()
-  │           → decode_text(data)                  
+  │           → decode_text(data)
   │                UTF-8 → GB18030 顺序尝试
   │                全部失败 → ValueError（冒泡到 load_files → parse_failed）
   │
   ├─ text_stripped = text.strip()
-  │     └─ 为空 → warning "空文件"，return []      ← base 记 reason="empty"
+  │     └─ 为空 → warning "空文件"，return []      ← 公共流程 §4（base 记 reason="empty"）
   │
   ├─ line_start 计算
   │     └─ text[: len(text) - len(text.lstrip())].count("\n") + 1
@@ -378,10 +449,7 @@ _process_single_file(file_path)
   │           用途：Document.text 是 strip 后的，LINE_START 仍指向原文件行号
   │
   └─ Document(text=text_stripped, metadata={
-         FILE_NAME:      file_name,
-         FILE_PATH:      file_path,
-         FILE_SHA256:    file_sha256,
-         SOURCE_REF_ID:  = file_sha256,
+         FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
          PAGE:           1,        ← 固定：TXT 不分页
          TOTAL_PAGES:    1,        ← 固定，无需像 CSV/XLSX 那样回填
          LINE_START:     line_start,
@@ -390,45 +458,41 @@ _process_single_file(file_path)
   └─ return [Document]   ← 每个文件恒为 1 个 Document）
   │
   ▼
-SourceLoadResult { documents: N 个 Document, errors: [...] }
+SourceLoadResult { documents: N 个 Document, errors: [...] }   ← 公共流程 §1
 ```
 
 
-# Markdown 数据源完整流程
+## Markdown 数据源
 
-文件：`text/markdown_data_source.py`，引擎名 `"md"`，扩展名固定 `.md`（`_extensions` 类属性）。纯同步实现，标题层级切章节、`header_path` 生成和 token 切分统一由下游 splitter 负责。
+文件：`text/markdown_data_source.py`，引擎名 `"md"`，扩展名固定 `.md`（`_extensions` 类属性）。标题层级切章节、`header_path` 生成和 token 切分统一由下游 splitter 负责。
 
 ```
 Markdown 文件（.md）
   │
   ▼
-DataSourceManager.load_files(file_paths)
+DataSourceManager.load_files(file_paths)     ← 公共流程 §1
   │  按扩展名分组：.md → md 引擎（无旧版格式，无需转换）
   ▼
-LocalMarkdownDataSource.load_files(file_paths)     
-  │  
+LocalMarkdownDataSource.load_files(file_paths)
+  │
   ▼
 _process_single_file(file_path)
   │
   ├─ file_name = os.path.basename(file_path)
   │
-  ├─ _get_file_sha256(file_path)
-  │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底
+  ├─ _get_file_sha256 → file_sha256            ← 公共流程 §2
   │
   ├─ _read_text(file_path)
   │     └─ open(file_path, "rb").read()
-  │           → decode_text(data)                  
+  │           → decode_text(data)
   │                UTF-8 → GB18030 顺序尝试
   │                全部失败 → ValueError（冒泡到 load_files → parse_failed）
   │
   ├─ text_stripped = text.strip()
-  │     └─ 为空 → warning "空文件"，return []      ← base 记 reason="empty"
+  │     └─ 为空 → warning "空文件"，return []      ← 公共流程 §4（base 记 reason="empty"）
   │
   └─ Document(text=text_stripped, metadata={
-         FILE_NAME:      file_name,
-         FILE_PATH:      file_path,
-         FILE_SHA256:    file_sha256,
-         SOURCE_REF_ID:  = file_sha256,
+         FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
          PAGE:           1,        ← 固定：MD 不分页
          TOTAL_PAGES:    1,        ← 固定，无需回填
        })
@@ -439,7 +503,7 @@ _process_single_file(file_path)
   └─ return [Document]   ← 每个文件恒为 1 个 Document，无预分块
   │
   ▼
-SourceLoadResult { documents: N 个 Document, errors: [...] }
+SourceLoadResult { documents: N 个 Document, errors: [...] }   ← 公共流程 §1
 ```
 
 ### 与 TXT 的核心差异
@@ -451,24 +515,23 @@ SourceLoadResult { documents: N 个 Document, errors: [...] }
 | 其余流程 | 完全一致（解码、strip、空文件、单 Document、metadata） | 同左 |
 
 
-# DOCX 数据源完整流程
+## DOCX 数据源
 
-文件：`office/docx/doc_data_source.py`（编排）+ `office/docx/doc_extract.py`（段落/表格/文本框纯提取），引擎名 `"doc"`，扩展名 `.docx`；旧版 `.doc` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.docx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+文件：`office/docx/doc_data_source.py`（编排）+ `office/docx/doc_extract.py`（段落/表格/文本框纯提取），引擎名 `"doc"`，扩展名 `.docx`；旧版 `.doc` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.docx`，再复用本流程。
 
 ```
 DOCX 文件（.docx）
   │
   ▼
-DataSourceManager.load_files(file_paths)
+DataSourceManager.load_files(file_paths)     ← 公共流程 §1
   │  按扩展名分组：.docx 直接进入 docx 引擎；.doc 先 convert_legacy_office() 转 .docx
   ▼
-LocalDocDataSource.load_files(file_paths)         
-  │  
+LocalDocDataSource.load_files(file_paths)
+  │
   ▼
 _process_single_file(file_path)
   │
-  ├─ _get_file_sha256(file_path)
-  │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底
+  ├─ _get_file_sha256 → file_sha256            ← 公共流程 §2
   │
   ├─ DocxDocument(file_path)                      ← python-docx 打开文档
   │
@@ -499,7 +562,7 @@ _process_single_file(file_path)
   │           textbox_image_r_ids: 文本框内图片的 r_id 集合（从段落级图片中移除避免重复）
   │           textbox_comment_cids: 文本框内批注的 cid 集合（从段落级批注中移除避免重复）
   │
-  ├─ 空文档判断
+  ├─ 空文档判断                            ← 公共流程 §4
   │     ├─ body 没有任何 w:p → warning + return []
   │     └─ 无非空段落 + 无文本框 + 未启用表格/图片 → warning + return []
   │
@@ -518,10 +581,7 @@ _process_single_file(file_path)
   │     ├─ 返回 (img_path, paragraph_index, r_id) 三元组——r_id 供文本框映射 OCR
   │     └─ 图片写入 images/<ext>/<source-dir>/
   │
-  ├─ self._office.vision.extract_texts(...)       ← VisionImageExtractor 门面
-  │     ├─ PaddleOCR 串行提取图片文字
-  │     ├─ VisionService.describe_image() 生成 VLM 描述
-  │     └─ VLM 失败 → 回退 OCR；OCR 失败 → 返回 ""
+  ├─ self._office.vision.extract_texts(...)       ← 公共流程 §5
   │
   ├─ build_page_comments()（docx_comments.py）
   │     └─ 返回 ({段落索引: [OfficeComment]}, 批注总数)；键 -1 = 锚点段落未知
@@ -564,7 +624,7 @@ _process_single_file(file_path)
   │     └─ 空白页 text=""（is_empty_page 仅用于本地统计，不写入 metadata）
   │
   ▼
-SourceLoadResult { documents: 正文页（含内嵌表格/图片/批注）, errors: [...] }
+SourceLoadResult { documents: 正文页（含内嵌表格/图片/批注）, errors: [...] }   ← 公共流程 §1
 ```
 
 ### 批注插入位置与尾随块顺序（include_comments）
@@ -630,7 +690,6 @@ SourceLoadResult { documents: 正文页（含内嵌表格/图片/批注）, erro
 
 第三章 计划
 ```
-
 
 
 文本框自身的规则：Word 的 `mc:AlternateContent` 会把同一文本框以 wps（Choice）+ VML（Fallback）双写，提取时按块列表去重只出一次；表格单元格里的文本框锚定到表格前最近段落，文档以表格开头时锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）。
@@ -757,29 +816,28 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 - 文本框（`w:txbxContent`）按宿主顶层段落归集：表格内文本框锚定到表格前最近段落，锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）；文本框内嵌套表格转 Markdown 并纳入文本框块；文本框内图片/批注由文本框块渲染（图片加 `[图片]` prefix，批注加 `[评论]` prefix），从段落级对应列表中移除避免重复；页眉页脚、脚注尾注、`w:sdt` 包裹内容不支持（与 `doc.paragraphs` 口径一致）。
 
 
-# PPTX 数据源完整流程
+## PPTX 数据源
 
-文件：`office/pptx/pptx_data_source.py`（编排）+ `office/pptx/pptx_extract.py`（形状/表格/图片纯提取），引擎名 `"pptx"`，扩展名 `.pptx`；旧版 `.ppt` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.pptx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+文件：`office/pptx/pptx_data_source.py`（编排）+ `office/pptx/pptx_extract.py`（形状/表格/图片纯提取），引擎名 `"pptx"`，扩展名 `.pptx`；旧版 `.ppt` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.pptx`，再复用本流程。
 
 ```
 PPTX 文件（.pptx）
   │
   ▼
-DataSourceManager.load_files(file_paths)
+DataSourceManager.load_files(file_paths)     ← 公共流程 §1
   │  按扩展名分组：.pptx 直接进入 pptx 引擎；.ppt 先 convert_legacy_office() 转 .pptx
   ▼
-LocalPptxDataSource.load_files(file_paths)       
-  │  
+LocalPptxDataSource.load_files(file_paths)
+  │
   ▼
 _process_single_file(file_path)
   │
-  ├─ _get_file_sha256(file_path)
-  │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底 / 图片路径基底
+  ├─ _get_file_sha256 → file_sha256            ← 公共流程 §2（含图片路径基底）
   │
   ├─ suffix == ".ppt" → warning + return []       ← 直接调用时不解析旧版 .ppt
   │
   ├─ Presentation(file_path)                      ← python-pptx 打开演示文稿
-  │     └─ not prs.slides → warning "空演示文稿" + return []
+  │     └─ not prs.slides → warning "空演示文稿" + return []   ← 公共流程 §4
   │
   ├─ for slide_idx, slide in enumerate(prs.slides)  ← 唯一一层循环：逐幻灯片
   │     │
@@ -795,7 +853,7 @@ _process_single_file(file_path)
   │     ├─ 表格（include_tables）
   │     │     └─ extract_tables_from_shapes(slide.shapes)
   │     │           ├─ shape.has_table → table.rows
-  │     │           │     └─ format_markdown_table() 
+  │     │           │     └─ format_markdown_table()
   │     │           └─ GROUP → 递归
   │     │           → total_tables_count += len(table_texts)
   │     │
@@ -815,10 +873,10 @@ _process_single_file(file_path)
   │     │     + 每个 table_text 直接追加 "\n\n" + tbl
   │     │     + 每个 image_text 直接追加 "\n\n" + img_txt
   │     │     + 每个 comment_line 直接追加 "\n\n" + line
-  │     │     → strip 后仍为空 → continue（该页不产出 Document）
+  │     │     → strip 后仍为空 → continue（该页不产出 Document）   ← 公共流程 §4
   │     │
   │     └─ Document(text=full_text, metadata={
-  │            FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,
+  │            FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
   │            PAGE:           slide_idx + 1,      ← 与幻灯片序号一致（1 起）
   │            SLIDE_INDEX:    slide_idx,          ← 0 起原始序号
   │            SOURCE_CONTEXT: "幻灯片 {slide_idx+1}",
@@ -831,7 +889,7 @@ _process_single_file(file_path)
   └─ return docs
   │
   ▼
-SourceLoadResult { documents: 有效幻灯片数 个 Document, errors: [...] }
+SourceLoadResult { documents: 有效幻灯片数 个 Document, errors: [...] }   ← 公共流程 §1
 ```
 
 ### extract_images_from_slide 子流程
@@ -858,8 +916,7 @@ slide._element.iter(qn("a:blip"))
   │     └─ open(image_path,"wb").write(image_bytes)
   │           → image_paths.append；单图异常只 debug，不中断整页
   │
-  └─ self._office.vision.extract_texts()          ← VisionImageExtractor 门面
-
+  └─ self._office.vision.extract_texts()          ← 公共流程 §5
 ```
 
 ### 批注提取子流程（include_comments）
@@ -929,7 +986,7 @@ slide._element.iter(qn("a:blip"))
 │                              │
 │                              │  image_text         [图片]
 │                              │                    华东区  1.2M  同比+12%（块内 \n 单换行）
-│                              │                    
+│                              │
 │                              │
 │ 批注：Alice 评论"这个数字"      │  comment_lines      [评论] Alice: 这个数字对吗？
 │   ↳ Bob 回复：对，已核对        │                      ↳ Bob（回复Alice）: 对，已核对 Q3 报表
@@ -953,7 +1010,7 @@ slide._element.iter(qn("a:blip"))
 - 术语注意：PPTX 的"备注"（speaker notes，走 `include_notes`）与"批注"（comments，走 `include_comments`）是两套独立机制。PPTX 没有 xlsx 的 Note/Comment 双轨——老版批注即 legacy `comments part`，`.ppt` 经 LibreOffice 转 `.pptx` 后同样走此路径；xlsx 的 Note（黄色便签）是 Excel 特有形态，PPT 无对应物。
 
 
-# office_comment —— Office 批注（comments）统一模块
+## office_comment —— Office 批注（comments）统一模块
 
 目录：`office/common/office_comment/`，三个格式（pptx/xlsx/docx）的批注提取实现 + 共享锚点/输出约定。
 
