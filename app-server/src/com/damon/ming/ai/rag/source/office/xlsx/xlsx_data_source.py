@@ -8,7 +8,9 @@ Excel (XLSX) 数据源 —— 纯同步实现，线程编排由上层 RagChoreog
   - 空单元格自动填充为空字符串
   - 公式结果读取缓存值（openpyxl 的 data_only=True）
 
-可配置项由 DataSourceManager 注入（公共项来自 source.yaml 的 office 节点）：
+可配置项由 DataSourceManager 注入：office 公共项（图片 / 批注 / 各类标记词
+与 vision 服务）打包为 OfficeExtractOptions 经 ``office`` 参数传入，
+对应 source.yaml 的 office 节点：
   - office.include_images / include_comments / comment_context_prefix
     （xlsx 无 include_tables：逐行流式读取后直接渲染为 Markdown 表格，无可开关的表格提取步骤；
       include_comments 一个开关同时覆盖传统 Note 与 Excel 365 线程评论，
@@ -52,10 +54,14 @@ from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdo
 from src.com.damon.ming.ai.rag.source.csv.csv_data_source import section_group_batch
 from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
     OfficeComment,
-    format_comment_line,
+    comment_anchor_labels,
+    format_comment_lines,
 )
 from src.com.damon.ming.ai.rag.source.office.common.office_comment.xlsx_comments import (
     load_sheet_comments,
+)
+from src.com.damon.ming.ai.rag.source.office.common.options import (
+    OfficeExtractOptions,
 )
 from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_images import (
     extract_sheet_images,
@@ -88,34 +94,13 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         folder_path: str,
         batch_rows: int,
         sheet_source_prefix: str,
-        comment_context_prefix: str,
-        comment_reply_prefix: str,
-        image_prefix: str = "",
-        include_comments: bool = False,
-        include_images: bool = False,
-        vision_service=None,
-        vision_pool=None,
+        office: OfficeExtractOptions,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
-        self.vision_service = vision_service
-        self.vision_pool = vision_pool
+        self._office = office
         self._batch_rows = batch_rows
         self._sheet_source_prefix = sheet_source_prefix
-        # 标记词支持空/None，统一归一为 ""
-        self._comment_context_prefix = comment_context_prefix or ""
-        # 回复标记词：空串表示不加标记词（"作者（被回复者）"）
-        self._comment_reply_prefix = comment_reply_prefix or ""
-        # 图片标记词：空串表示不加标记词（直接追加图片文本）
-        self._image_prefix = image_prefix or ""
-        self._include_comments = include_comments
-        self.include_images = include_images
-
-    def _format_image_text(self, text: str) -> str:
-        """图片 OCR/VLM 文本块：有标记词时输出 \"[{prefix}]\\n{text}\"。"""
-        if self._image_prefix:
-            return f"[{self._image_prefix}]\n{text}"
-        return text
 
     @staticmethod
     def _cell_to_text(value: object) -> str:
@@ -147,9 +132,9 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         sheet_comments = load_sheet_comments(
             file_path,
             self.logger,
-            self._comment_context_prefix,
-            include_comments=self._include_comments,
-            reply_prefix=self._comment_reply_prefix,
+            self._office.comment_context_prefix,
+            include_comments=self._office.include_comments,
+            reply_prefix=self._office.comment_reply_prefix,
         )
 
         # 图片按 sheet 预提取 + OCR：{sheet_name: [(anchor_row, path, text)]}
@@ -235,15 +220,9 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                         for row_num in comments_by_row
                         if row_start <= row_num <= row_end
                     )
-                    comment_lines = [
-                        format_comment_line(comment) for comment in batch_comments
-                    ]
+                    comment_lines = format_comment_lines(batch_comments)
                     # 锚点只进 metadata，不进索引文本
-                    comment_anchors = [
-                        comment.anchor.label
-                        for comment in batch_comments
-                        if comment.anchor and comment.anchor.label
-                    ]
+                    comment_anchors = comment_anchor_labels(batch_comments)
                     # 锚定行落在本批行区间内的图片归入本批
                     matched_images: list[tuple[int | None, str, str]] = []
                     remaining_images: list[tuple[int | None, str, str]] = []
@@ -263,7 +242,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     for line in comment_lines:
                         text += f"\n\n{line}"
                     for line in image_lines:
-                        text += f"\n\n{self._format_image_text(line)}"
+                        text += f"\n\n{self._office.format_image_text(line)}"
                     total_comments_count += len(comment_lines)
                     doc = Document(
                         text=text,
@@ -352,7 +331,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                                 ),
                             )[0]
                         if image_text:
-                            image_text = self._format_image_text(image_text)
+                            image_text = self._office.format_image_text(image_text)
                             current_text = target_doc.text_resource.text or ""
                             target_doc.text_resource.text = (
                                 f"{current_text}\n\n{image_text}"
@@ -421,32 +400,24 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         first_doc, first_start, _ = sheet_batches[0]
         last_doc, _, last_end = sheet_batches[-1]
 
-        first_lines: list[str] = []
-        first_anchors: list[str] = []
-        last_lines: list[str] = []
-        last_anchors: list[str] = []
+        first_comments: list[OfficeComment] = []
+        last_comments: list[OfficeComment] = []
 
-        attached = 0
         for row_num in sorted(comments_by_row):
             if row_num in consumed_rows:
                 continue
-            target_lines, target_anchors = (
-                (first_lines, first_anchors)
-                if row_num < first_start
-                else (last_lines, last_anchors)
-            )
-            for comment in comments_by_row[row_num]:
-                target_lines.append(format_comment_line(comment))
-                if comment.anchor and comment.anchor.label:
-                    target_anchors.append(comment.anchor.label)
-                attached += 1
+            target = first_comments if row_num < first_start else last_comments
+            target.extend(comments_by_row[row_num])
 
-        for doc, lines, anchors in (
-            (first_doc, first_lines, first_anchors),
-            (last_doc, last_lines, last_anchors),
+        attached = len(first_comments) + len(last_comments)
+        for doc, comments in (
+            (first_doc, first_comments),
+            (last_doc, last_comments),
         ):
-            if not lines:
+            if not comments:
                 continue
+            lines = format_comment_lines(comments)
+            anchors = comment_anchor_labels(comments)
             current = doc.text_resource.text or ""
             doc.text_resource.text = (
                 f"{current}\n\n" + "\n\n".join(lines) if current else "\n\n".join(lines)
@@ -488,20 +459,21 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
             if header_table:
                 sections.append(header_table)
 
-        comment_lines: list[str] = []
-        comment_anchors: list[str] = []
-        comments_count = 0
-        for row_num in sorted(comments_by_row or {}):
-            for comment in (comments_by_row or {}).get(row_num, []):
-                comment_lines.append(format_comment_line(comment))
-                if comment.anchor and comment.anchor.label:
-                    comment_anchors.append(comment.anchor.label)
-                comments_count += 1
+        orphan_comments = [
+            comment
+            for row_num in sorted(comments_by_row or {})
+            for comment in (comments_by_row or {}).get(row_num, [])
+        ]
+        comment_lines = format_comment_lines(orphan_comments)
+        comment_anchors = comment_anchor_labels(orphan_comments)
+        comments_count = len(orphan_comments)
         sections.extend(comment_lines)
 
         image_paths = [path for _, path, _ in pending_images]
         sections.extend(
-            self._format_image_text(text) for _, _, text in pending_images if text
+            self._office.format_image_text(text)
+            for _, _, text in pending_images
+            if text
         )
 
         if not sections:
@@ -533,7 +505,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         self, file_path: str, file_sha256: str
     ) -> dict[str, list[tuple[int | None, str, str]]]:
         """提取工作表内嵌图片并 OCR，返回 {sheet_name: [(anchor_row, path, text)]}。"""
-        if not self.include_images:
+        if not self._office.include_images:
             return {}
         from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
             extract_image_texts,
@@ -547,7 +519,9 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
             return {}
         try:
             texts = extract_image_texts(
-                all_paths, self.vision_service, self.vision_pool
+                all_paths,
+                self._office.vision_service,
+                self._office.vision_pool,
             )
         except Exception as e:
             self.logger.exception(

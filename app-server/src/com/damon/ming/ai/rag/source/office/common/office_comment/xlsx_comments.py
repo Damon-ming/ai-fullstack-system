@@ -31,21 +31,14 @@ from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import
     OfficeComment,
     format_reply_suffix,
 )
-
-
-def _local_name(el) -> str:
-    """lxml 元素的 localname（不含命名空间）。"""
-    from lxml import etree
-
-    return etree.QName(el).localname
-
-
-def _resolve_part(base_dir: str, target: str) -> str:
-    """rels Target 归一化：绝对路径（"/xl/.."，openpyxl 写法）
-    或相对 base_dir 的路径（"../comments1.xml"，Excel 写法）。"""
-    if target.startswith("/"):
-        return posixpath.normpath(target.lstrip("/"))
-    return posixpath.normpath(posixpath.join(base_dir, target))
+from src.com.damon.ming.ai.rag.source.office.common.ooxml_zip import (
+    iter_relationships,
+    local_name,
+    part_rels_path,
+    resolve_part,
+    workbook_sheet_rids,
+    worksheet_rid_to_part,
+)
 
 
 def _element_text(el) -> str:
@@ -56,13 +49,13 @@ def _element_text(el) -> str:
     """
     parts: list[str] = []
     for node in el.iter():
-        local = _local_name(node)
+        local = local_name(node)
         if local == "text" and node.text:
             parts.append(node.text)
             continue
         if local != "t" or not node.text:
             continue
-        if any(_local_name(a) == "rPh" for a in node.iterancestors()):
+        if any(local_name(a) == "rPh" for a in node.iterancestors()):
             continue
         parts.append(node.text)
     return "".join(parts).strip()
@@ -79,7 +72,7 @@ def _load_persons(zf, names, parse_xml) -> dict[str, str]:
         return {}
     persons: dict[str, str] = {}
     for el in root.iter():
-        if _local_name(el) != "person":
+        if local_name(el) != "person":
             continue
         pid = el.get("id")
         name = el.get("displayName")
@@ -107,7 +100,7 @@ def _collect_threaded_elements(zf, names, parse_xml) -> dict[str, dict]:
             continue
         elements: list[dict] = []
         for el in root.iter():
-            if _local_name(el) != "threadedComment":
+            if local_name(el) != "threadedComment":
                 continue
             elements.append(
                 {
@@ -259,11 +252,11 @@ def _legacy_comments_for_sheet(
     # 内联 authors：authorId 是该列表的 0 基索引
     authors: list[str] = []
     for el in comments_root.iter():
-        if _local_name(el) == "author":
+        if local_name(el) == "author":
             authors.append("".join(el.itertext()).strip())
 
     for el in comments_root.iter():
-        if _local_name(el) != "comment":
+        if local_name(el) != "comment":
             continue
         ref = el.get("ref") or ""
         row_match = re.search(r"(\d+)$", ref)
@@ -324,35 +317,13 @@ def load_sheet_comments(
 
             from src.com.damon.ming.utils.defused_xml import parse_xml
 
-            REL_NS = (
-                "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-            )
             workbook_root = parse_xml(zf.read("xl/workbook.xml"))
-            sheet_rids: dict[str, str] = {}
-            for el in workbook_root.iter():
-                if _local_name(el) != "sheet":
-                    continue
-                name = el.get("name")
-                rid = el.get(f"{{{REL_NS}}}id")
-                if name and rid:
-                    sheet_rids[name] = rid
+            sheet_rids = workbook_sheet_rids(workbook_root)
             if not sheet_rids:
                 return result
 
             # rId → worksheet part path
-            rels_path = "xl/_rels/workbook.xml.rels"
-            if rels_path not in names:
-                return result
-            rid_to_part: dict[str, str] = {}
-            rels_root = parse_xml(zf.read(rels_path))
-            for rel in rels_root.iter():
-                if _local_name(rel) != "Relationship":
-                    continue
-                rel_type = rel.get("Type") or ""
-                target = rel.get("Target") or ""
-                rid = rel.get("Id") or ""
-                if rid and target and rel_type.endswith("/worksheet"):
-                    rid_to_part[rid] = _resolve_part("xl", target)
+            rid_to_part = worksheet_rid_to_part(zf, names, parse_xml)
 
             # threaded 支持需要的全局数据（惰性：无 threaded part 不解析）
             persons: dict[str, str] | None = None
@@ -363,30 +334,22 @@ def load_sheet_comments(
                 if not sheet_part or sheet_part not in names:
                     continue
                 # sheet rels：分拣 comments / threadedComments 两类目标
-                sheet_rels = posixpath.join(
-                    posixpath.dirname(sheet_part),
-                    "_rels",
-                    posixpath.basename(sheet_part) + ".rels",
-                )
+                sheet_rels = part_rels_path(sheet_part)
                 if sheet_rels not in names:
                     continue
                 comments_part = None
                 threaded_part_paths: list[str] = []
                 sheet_rels_root = parse_xml(zf.read(sheet_rels))
-                for rel in sheet_rels_root.iter():
-                    if _local_name(rel) != "Relationship":
-                        continue
-                    rel_type = rel.get("Type") or ""
-                    target = rel.get("Target") or ""
+                for rel_type, target, _rid in iter_relationships(sheet_rels_root):
                     if not target:
                         continue
                     # 注意顺序：先判 threadedComments，避免误吞
                     if rel_type.endswith("/threadedComments"):
                         threaded_part_paths.append(
-                            _resolve_part(posixpath.dirname(sheet_part), target)
+                            resolve_part(posixpath.dirname(sheet_part), target)
                         )
                     elif rel_type.endswith("/comments"):
-                        comments_part = _resolve_part(
+                        comments_part = resolve_part(
                             posixpath.dirname(sheet_part), target
                         )
 

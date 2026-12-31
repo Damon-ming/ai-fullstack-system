@@ -24,6 +24,10 @@ from src.com.damon.ming.ai.rag.source.office.common.legacy_office_converter impo
     LEGACY_OFFICE_EXTENSIONS,
     convert_legacy_office,
 )
+from src.com.damon.ming.ai.rag.source.office.common.options import (
+    OfficeExtractOptions,
+)
+from src.com.damon.ming.ai.rag.source.params import OfficeSourceParams
 from src.com.damon.ming.corpus.file_naming import (
     image_source_directory_name,
     is_user_directory,
@@ -317,6 +321,23 @@ class DataSourceManager:
                 grouped.setdefault(engine, []).append(file_path)
         return grouped
 
+    @staticmethod
+    def _office_options(
+        params: OfficeSourceParams,
+        vision_service,
+        vision_pool,
+    ) -> OfficeExtractOptions:
+        """把 office 公共配置（source.yaml office 节点）+ 视觉服务打包为注入参数。"""
+        return OfficeExtractOptions(
+            include_images=params.include_images,
+            include_comments=params.include_comments,
+            comment_context_prefix=params.comment_context_prefix,
+            comment_reply_prefix=params.comment_reply_prefix,
+            image_prefix=params.image_prefix,
+            vision_service=vision_service,
+            vision_pool=vision_pool,
+        )
+
     def _engine_config(self, engine: str, config: SourceConfig) -> dict:
         """将已加载的不可变配置注入本次调用使用的数据源实例。"""
         vision_service = self._vision_service
@@ -325,13 +346,7 @@ class DataSourceManager:
             "csv": {"batch_rows": config.csv.batch_rows},
             "doc": {
                 "include_tables": config.doc.include_tables,
-                "include_images": config.doc.include_images,
-                "include_comments": config.doc.include_comments,
-                "comment_context_prefix": config.doc.comment_context_prefix,
-                "comment_reply_prefix": config.doc.comment_reply_prefix,
-                "image_prefix": config.doc.image_prefix,
-                "vision_service": vision_service,
-                "vision_pool": vision_pool,
+                "office": self._office_options(config.doc, vision_service, vision_pool),
             },
             "html": {
                 "include_links": config.html.include_links,
@@ -345,13 +360,9 @@ class DataSourceManager:
                 "include_tables": config.pptx.include_tables,
                 "include_notes": config.pptx.include_notes,
                 "notes_prefix": config.pptx.notes_prefix,
-                "include_comments": config.pptx.include_comments,
-                "include_images": config.pptx.include_images,
-                "comment_context_prefix": config.pptx.comment_context_prefix,
-                "comment_reply_prefix": config.pptx.comment_reply_prefix,
-                "image_prefix": config.pptx.image_prefix,
-                "vision_service": vision_service,
-                "vision_pool": vision_pool,
+                "office": self._office_options(
+                    config.pptx, vision_service, vision_pool
+                ),
             },
             "pdf": {
                 "include_images": config.pdf.include_images,
@@ -365,13 +376,9 @@ class DataSourceManager:
             "xlsx": {
                 "batch_rows": config.xlsx.batch_rows,
                 "sheet_source_prefix": config.xlsx.sheet_source_prefix,
-                "comment_context_prefix": config.xlsx.comment_context_prefix,
-                "comment_reply_prefix": config.xlsx.comment_reply_prefix,
-                "image_prefix": config.xlsx.image_prefix,
-                "include_comments": config.xlsx.include_comments,
-                "include_images": config.xlsx.include_images,
-                "vision_service": vision_service,
-                "vision_pool": vision_pool,
+                "office": self._office_options(
+                    config.xlsx, vision_service, vision_pool
+                ),
             },
         }
         return configs.get(engine, {})

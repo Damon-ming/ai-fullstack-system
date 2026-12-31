@@ -7,6 +7,7 @@ pptx_comments / xlsx_comments / docx_comments）；本模块只统一
 "锚点描述 + 输出行格式"，不做提取层抽象。
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 
@@ -99,3 +100,34 @@ def format_comment_line(comment: OfficeComment) -> str:
         suffix = format_reply_suffix(comment.reply_prefix, reply.reply_to)
         lines.append(f"  ↳ {reply.author}{suffix}: {reply.text}")
     return "\n".join(lines)
+
+
+def format_comment_lines(comments: Iterable[OfficeComment]) -> list[str]:
+    """批量渲染批注为文本块列表（每条批注一个块，块间由调用方 \\n\\n 拼接）。"""
+    return [format_comment_line(comment) for comment in comments]
+
+
+def comment_anchor_labels(comments: Iterable[OfficeComment]) -> list[str]:
+    """提取批注锚点 label 列表（无锚点的批注跳过），供 metadata[COMMENT_ANCHORS]。"""
+    return [
+        comment.anchor.label
+        for comment in comments
+        if comment.anchor is not None and comment.anchor.label
+    ]
+
+
+def append_comment_blocks(
+    text: str, comments: Iterable[OfficeComment]
+) -> tuple[str, list[str]]:
+    """把一组批注以 \\n\\n 分段追加到 text 末尾。
+
+    Returns:
+        (追加后的文本, 锚点 label 列表)；批注为空时原样返回 (text, [])。
+    """
+    comment_list = list(comments)
+    lines = format_comment_lines(comment_list)
+    if not lines:
+        return text, []
+    block = "\n\n".join(lines)
+    new_text = f"{text}\n\n{block}" if text else block
+    return new_text, comment_anchor_labels(comment_list)

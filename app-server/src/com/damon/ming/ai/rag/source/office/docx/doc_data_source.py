@@ -10,7 +10,9 @@ DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - 表格提取：将 Word 表格格式化为 Markdown 表格
   - 可配置：是否包含表格、是否提取内嵌图片
 
-可配置项由 DataSourceManager 注入（图片 / 批注公共项来自 source.yaml 的 office 节点）：
+可配置项由 DataSourceManager 注入：office 公共项（图片 / 批注 / 各类标记词
+与 vision 服务）打包为 OfficeExtractOptions 经 ``office`` 参数传入，
+对应 source.yaml 的 office 节点：
   - doc.include_tables: 是否提取表格为 Markdown 表格
   - office.include_images: 是否提取内嵌图片并 OCR
   - office.include_comments: 是否提取批注（comments）并锚定到文字区间
@@ -25,7 +27,6 @@ from __future__ import annotations
 
 import os
 import re
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from llama_index.core import Document
@@ -50,7 +51,11 @@ from src.com.damon.ming.ai.rag.source.base import (
 from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
 from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
     OfficeComment,
-    format_comment_line,
+    comment_anchor_labels,
+    format_comment_lines,
+)
+from src.com.damon.ming.ai.rag.source.office.common.options import (
+    OfficeExtractOptions,
 )
 
 # 匹配 Word 内置标题样式的正则：Heading 1 ~ Heading 9
@@ -80,34 +85,13 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self,
         folder_path: str,
         include_tables: bool,
-        comment_reply_prefix: str,
-        include_images: bool = False,
-        include_comments: bool = False,
-        comment_context_prefix: str = "",
-        image_prefix: str = "",
-        vision_service=None,
-        vision_pool=None,
+        office: OfficeExtractOptions,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
-        self.include_images = include_images
-        self.vision_service = vision_service
-        self.vision_pool = vision_pool
+        self._office = office
 
         self._include_tables = include_tables
-        self._include_comments = include_comments
-        # 标记词支持空/None，统一归一为 ""
-        self._comment_context_prefix = comment_context_prefix or ""
-        # 回复标记词：空串表示不加标记词（"作者（被回复者）"）
-        self._comment_reply_prefix = comment_reply_prefix or ""
-        # 图片标记词：空串表示不加标记词（直接追加图片文本）
-        self._image_prefix = image_prefix or ""
-
-    def _format_image_text(self, text: str) -> str:
-        """图片 OCR/VLM 文本块：有标记词时输出 "[{prefix}]\n{text}"。"""
-        if self._image_prefix:
-            return f"[{self._image_prefix}]\n{text}"
-        return text
 
     def _extract_paragraphs(
         self, doc: DocxDocumentType
@@ -174,16 +158,11 @@ class LocalDocDataSource(LocalDirectoryDataSource):
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 DOCX 文件"""
         file_name = os.path.basename(file_path)
-        suffix = Path(file_path).suffix.lower()
 
         file_sha256 = self._get_file_sha256(file_path)
 
-        if suffix == ".doc":
-            self.logger.warning(
-                f"[DocDataSource] 跳过旧版 .doc 文件（请先转为 .docx）: {file_name}"
-            )
-            return []
-
+        # .doc 不会到达这里：_extensions 只含 .docx，旧版 .doc 由
+        # DataSourceManager 经 legacy_office_converter 转成 .docx 后再解析
         from docx import Document as DocxDocument
 
         doc = DocxDocument(file_path)
@@ -202,7 +181,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # 检查文档是否有内容
         if (
             not any(text for text, _ in paragraphs)
-            and not self.include_images
+            and not self._office.include_images
             and not self._include_tables
         ):
             self.logger.warning(f"[DocDataSource] 空文档: {file_name}")
@@ -238,7 +217,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # 锚点描述进 metadata[COMMENT_ANCHORS]。
         para_comments: dict[int, list[OfficeComment]] = {}
         total_comments_count = 0
-        if self._include_comments:
+        if self._office.include_comments:
             from src.com.damon.ming.ai.rag.source.office.common.office_comment.docx_comments import (
                 build_page_comments,
             )
@@ -246,8 +225,8 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             para_comments, total_comments_count = build_page_comments(
                 doc,
                 body_element,
-                self._comment_context_prefix,
-                reply_prefix=self._comment_reply_prefix,
+                self._office.comment_context_prefix,
+                reply_prefix=self._office.comment_reply_prefix,
             )
 
         # 按 page break 分组段落（保留全局段落索引，供批注定位）
@@ -289,7 +268,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # 锚点段落未知（-1）的回退第 1 页末尾。
         image_texts: list[str] = []
         para_images: dict[int, list[tuple[str, str]]] = {}
-        if self.include_images:
+        if self._office.include_images:
             from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
                 extract_image_texts,
                 extract_images_from_docx,
@@ -300,8 +279,8 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             )
             image_text_results = extract_image_texts(
                 [img_path for img_path, _ in docx_images],
-                self.vision_service,
-                self.vision_pool,
+                self._office.vision_service,
+                self._office.vision_pool,
             )
 
             for (img_path, paragraph_index), img_text in zip(
@@ -352,33 +331,34 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 # 图片 OCR 文本插到锚点段落正后方（与批注同规则，\n\n 分段）
                 for img_text, img_path in para_images.get(pidx, []):
                     flush_paragraphs()
-                    segments.append(self._format_image_text(img_text))
+                    segments.append(self._office.format_image_text(img_text))
                     page_image_list.append(img_path)
                 # 表格按文档顺序插到锚点段落之后（批注之前，批注永远最后）
                 for tbl_text in para_tables.get(pidx, []):
                     flush_paragraphs()
                     segments.append(tbl_text)
                     page_table_count += 1
-                for comment in para_comments.get(pidx, []):
+                # 批注块插到锚点段落正后方（每条批注一个 \n\n 分段）
+                pidx_comments = para_comments.get(pidx, [])
+                if pidx_comments:
                     flush_paragraphs()
-                    segments.append(format_comment_line(comment))
-                    page_comment_list.append(comment)
+                    segments.extend(format_comment_lines(pidx_comments))
+                    page_comment_list.extend(pidx_comments)
 
             flush_paragraphs()
 
             # 锚点段落未知（-1）的批注/图片回退到第 1 页末尾
             if page_no == 1:
-                for comment in para_comments.get(-1, []):
-                    segments.append(format_comment_line(comment))
-                    page_comment_list.append(comment)
+                fallback_comments = para_comments.get(-1, [])
+                if fallback_comments:
+                    segments.extend(format_comment_lines(fallback_comments))
+                    page_comment_list.extend(fallback_comments)
                 for img_text, img_path in para_images.get(-1, []):
-                    segments.append(self._format_image_text(img_text))
+                    segments.append(self._office.format_image_text(img_text))
                     page_image_list.append(img_path)
 
             page_text = "\n\n".join(seg for seg in segments if seg.strip())
-            comment_anchors = [
-                c.anchor.label for c in page_comment_list if c.anchor and c.anchor.label
-            ]
+            comment_anchors = comment_anchor_labels(page_comment_list)
 
             # 空白页也生成文档，标记为空白。
             # 判断基于段落原始文本：仅含空标题（如 "# "）的页面同样视为空白，

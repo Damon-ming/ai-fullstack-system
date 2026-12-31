@@ -9,7 +9,9 @@ PPTX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - 表格提取：Word/PPT 内嵌表格格式化为 Markdown 表格
   - 图片提取：幻灯片内嵌图片 OCR 后追加到当页文本
 
-可配置项由 DataSourceManager 注入（图片 / 批注公共项来自 source.yaml 的 office 节点）：
+可配置项由 DataSourceManager 注入：office 公共项（图片 / 批注 / 各类标记词
+与 vision 服务）打包为 OfficeExtractOptions 经 ``office`` 参数传入，
+对应 source.yaml 的 office 节点：
   - pptx.include_tables: 是否提取表格
   - pptx.include_notes: 是否提取演讲者备注
   - pptx.notes_prefix: 备注输出标记词（空串不加标记）
@@ -23,7 +25,6 @@ page 语义：每张幻灯片 = 一"页"，page_index 按幻灯片顺序递增�
 """
 
 import os
-from pathlib import Path
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.metadata_keys import (
@@ -44,6 +45,13 @@ from src.com.damon.ming.ai.rag.source.base import (
     LocalDirectoryDataSource,
 )
 from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
+    OfficeComment,
+    append_comment_blocks,
+)
+from src.com.damon.ming.ai.rag.source.office.common.options import (
+    OfficeExtractOptions,
+)
 
 # 可 OCR 的图片 content_type 到扩展名映射；其他嵌入对象（音视频、矢量图等）跳过
 _IMAGE_CONTENT_TYPE_EXTENSIONS = {
@@ -79,6 +87,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
     )
     _summary_fields = (
         ("total_pages", "总页数"),
+        ("total_tables", "总表格"),
         ("total_notes", "总备注"),
         ("total_comments", "总批注"),
     )
@@ -88,33 +97,17 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         folder_path: str,
         include_tables: bool,
         include_notes: bool,
-        include_comments: bool,
-        include_images: bool,
-        comment_reply_prefix: str,
-        comment_context_prefix: str = "",
-        notes_prefix: str = "",
-        image_prefix: str = "",
-        # todo 看下要不要包一起
-        vision_service=None,
-        vision_pool=None,
+        notes_prefix: str,
+        office: OfficeExtractOptions,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
-        self.vision_service = vision_service
-        self.vision_pool = vision_pool
+        self._office = office
 
         self._include_tables = include_tables
         self._include_notes = include_notes
-        self._include_comments = include_comments
-        # 标记词支持空/None，统一归一为 ""
-        self._comment_context_prefix = comment_context_prefix or ""
-        # 回复标记词：空串表示不加标记词（"作者（被回复者）"）
-        self._comment_reply_prefix = comment_reply_prefix or ""
         # 备注标记词：空串表示不加标记词（直接追加备注文本）
         self._notes_prefix = notes_prefix or ""
-        # 图片标记词：空串表示不加标记词（直接追加图片文本）
-        self._image_prefix = image_prefix or ""
-        self.include_images = include_images
 
     @staticmethod
     def _extract_text_from_shapes(shapes) -> list[str]:
@@ -248,8 +241,8 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 text
                 for text in extract_image_texts(
                     image_paths,
-                    self.vision_service,
-                    self.vision_pool,
+                    self._office.vision_service,
+                    self._office.vision_pool,
                 )
                 if text
             ]
@@ -264,16 +257,11 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 PPTX 文件"""
         file_name = os.path.basename(file_path)
-        suffix = Path(file_path).suffix.lower()
 
         file_sha256 = self._get_file_sha256(file_path)
 
-        if suffix in (".ppt",):
-            self.logger.warning(
-                f"[PptxDataSource] 跳过旧版 .ppt 文件（请先转为 .pptx）: {file_name}"
-            )
-            return []
-
+        # .ppt 不会到达这里：_extensions 只含 .pptx，旧版 .ppt 由
+        # DataSourceManager 经 legacy_office_converter 转成 .pptx 后再解析
         from pptx import Presentation
 
         prs = Presentation(file_path)
@@ -313,7 +301,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
             # 提取图片 + OCR
             image_texts: list[str] = []
             all_image_paths: list[str] = []
-            if self.include_images:
+            if self._office.include_images:
                 image_texts, all_image_paths = self._extract_images_from_slide(
                     slide,
                     self._images_dir,
@@ -323,12 +311,8 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 )
 
             # 提取批注（作者表每文件只解析一次）；正文行进 text，锚点进 metadata
-            comment_lines: list[str] = []
-            comment_anchors: list[str] = []
-            if self._include_comments:
-                from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
-                    format_comment_line,
-                )
+            slide_comments: list[OfficeComment] = []
+            if self._office.include_comments:
                 from src.com.damon.ming.ai.rag.source.office.common.office_comment.pptx_comments import (
                     collect_slide_comments,
                     load_comment_authors,
@@ -343,17 +327,11 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                     slide,
                     comment_authors,
                     self.logger,
-                    self._comment_context_prefix,
-                    reply_prefix=self._comment_reply_prefix,
+                    self._office.comment_context_prefix,
+                    reply_prefix=self._office.comment_reply_prefix,
                     persons=comment_persons,
                 )
-                comment_lines = [format_comment_line(c) for c in slide_comments]
-                comment_anchors = [
-                    c.anchor.label
-                    for c in slide_comments
-                    if c.anchor and c.anchor.label
-                ]
-                total_comments_count += len(comment_lines)
+                total_comments_count += len(slide_comments)
 
             # 合并页面文本
             full_text = slide_text
@@ -365,11 +343,10 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
             for tbl in table_texts:
                 full_text += f"\n\n{tbl}"
             for img_txt in image_texts:
-                if self._image_prefix:
-                    img_txt = f"[{self._image_prefix}]\n{img_txt}"
-                full_text += f"\n\n{img_txt}"
-            for line in comment_lines:
-                full_text += f"\n\n{line}"
+                full_text += f"\n\n{self._office.format_image_text(img_txt)}"
+            full_text, comment_anchors = append_comment_blocks(
+                full_text, slide_comments
+            )
 
             full_text = full_text.strip()
             if not full_text:

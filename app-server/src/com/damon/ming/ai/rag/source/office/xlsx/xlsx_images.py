@@ -2,7 +2,8 @@
 """XLSX 内嵌图片提取：drawing part 解析，锚定到单元格行。
 
 openpyxl read_only 模式不加载图片，且本数据源要求流式读取不能换模式，
-因此直接读 zip 内 part（与 xlsx_comments.py 同一思路）：
+因此直接读 zip 内 part（rels 解析与 xlsx_comments.py 共用
+common/ooxml_zip.py）：
 
   sheet → xl/worksheets/_rels/sheetN.xml.rels 中 Type 以 "/drawing" 结尾
         → xl/drawings/drawingN.xml（twoCellAnchor/oneCellAnchor/absoluteAnchor）
@@ -19,9 +20,13 @@ import zipfile
 from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     get_embedded_image_path,
 )
-from src.com.damon.ming.ai.rag.source.office.common.office_comment.xlsx_comments import (
-    _local_name,
-    _resolve_part,
+from src.com.damon.ming.ai.rag.source.office.common.ooxml_zip import (
+    iter_relationships,
+    local_name,
+    part_rels_path,
+    resolve_part,
+    workbook_sheet_rids,
+    worksheet_rid_to_part,
 )
 
 # 可 OCR 的图片扩展名（小写，不带点）；EMF/WMF/SVG 等矢量图跳过
@@ -44,63 +49,17 @@ _BLIP_EMBED_ATTR = (
 _ANCHOR_LOCAL_NAMES = {"twoCellAnchor", "oneCellAnchor", "absoluteAnchor"}
 
 
-def _sheet_rids(workbook_root) -> dict[str, str]:
-    """workbook.xml → {sheet_name: rId}（保持 workbook 中的 sheet 顺序）。"""
-    rel_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-    sheet_rids: dict[str, str] = {}
-    for el in workbook_root.iter():
-        if _local_name(el) != "sheet":
-            continue
-        name = el.get("name")
-        rid = el.get(f"{{{rel_ns}}}id")
-        if name and rid:
-            sheet_rids[name] = rid
-    return sheet_rids
-
-
-def _rid_to_part(zf, names, parse_xml) -> dict[str, str]:
-    """xl/_rels/workbook.xml.rels → {rId: worksheet part path}。"""
-    rels_path = "xl/_rels/workbook.xml.rels"
-    if rels_path not in names:
-        return {}
-    rid_to_part: dict[str, str] = {}
-    rels_root = parse_xml(zf.read(rels_path))
-    for rel in rels_root.iter():
-        if _local_name(rel) != "Relationship":
-            continue
-        rel_type = rel.get("Type") or ""
-        target = rel.get("Target") or ""
-        rid = rel.get("Id") or ""
-        if rid and target and rel_type.endswith("/worksheet"):
-            rid_to_part[rid] = _resolve_part("xl", target)
-    return rid_to_part
-
-
-def _part_rels_path(part_path: str) -> str:
-    """part 的 .rels 路径，如 xl/drawings/drawing1.xml → xl/drawings/_rels/drawing1.xml.rels。"""
-    return posixpath.join(
-        posixpath.dirname(part_path),
-        "_rels",
-        posixpath.basename(part_path) + ".rels",
-    )
-
-
 def _image_rels(zf, names, parse_xml, drawing_part: str) -> dict[str, str]:
     """drawing part 的 rels → {rId: media part path}（仅图片关系）。"""
-    rels_path = _part_rels_path(drawing_part)
+    rels_path = part_rels_path(drawing_part)
     if rels_path not in names:
         return {}
     rels: dict[str, str] = {}
     base_dir = posixpath.dirname(drawing_part)
     rels_root = parse_xml(zf.read(rels_path))
-    for rel in rels_root.iter():
-        if _local_name(rel) != "Relationship":
-            continue
-        rel_type = rel.get("Type") or ""
-        target = rel.get("Target") or ""
-        rid = rel.get("Id") or ""
+    for rel_type, target, rid in iter_relationships(rels_root):
         if rid and target and rel_type.endswith("/image"):
-            rels[rid] = _resolve_part(base_dir, target)
+            rels[rid] = resolve_part(base_dir, target)
     return rels
 
 
@@ -114,14 +73,14 @@ def _anchor_entries(
     """
     entries: list[tuple[int | None, str]] = []
     for el in drawing_root.iter():
-        if _local_name(el) not in _ANCHOR_LOCAL_NAMES:
+        if local_name(el) not in _ANCHOR_LOCAL_NAMES:
             continue
         anchor_row: int | None = None
         for child in el:
-            if _local_name(child) != "from":
+            if local_name(child) != "from":
                 continue
             for marker in child:
-                if _local_name(marker) == "row" and marker.text:
+                if local_name(marker) == "row" and marker.text:
                     try:
                         anchor_row = int(marker.text.strip()) + 1
                     except ValueError:
@@ -129,7 +88,7 @@ def _anchor_entries(
                     break
             break
         for node in el.iter():
-            if _local_name(node) != "blip":
+            if local_name(node) != "blip":
                 continue
             rid = node.get(_BLIP_EMBED_ATTR)
             media_part = image_rels_map.get(rid or "")
@@ -157,10 +116,10 @@ def extract_sheet_images(
 
             from src.com.damon.ming.utils.defused_xml import parse_xml
 
-            sheet_rids = _sheet_rids(parse_xml(zf.read("xl/workbook.xml")))
+            sheet_rids = workbook_sheet_rids(parse_xml(zf.read("xl/workbook.xml")))
             if not sheet_rids:
                 return result
-            rid_to_part = _rid_to_part(zf, names, parse_xml)
+            rid_to_part = worksheet_rid_to_part(zf, names, parse_xml)
 
             seen_media: set[str] = set()
             for sheet_index, (sheet_name, rid) in enumerate(sheet_rids.items()):
@@ -169,19 +128,15 @@ def extract_sheet_images(
                     continue
 
                 # sheet rels 中 Type 以 "/drawing" 结尾的关系 → drawing part
-                sheet_rels = _part_rels_path(sheet_part)
+                sheet_rels = part_rels_path(sheet_part)
                 if sheet_rels not in names:
                     continue
                 drawing_parts: list[str] = []
                 base_dir = posixpath.dirname(sheet_part)
                 sheet_rels_root = parse_xml(zf.read(sheet_rels))
-                for rel in sheet_rels_root.iter():
-                    if _local_name(rel) != "Relationship":
-                        continue
-                    rel_type = rel.get("Type") or ""
-                    target = rel.get("Target") or ""
+                for rel_type, target, _rid in iter_relationships(sheet_rels_root):
                     if target and rel_type.endswith("/drawing"):
-                        drawing_parts.append(_resolve_part(base_dir, target))
+                        drawing_parts.append(resolve_part(base_dir, target))
                 if not drawing_parts:
                     continue
 
