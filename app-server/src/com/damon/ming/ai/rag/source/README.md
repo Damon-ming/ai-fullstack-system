@@ -326,7 +326,7 @@ extract_sheet_images()  ← 每文件一次，zip 内按关系链解析（openpy
               跳过：EMF/WMF/SVG 等矢量图及其他格式
         │
   无图片 / 全部跳过 → return {}，不跑 OCR
-  有图片 → extract_image_texts()
+  有图片 → self._office.vision.extract_texts()   ← VisionImageExtractor 门面
         → {sheet_name: [(anchor_row, image_path, image_text)]}，按锚定行归批
 ```
 
@@ -471,8 +471,6 @@ _process_single_file(file_path)
   ├─ _get_file_sha256(file_path)
   │     └─ file_sha256：内容指纹 → SOURCE_REF_ID / chunk_id 基底
   │
-  ├─ suffix == ".doc" → warning + return []       ← 直接调用时不解析旧版 .doc
-  │
   ├─ DocxDocument(file_path)                      ← python-docx 打开文档
   │
   ├─ body_element.iter()
@@ -486,9 +484,17 @@ _process_single_file(file_path)
   │     └─ [(text.strip(), heading_level)]
   │           style.name 匹配 Heading 1~9 → 1~9；普通段落 → None
   │
+  ├─ _extract_textboxes(body_element)               ← 浮动文本框（doc.paragraphs 不含）
+  │     ├─ 遍历 body 直接子元素（w:p / w:tbl），找 w:txbxContent
+  │     ├─ 文本框在段落 run 里 → 锚定该顶层段落；在表格单元格里 → 锚定表格前最近段落
+  │     ├─ 锚点 -1（文档以表格开头）→ 回退第 1 页末尾（与批注/图片同规则）
+  │     ├─ w:t 拼接 + w:tab/w:br/w:cr 转义；文本框内标题样式不解析，按普通文本
+  │     └─ mc:AlternateContent 双写（wps:txbx + v:textbox 同文两份）→ 按文本去重只留一份
+  │           → {宿主段落索引: [文本框文本, ...]}
+  │
   ├─ 空文档判断
   │     ├─ body 没有任何 w:p → warning + return []
-  │     └─ 无非空段落 + 未启用表格/图片 → warning + return []
+  │     └─ 无非空段落 + 无文本框 + 未启用表格/图片 → warning + return []
   │
   ├─ 按 page_break_indices 分组 paragraphs
   │     └─ 遇到分页符段落 → 当前页结束；无分页符 → 整篇作为 1 页
@@ -504,9 +510,9 @@ _process_single_file(file_path)
   │     ├─ 遍历段落 a:blip，通过 relationship 找 image_part
   │     └─ 图片写入 images/<ext>/<source-dir>/
   │
-  ├─ extract_image_texts(...)
+  ├─ self._office.vision.extract_texts(...)       ← VisionImageExtractor 门面
   │     ├─ PaddleOCR 串行提取图片文字
-  │     ├─ vision_service.describe_image() 生成 VLM 描述（可选并发）
+  │     ├─ VisionService.describe_image() 生成 VLM 描述
   │     └─ VLM 失败 → 回退 OCR；OCR 失败 → 返回 ""
   │
   ├─ build_page_comments()（docx_comments.py）
@@ -534,13 +540,15 @@ _process_single_file(file_path)
   ├─ 每个物理页生成正文 Document（含空白页）
   │     ├─ 标题转 Markdown：# 到 ######（Heading 7~9 截断为 6）
   │     ├─ 块级元素按文档顺序产出：段落 / 表格交替；
-  │     │     每个段落的尾随块顺序固定为 段落 → 图片 → 表格 → 批注
-  │     │     （批注永远最后——它是注释不是内容）
+  │     │     每个段落的尾随块顺序固定为 段落 → 文本框 → 图片 → 表格 → 批注
+  │     │     （文本框是正文内容排最前；批注永远最后——它是注释不是内容）
+  │     ├─ 文本框文本插到宿主段落正后方（\n\n 独立块，先于图片/表格/批注）；
+  │     │     锚点 -1 → 第 1 页末尾
   │     ├─ 图片 OCR/VLM 文本插到锚点段落正后方（\n\n 独立块）；
   │     │     页 metadata["images"] 记录本页图片落盘路径
   │     ├─ 表格文本插到锚点段落之后；锚点 -1（文档首段之前）→ 第 1 页开头
   │     ├─ 批注块插到锚点段落正后方；锚点段落未知（-1）→ 第 1 页末尾
-  │     ├─ 仅含批注/图片/表格的页面不算空白
+  │     ├─ 仅含批注/图片/表格/文本框的页面不算空白
   │     ├─ PAGE = 物理页号，TOTAL_PAGES = len(pages)
   │     └─ 空白页 text=""（is_empty_page 仅用于本地统计，不写入 metadata）
   │
@@ -566,21 +574,28 @@ SourceLoadResult { documents: 正文页（含内嵌表格/图片/批注）, erro
 
 即批注块位于**锚点段落（第②段）之后、第③段之前**——不是页尾，也不是标题/章节末尾。同一段落有多条批注时按 comment id 顺序依次跟在该段后；批注块与前后正文均以空行分隔，和页尾追加时代的分块方式一致。
 
-**图片示例**：文档同一页有 3 个段落，第 2 段里嵌了一张图（ drawing 锚在该段的 `w:r` 中），Alice 的批注也圈在第 2 段：
+**图片示例**：文档同一页有 3 个段落，第 2 段里嵌了一张图（drawing 锚在该段的 `w:r` 中）、旁边浮动着一个文本框（`w:txbxContent` 同锚该段），Alice 的批注也圈在第 2 段——一段同时挂三类尾随块：
 
 ```
 源文档（3 个段落）                    Document.text（按出现顺序）
 ─────────────────────               ─────────────────────────
 ① 第一章 概述                          第一章 概述
-② 看下面这张流程图[图]。         ← 图片锚点   看下面这张流程图[图]。
-   （图：销售→审核→发货流程图）                        销售 → 审核 → 发货 → 仓库
-③ 第三章 计划                                    
+② 看下面这张流程图，            ← 同一锚点段落   看下面这张流程图，
+   注意事项见右侧文本框。              （图+文本框+批注）   注意事项见右侧文本框。
+   ┌─ 浮动文本框 ─────────┐                        请于 12 月 31 日前提交。
+   │ 请于 12 月 31 日前提交。│                        逾期按合同第 8 条处理。
+   │ 逾期按合同第 8 条处理。│
+   └──────────────────────┘
+   （图：销售→审核→发货流程图）                        [图片] 销售 → 审核 → 发货 → 仓库
+③ 第三章 计划
                                                       [评论] Alice: 流程图漏了退货分支
-                                                      
+
                                                    第三章 计划
 ```
 
-即同一锚点段落的尾随块顺序为**图片 OCR 块 → 表格 → 批注块**（本例无表格，故为图片 → 批注），均以 `\n\n` 分隔；图片块没有标记词（OCR/VLM 原文直接进 text），表格是 Markdown 表格文本，批注块带 `[评论]` 标记。页 metadata：`"images": ["images/png/…/doc_img1.png"]`，批注锚点照常进 `COMMENT_ANCHORS`。
+即同一锚点段落的尾随块顺序为**文本框 → 图片 OCR 块 → 表格 → 批注块**（本例无表格，故为文本框 → 图片 → 批注），均以 `\n\n` 分隔。排序逻辑：文本框是正文内容排最前，图片/表格是附件居中，批注永远最后（它是注释不是内容）。图片OCR/VLM 原文直接进 text，表格是 Markdown 表格文本，批注块带 `[评论]` 标记。页 metadata：`"images": ["images/png/…/doc_img1.png"]`，批注锚点照常进 `COMMENT_ANCHORS`。
+
+文本框自身的规则：框内多段落以 `\n` 拼接为一个块整体输出；Word 的 `mc:AlternateContent` 会把同一文本框以 wps（Choice）+ VML（Fallback）双写，提取时按同文去重只出一次；表格单元格里的文本框锚定到表格前最近段落，文档以表格开头时锚点 -1 回退第 1 页末尾。
 
 ### 输出 Document 总览
 
@@ -605,12 +620,13 @@ LocalDocDataSource._process_single_file
   ├─ SHA256
   ├─ python-docx 打开文档
   ├─ 提取段落 + Heading 1~9
+  ├─ 提取浮动文本框 w:txbxContent → 按宿主段落归集（AlternateContent 双写去重）
   ├─ 按 w:type="page" 分页
   ├─ 建立页码映射（page_by_paragraph / body_index_to_top / page_break_indices）
   ├─ 可选提取表格 → Markdown（锚点 = 表格前最后一个顶层段落）
   ├─ 可选提取图片 → OCR/VLM → 按锚点段落插入正文页
   ├─ 可选提取批注 → 锚点文字区间 + comments.xml → 插到锚点段落后
-  └─ 每个物理页生成正文 Document（段落/表格按文档顺序，尾随块：图片→表格→批注）
+  └─ 每个物理页生成正文 Document（段落/表格按文档顺序，尾随块：文本框→图片→表格→批注）
 ```
 
 ### 页码映射建立
@@ -700,6 +716,7 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 - `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。
 - 批注锚点是 `commentRangeStart~End` 间的文字区间，跨表格/文本框内的锚点按"最近顶层段落"近似定位（批注块插到该段落后）；锚点文本截断到 50 字。
 - 批注正文按 `w:p` 分段拼接，修订标记（w:ins/w:del）内的文字按 XML 实际内容收集，不做修订状态过滤。
+- 文本框（`w:txbxContent`）按宿主顶层段落归集：表格内文本框锚定到表格前最近段落，锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）、文本框内嵌套表格不展开；页眉页脚、脚注尾注、`w:sdt` 包裹内容不支持（与 `doc.paragraphs` 口径一致）。
 
 
 # PPTX 数据源完整流程
@@ -749,8 +766,9 @@ _process_single_file(file_path)
   │     │           → (image_texts, all_image_paths)
   │     │
   │     ├─ 批注（include_comments）→ collect_slide_comments()
-  │     │     └─ 详见下方「批注提取子流程」；产出 comment_lines + comment_anchors，
-  │     │           total_comments_count += len(comment_lines)
+  │     │     └─ 详见下方「批注提取子流程」；产出 slide_comments（OfficeComment 列表），
+  │     │           装配时 append_comment_blocks 一次性追加文本块 + 锚点，
+  │     │           total_comments_count += len(slide_comments)
   │     │
   │     ├─ 合并 full_text（顺序固定）：
   │     │     slide_text
@@ -802,7 +820,7 @@ slide._element.iter(qn("a:blip"))
   │     └─ open(image_path,"wb").write(image_bytes)
   │           → image_paths.append；单图异常只 debug，不中断整页
   │
-  └─ extract_image_texts()
+  └─ self._office.vision.extract_texts()          ← VisionImageExtractor 门面
 
 ```
 
@@ -903,6 +921,7 @@ slide._element.iter(qn("a:blip"))
 ```
 office/common/office_comment/
 ├── anchor.py            ← CommentAnchor / OfficeComment / format_comment_line
+│                           + format_comment_lines / comment_anchor_labels / append_comment_blocks
 ├── pptx_comments.py     ← load_comment_authors / collect_slide_comments
 │                           锚定：p:pos 坐标 → 顶层形状包围盒（近似）
 ├── xlsx_comments.py     ← load_sheet_comments()
@@ -938,3 +957,21 @@ office/common/office_comment/
 | **标记词 tag** | `office.comment_context_prefix` | `office.comment_context_prefix`（threaded 与 legacy 同一个词） | `office.comment_context_prefix` |
 | **回复标记词** | `office.comment_reply_prefix`（必填） | 同左 | 同左 |
 | **锚点 label** | 形状名（`kind="shape"`） | `"{sheet}!{cell_ref}"`（`kind="cell"`） | `"“被批注原文…”`（`kind="text"`，≤50 字加引号） |
+
+### 锚点兜底汇总（文本框 / 图片 / 表格 / 批注）
+
+各格式的锚点模型不同，但"锚点定位失败时的兜底处理"遵循同一原则：**锚点未知的内容不丢弃，落到最近的可用位置**，且每次兜底都打印 debug 日志，便于排查定位问题。
+
+| 兜底场景 | PPTX | XLSX | DOCX |
+| --- | --- | --- | --- |
+| 批注锚点定位失败 | pos 坐标缺失/未命中形状包围盒 → `anchor=None`，批注块追加**页尾**（整页最末尾，与正文不冲突） | 批注行号在批次区间外（表头行/末尾行之后）→ 行号 < 首批起始行归**首批**；行号 > 末批末行归**末批**（锚点描述照常进 `COMMENT_ANCHORS`，定位时仍可见其原指向） | 锚点段落未知（键 `-1`）→ 批注块回退**第 1 页末尾** |
+| 图片锚点定位失败 | 无概念——图片按幻灯片页归属，全部 OCR 文本追加当页 | `anchor_row=None`（absoluteAnchor）→ 归**首批**；锚点行在数据区间外 → 归**离锚点行最近的批次** | 图片递归索引映射失败（`top_index` 不在页码表）→ 记 warning 日志，回退**第 1 页末尾** |
+| 表格锚点定位失败 | 无独立表格锚点（表格按形状归页） | 无独立表格锚点（表格即数据批次本身） | 锚点 `-1`（文档以表格开头）→ 插到**第 1 页段落之前**（正文前） |
+| 文本框锚点定位失败 | PPTX 无文本框独立结构（文本框是带文本的形状，随幻灯片归页） | 不适用（XLSX 无文本框） | 表格单元格内文本框 → 锚定**表格前最近段落**；文档以表格开头 → 锚点 `-1` → 回退**第 1 页末尾** |
+| 无数据批次的整块兜底 | 空幻灯片（正文+备注+表格+图片 OCR 合并后为空）→ 不产出 Document | sheet 无任何数据行（纯图表页/扫描件/只有说明批注的表/表头全空）→ `_emit_orphan_content_document` 合并表头（若有）+ 全部批注 + 全部图片 OCR 为**一条聚合 Document** | 文档只有文本框/图片/表格但无正文段落 → 仍产出对应页，不判空 |
+
+**日志**：所有兜底路径在触发时打印 `debug` 级别日志（`[DataSource] xxx 锚点...兜底...`），记录触发场景、文件名、格式计数等；docx 图片映射失败额外记 `warning`。兜底触发是低频路径，debug 级别不会刷屏，排查定位问题时可按需开 debug。
+
+### 挂点定位与兜底通用原则
+
+三种格式的挂点定位都是**锚点近似**而非绝对位置——锚点精确到内容单元（docx 段落 / xlsx 行 / pptx 形状），兜底规则保证锚点定位失败时内容不丢失，只是落到最邻近的可用位置。锚点本身的描述（`CommentAnchor.label`）始终如实记录原指向，不因兜底而修改，检索侧（metadata / 前端定位）可以据此看到内容原本挂在哪里。

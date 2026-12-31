@@ -8,6 +8,7 @@ DOCX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
 工业级特性：
   - 标题感知：识别 Heading 1~9 样式，保留层级信息
   - 表格提取：将 Word 表格格式化为 Markdown 表格
+  - 文本框提取：w:txbxContent 浮动文本框按宿主段落归集（doc.paragraphs 不含）
   - 可配置：是否包含表格、是否提取内嵌图片
 
 可配置项由 DataSourceManager 注入：office 公共项（图片 / 批注 / 各类标记词
@@ -74,11 +75,17 @@ class LocalDocDataSource(LocalDirectoryDataSource):
     _logger_name = "LocalDocDataSource"
     _extensions = (".docx",)
     _skip_warning = "跳过不支持的格式/不存在文件"
-    _extra_stats = (("total_pages", 0), ("total_tables", 0), ("total_comments", 0))
+    _extra_stats = (
+        ("total_pages", 0),
+        ("total_tables", 0),
+        ("total_comments", 0),
+        ("total_textboxes", 0),
+    )
     _summary_fields = (
         ("total_pages", "总页数"),
         ("total_tables", "总表格"),
         ("total_comments", "总批注"),
+        ("total_textboxes", "总文本框"),
     )
 
     def __init__(
@@ -155,6 +162,76 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
         return tables
 
+    @staticmethod
+    def _extract_textbox_paragraphs(txbx_element) -> list[str]:
+        """提取一个 w:txbxContent 内的段落文本。
+
+        w:t 拼接正文，w:tab→\\t、w:br/w:cr→\\n（与批注解析同规则）；
+        文本框内的标题样式不解析，统一按普通文本输出。
+        文本框内嵌套的表格（w:tbl）不展开——罕见场景，避免过度设计。
+        """
+        from docx.oxml.ns import qn
+
+        blocks: list[str] = []
+        for p in txbx_element.findall(qn("w:p")):
+            parts: list[str] = []
+            for node in p.iter():
+                tag = node.tag if isinstance(node.tag, str) else ""
+                if tag == qn("w:t") and node.text:
+                    parts.append(node.text)
+                elif tag == qn("w:tab"):
+                    parts.append("\t")
+                elif tag in (qn("w:br"), qn("w:cr")):
+                    parts.append("\n")
+            text = "".join(parts).strip()
+            if text:
+                blocks.append(text)
+        return blocks
+
+    @staticmethod
+    def _extract_textboxes(body_element) -> dict[int, list[str]]:
+        """提取文档中所有浮动文本框（w:txbxContent）文本，按宿主顶层段落归集。
+
+        doc.paragraphs 只含 body 顶层 w:p，文本框内容在 w:txbxContent 深层
+        子树里需要单独遍历。锚点口径与表格/图片/批注一致：
+          - 文本框在顶层段落的 run 里 → 归入该段落索引
+          - 文本框在表格单元格里   → 归入表格前最近的顶层段落
+          - 文档以表格开头          → 锚点 -1，由调用方回退第 1 页末尾
+
+        Returns:
+            {top_level_paragraph_index: [textbox_text, ...]}
+            每个 textbox_text 是一个完整文本框的段落拼接（段间 \\n）。
+            mc:AlternateContent 双写的同文副本按文本去重，只保留一份。
+        """
+        from docx.oxml.ns import qn
+
+        textbox_map: dict[int, list[str]] = {}
+        top_idx = -1  # 当前最近的顶层段落索引（body 直接子 w:p）
+
+        for child in body_element:
+            tag = child.tag if isinstance(child.tag, str) else ""
+            if tag == qn("w:p"):
+                top_idx += 1
+            elif tag != qn("w:tbl"):
+                # sectPr / sdt / bookmark 等不含顶层段落，跳过
+                # （sdt 内段落与 doc.paragraphs 口径一致地不展开）
+                continue
+            # w:p 与 w:tbl 的子树都可能包含文本框；tbl 内文本框锚定到
+            # 表格前最近段落（top_idx 此时即该值，与表格锚点同规则）
+            # 同文去重：Word 的浮动文本框以 mc:AlternateContent 双写
+            # （Choice 的 wps:txbx + Fallback 的 v:textbox，内容相同），
+            # iter 会命中两次，按文本去重只保留首份。
+            seen_texts: set[str] = set()
+            for txbx in child.iter(qn("w:txbxContent")):
+                text = "\n".join(
+                    LocalDocDataSource._extract_textbox_paragraphs(txbx)
+                ).strip()
+                if text and text not in seen_texts:
+                    seen_texts.add(text)
+                    textbox_map.setdefault(top_idx, []).append(text)
+
+        return textbox_map
+
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 DOCX 文件"""
         file_name = os.path.basename(file_path)
@@ -178,9 +255,15 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # 提取所有段落文本和标题层级
         paragraphs: list[tuple[str, int | None]] = self._extract_paragraphs(doc)
 
+        # ── 浮动文本框提取：w:txbxContent 不在 doc.paragraphs 内，单独收集 ──
+        # 锚点口径与表格/图片/批注一致：宿主顶层段落索引，表格内文本框
+        # 归入表格前最近段落，文档以表格开头时为 -1（回退第 1 页末尾）。
+        textbox_map = self._extract_textboxes(body_element)
+
         # 检查文档是否有内容
         if (
             not any(text for text, _ in paragraphs)
+            and not any(textbox_map.values())
             and not self._office.include_images
             and not self._include_tables
         ):
@@ -311,6 +394,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             page_comment_list: list[OfficeComment] = []
             page_image_list: list[str] = []
             page_table_count = 0
+            page_textbox_count = 0
 
             def flush_paragraphs() -> None:
                 if para_lines:
@@ -319,12 +403,23 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
             # 文档以表格开头（锚点 -1）：插到第 1 页段落之前
             if page_no == 1:
+                if pre_tables:
+                    self.logger.debug(
+                        f"[DocDataSource] 表格锚点在文档开头，"
+                        f"插入第 1 页开头 | file={file_name} | "
+                        f"count={len(pre_tables)}"
+                    )
                 for tbl_text in pre_tables:
                     segments.append(tbl_text)
                     page_table_count += 1
 
             for pidx, text, level in page_paras:
                 para_lines.append(f"{'#' * min(level, 6)} {text}" if level else text)
+                # 浮动文本框文本插到宿主段落正后方（正文内容，先于图片/表格/批注）
+                for txbx_text in textbox_map.get(pidx, []):
+                    flush_paragraphs()
+                    segments.append(txbx_text)
+                    page_textbox_count += 1
                 # 图片 OCR 文本插到锚点段落正后方（与批注同规则，\n\n 分段）
                 for img_text, img_path in para_images.get(pidx, []):
                     flush_paragraphs()
@@ -344,13 +439,24 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
             flush_paragraphs()
 
-            # 锚点段落未知（-1）的批注/图片回退到第 1 页末尾
+            # 锚点段落未知（-1）的文本框/批注/图片回退到第 1 页末尾
             if page_no == 1:
-                fallback_comments = para_comments.get(-1, [])
-                if fallback_comments:
-                    segments.extend(format_comment_lines(fallback_comments))
-                    page_comment_list.extend(fallback_comments)
-                for img_text, img_path in para_images.get(-1, []):
+                fb_textboxes = textbox_map.get(-1, [])
+                fb_comments = para_comments.get(-1, [])
+                fb_images = para_images.get(-1, [])
+                if fb_textboxes or fb_comments or fb_images:
+                    self.logger.debug(
+                        f"[DocDataSource] 锚点未知内容回退第 1 页末尾 | "
+                        f"file={file_name} | 文本框={len(fb_textboxes)} "
+                        f"批注={len(fb_comments)} 图片={len(fb_images)}"
+                    )
+                for txbx_text in fb_textboxes:
+                    segments.append(txbx_text)
+                    page_textbox_count += 1
+                if fb_comments:
+                    segments.extend(format_comment_lines(fb_comments))
+                    page_comment_list.extend(fb_comments)
+                for img_text, img_path in fb_images:
                     segments.append(self._office.format_image_text(img_text))
                     page_image_list.append(img_path)
 
@@ -360,13 +466,14 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             # 空白页也生成文档，标记为空白。
             # 判断基于段落原始文本：仅含空标题（如 "# "）的页面同样视为空白，
             # 避免拼接出 "#" 这类无意义文本流入 splitter。
-            # 例外：仅含批注/图片/表格的页面不算空白（这些本身是内容）。
+            # 例外：仅含批注/图片/表格/文本框的页面不算空白（这些本身是内容）。
             has_content = any(text.strip() for _, text, _ in page_paras)
             is_empty_page = (
                 not has_content
                 and not page_comment_list
                 and not page_image_list
                 and page_table_count == 0
+                and page_textbox_count == 0
             )
 
             metadata = {
@@ -394,12 +501,14 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         self._stats["total_pages"] += content_pages
         self._stats["total_tables"] += len(tables_with_position)
         self._stats["total_comments"] += total_comments_count
+        self._stats["total_textboxes"] += sum(len(v) for v in textbox_map.values())
 
         self.logger.info(
             f"[DocDataSource] 读取成功 | file={file_name} | "
             f"物理页={total_physical_pages} | 内容页={content_pages} | "
             f"表格={len(tables_with_position)} | 图片={len(image_texts)} | "
             f"批注={total_comments_count} | "
+            f"文本框={sum(len(v) for v in textbox_map.values())} | "
             f"sha256={file_sha256[:8]}..."
         )
         return docs

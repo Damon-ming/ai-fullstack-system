@@ -296,9 +296,16 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 #   行号 > 末批末行            → 归末批
                 # 无数据批次时批注随"表头外内容"聚合 Document 输出（见下）
                 if sheet_batches:
-                    total_comments_count += self._attach_unclaimed_comments(
+                    attached_comments = self._attach_unclaimed_comments(
                         comments_by_row, consumed_comment_rows, sheet_batches
                     )
+                    if attached_comments:
+                        self.logger.debug(
+                            f"[XlsxDataSource] 批注锚点在批次区间外，"
+                            f"兜底归首/末批 | file={file_name} | "
+                            f"sheet={sheet_name} | count={attached_comments}"
+                        )
+                    total_comments_count += attached_comments
 
                 # 锚点落在表头/数据区间外的图片（含 absoluteAnchor）：
                 # 归入行号最近的批次；无锚点时归入首个批次。
@@ -320,6 +327,12 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     )
                     total_comments_count += orphan_comments
                 else:
+                    if pending_images:
+                        self.logger.debug(
+                            f"[XlsxDataSource] 图片锚点在数据区间外，"
+                            f"兜底归最近批次 | file={file_name} | "
+                            f"sheet={sheet_name} | count={len(pending_images)}"
+                        )
                     for anchor_row, image_path, image_text in pending_images:
                         if anchor_row is None:
                             target_doc = sheet_batches[0][0]
@@ -479,6 +492,11 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         if not sections:
             return global_page_index, 0
 
+        self.logger.debug(
+            f"[XlsxDataSource] sheet 无数据批次，聚合为单条 Document | "
+            f"file={file_name} | sheet={sheet_name} | "
+            f"images={len(image_paths)} comments={comments_count}"
+        )
         global_page_index += 1
         docs.append(
             Document(
