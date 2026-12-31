@@ -299,27 +299,35 @@ metadata["images"]         = ["images/png/…/sheet1_img1.png"]
 ### 图片提取（include_images）
 
 ```
-_extract_sheet_images(file_path, file_sha256)            ← 数据源侧入口
-  │
-  ├─ include_images=False → return {}                     ← 短路：不解 drawing part、不跑 OCR
-  │
-  ├─ extract_sheet_images()
-  │     ← 每文件一次，返回 {sheet_name: [(anchor_row, image_path)]}
-  │     │
-  │     ├─ sheet rels 中 Type 以 "/drawing" 结尾 → xl/drawings/drawingN.xml
-  │     ├─ drawing 锚点元素：twoCellAnchor / oneCellAnchor / absoluteAnchor
-  │     │     ├─ <xdr:from><xdr:row> 为 0 基行号，+1 对齐 physical_row_num
-  │     │     └─ absoluteAnchor 无 from 标记 → anchor_row=None
-  │     ├─ <a:blip r:embed> → drawing rels → xl/media/*
-  │     │     ├─ 扩展名白名单（bmp/gif/jpeg/jpg/png/tif/tiff/webp），EMF/WMF/SVG 跳过
-  │     │     └─ 同一 media part 多锚点引用只保留首个（去重防重复 OCR）
-  │     └─ 图片落盘：images/{ext}/{name}_{sha8}/sheet{N}_img{M}.{ext}
-  │           （复用 get_embedded_image_path，position_name="sheet"）
-  │
-  ├─ all_paths 为空 → return {}                       ← 文件无内嵌图片，不跑 OCR
-  │
-  └─ extract_image_texts()                   ← 全文件图片一次性 OCR
-        → {sheet_name: [(anchor_row, image_path, image_text)]}
+extract_sheet_images()  ← 每文件一次，zip 内按关系链解析（openpyxl read_only 不加载图片）
+        │
+        ├─ 1. 定位图片位置（找到 drawing part）
+        │     workbook.xml（sheet名→rId）→ workbook.xml.rels（rId→sheet part）
+        │     → sheet 的 .rels 中 Type 以 "/drawing" 结尾
+        │     → xl/drawings/drawingN.xml（一个 sheet 可有多个）
+        │
+        ├─ 2. drawingN.xml 解析：锚点 + 引用
+        │     ├─ 2.1 提取图片引用
+        │     │     <a:blip r:embed="rIdX"> → rId
+        │     │     （仅内嵌 r:embed，r:link 外链不支持）
+        │     └─ 2.2 提取锚点位置
+        │           twoCellAnchor / oneCellAnchor / absoluteAnchor
+        │           → <xdr:from><xdr:row>（0基，+1对齐 physical_row_num）
+        │           absoluteAnchor 无 from → anchor_row=None
+        │
+        ├─ 3. 获取图片二进制
+        │     drawing 自己的 .rels 中 Type 以 "/image" → rId 映射到 xl/media/*
+        │     → zf.read() 读字节落盘
+        │       images/{ext}/{name}_{sha8}/sheet{N}_img{M}.{ext}
+        │     （同一 media part 多锚点只保留首个，去重防重复 OCR）
+        │
+        └─ 4. 扩展名白名单过滤（写死在 xlsx_images.py，不走配置）
+              通过：bmp/gif/jpeg/jpg/png/tif/tiff/webp → OCR
+              跳过：EMF/WMF/SVG 等矢量图及其他格式
+        │
+  无图片 / 全部跳过 → return {}，不跑 OCR
+  有图片 → extract_image_texts()
+        → {sheet_name: [(anchor_row, image_path, image_text)]}，按锚定行归批
 ```
 
 ### 与 CSV 的核心差异
