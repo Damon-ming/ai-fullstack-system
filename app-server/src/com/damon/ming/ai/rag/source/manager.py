@@ -19,7 +19,10 @@ from src.com.damon.ming.ai.rag.source.base import (
     SourceLoadError,
     SourceLoadResult,
 )
-from src.com.damon.ming.ai.rag.source.common.image_text_extractor import configure_ocr
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+    VisionImageExtractor,
+    configure_ocr,
+)
 from src.com.damon.ming.ai.rag.source.office.common.legacy_office_converter import (
     LEGACY_OFFICE_EXTENSIONS,
     convert_legacy_office,
@@ -54,29 +57,31 @@ class DataSourceManager:
     def __init__(self) -> None:
         self._corpus_dir: Path | None = None
         self._config: SourceConfig | None = None
-        self._vision_service = None
-        self._vision_pool = None
+        self._vision = VisionImageExtractor()
 
     def initialize(
         self,
         corpus_dir: Path,
         config: dict[str, object],
         *,
-        vision_service=None,
-        vision_pool=None,
+        vision_extractor: VisionImageExtractor | None = None,
     ) -> None:
         """初始化知识库目录和数据源配置。
 
-        注入 VisionService 后，仅在 ocr.device=gpu 时启用 VLM 降级；
-        vision_pool 用于单文件内多张图片的 VLM 并发。
+        vision_extractor 是 RagChoreographer 装配的图片文本提取门面
+        （VisionService + VLM 并发池）；仅在 ocr.device=gpu 时启用 VLM，
+        cpu 设备降级为 OCR-only 实例。
         """
         if self._config is not None:
             raise RuntimeError("数据源管理器已经初始化")
         config = SourceConfig.parse(config)
         self._check_extension_conflicts(config)
         configure_ocr(config.ocr.device)
-        self._vision_service = vision_service if config.ocr.device == "gpu" else None
-        self._vision_pool = vision_pool
+        self._vision = (
+            vision_extractor
+            if config.ocr.device == "gpu" and vision_extractor is not None
+            else VisionImageExtractor()
+        )
         self._corpus_dir = Path(corpus_dir)
         self._corpus_dir.mkdir(parents=True, exist_ok=True)
         self._config = config
@@ -324,29 +329,26 @@ class DataSourceManager:
     @staticmethod
     def _office_options(
         params: OfficeSourceParams,
-        vision_service,
-        vision_pool,
+        vision: VisionImageExtractor,
     ) -> OfficeExtractOptions:
-        """把 office 公共配置（source.yaml office 节点）+ 视觉服务打包为注入参数。"""
+        """把 office 公共配置（source.yaml office 节点）+ 视觉提取门面打包为注入参数。"""
         return OfficeExtractOptions(
             include_images=params.include_images,
             include_comments=params.include_comments,
             comment_context_prefix=params.comment_context_prefix,
             comment_reply_prefix=params.comment_reply_prefix,
             image_prefix=params.image_prefix,
-            vision_service=vision_service,
-            vision_pool=vision_pool,
+            vision=vision,
         )
 
     def _engine_config(self, engine: str, config: SourceConfig) -> dict:
         """将已加载的不可变配置注入本次调用使用的数据源实例。"""
-        vision_service = self._vision_service
-        vision_pool = self._vision_pool
+        vision = self._vision
         configs = {
             "csv": {"batch_rows": config.csv.batch_rows},
             "doc": {
                 "include_tables": config.doc.include_tables,
-                "office": self._office_options(config.doc, vision_service, vision_pool),
+                "office": self._office_options(config.doc, vision),
             },
             "html": {
                 "include_links": config.html.include_links,
@@ -354,21 +356,18 @@ class DataSourceManager:
             },
             "image": {
                 "supported_extensions": config.image.extensions,
-                "vision_service": vision_service,
+                "vision": vision,
             },
             "pptx": {
                 "include_tables": config.pptx.include_tables,
                 "include_notes": config.pptx.include_notes,
                 "notes_prefix": config.pptx.notes_prefix,
-                "office": self._office_options(
-                    config.pptx, vision_service, vision_pool
-                ),
+                "office": self._office_options(config.pptx, vision),
             },
             "pdf": {
                 "include_images": config.pdf.include_images,
                 "min_avg_chars_per_page": config.pdf.min_avg_chars_per_page,
-                "vision_service": vision_service,
-                "vision_pool": vision_pool,
+                "vision": vision,
             },
             "text": {
                 "supported_extensions": config.text.extensions,
@@ -376,9 +375,7 @@ class DataSourceManager:
             "xlsx": {
                 "batch_rows": config.xlsx.batch_rows,
                 "sheet_source_prefix": config.xlsx.sheet_source_prefix,
-                "office": self._office_options(
-                    config.xlsx, vision_service, vision_pool
-                ),
+                "office": self._office_options(config.xlsx, vision),
             },
         }
         return configs.get(engine, {})

@@ -270,17 +270,14 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         para_images: dict[int, list[tuple[str, str]]] = {}
         if self._office.include_images:
             from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
-                extract_image_texts,
                 extract_images_from_docx,
             )
 
             docx_images = extract_images_from_docx(
                 doc, self._images_dir, file_path, file_sha256
             )
-            image_text_results = extract_image_texts(
-                [img_path for img_path, _ in docx_images],
-                self._office.vision_service,
-                self._office.vision_pool,
+            image_text_results = self._office.vision.extract_texts(
+                [img_path for img_path, _ in docx_images]
             )
 
             for (img_path, paragraph_index), img_text in zip(

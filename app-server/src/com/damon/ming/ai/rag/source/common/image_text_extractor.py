@@ -213,15 +213,37 @@ def extract_image_texts(
         try:
             vlm_text = vision_service.describe_image(path, ocr_texts[index])
         except Exception as e:
-            logger.exception(
-                f"[ImageTextExtractor] VLM 描述失败: {path} | error={e!s}"
-            )
+            logger.exception(f"[ImageTextExtractor] VLM 描述失败: {path} | error={e!s}")
             return ocr_texts[index]
         return _merge_vlm_ocr(vlm_text, ocr_texts[index])
 
     if vision_pool is None:
         return [_describe(index) for index in range(len(image_paths))]
     return list(vision_pool.map(_describe, range(len(image_paths))))
+
+
+class VisionImageExtractor:
+    """图片文本提取门面：把 VisionService + VLM 并发池收敛为单一注入单元。
+
+    由 RagChoreographer 装配（vision_service + vision 线程池）后交给
+    DataSourceManager 分发给各数据源；service / pool 对数据源不可见：
+      - service=None → 仅 OCR（cpu 设备或 VLM 未启用）
+      - pool=None    → VLM 串行
+
+    无参构造即 OCR-only 实例，供"未启用 VLM"的降级路径使用。
+    """
+
+    def __init__(self, vision_service=None, vision_pool=None):
+        self._vision_service = vision_service
+        self._vision_pool = vision_pool
+
+    def extract_text(self, image_path: str) -> str:
+        """单图文本提取（独立图片数据源用）。"""
+        return extract_image_text(image_path, self._vision_service)
+
+    def extract_texts(self, image_paths: list[str]) -> list[str]:
+        """批量提取：OCR 串行，VLM 经 pool 并发，返回与入参等长的文本列表。"""
+        return extract_image_texts(image_paths, self._vision_service, self._vision_pool)
 
 
 def _ocr_extract(image_path: str) -> str:

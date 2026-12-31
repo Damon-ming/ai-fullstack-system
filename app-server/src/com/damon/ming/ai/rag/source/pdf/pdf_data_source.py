@@ -15,6 +15,9 @@ from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
 )
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+    VisionImageExtractor,
+)
 from src.com.damon.ming.ai.rag.source.pdf import route_pdf_parser
 
 
@@ -42,14 +45,12 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         folder_path: str,
         min_avg_chars_per_page: int,
         include_images: bool = False,
-        vision_service=None,
-        vision_pool=None,
+        vision: VisionImageExtractor | None = None,
     ):
         super().__init__(folder_path)
         self.min_avg_chars_per_page = min_avg_chars_per_page
         self.include_images = include_images
-        self.vision_service = vision_service
-        self.vision_pool = vision_pool
+        self._vision = vision if vision is not None else VisionImageExtractor()
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
 
     def _process_single_file(self, file_path: str) -> list[Document]:
@@ -60,8 +61,7 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
             file_path=file_path,
             images_dir=self._images_dir,
             include_images=self.include_images,
-            vision_service=self.vision_service,
-            vision_pool=self.vision_pool,
+            vision=self._vision,
             min_avg_chars_per_page=self.min_avg_chars_per_page,
         )
 

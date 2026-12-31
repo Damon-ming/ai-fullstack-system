@@ -18,7 +18,7 @@ from src.com.damon.ming.ai.metadata_keys import (
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
-    extract_image_texts,
+    VisionImageExtractor,
     get_embedded_image_path,
 )
 from src.com.damon.ming.log import pin
@@ -32,14 +32,12 @@ class ScannedPdfParser(BasePdfParser):
     def __init__(
         self,
         images_dir: str,
-        vision_service=None,
-        vision_pool=None,
+        vision: VisionImageExtractor | None = None,
         opened_doc=None,
     ):
         super().__init__(opened_doc=opened_doc)
         self.images_dir = images_dir
-        self.vision_service = vision_service
-        self.vision_pool = vision_pool
+        self._vision = vision if vision is not None else VisionImageExtractor()
         self.logger = pin("ScannedPdfParser")
 
     def parse(self, file_path: str) -> list[Document]:
@@ -88,13 +86,7 @@ class ScannedPdfParser(BasePdfParser):
                     image_paths.append(image_path)
 
                 page_text_parts = [
-                    text
-                    for text in extract_image_texts(
-                        image_paths,
-                        self.vision_service,
-                        self.vision_pool,
-                    )
-                    if text
+                    text for text in self._vision.extract_texts(image_paths) if text
                 ]
 
                 full_text = "\n".join(page_text_parts).strip()

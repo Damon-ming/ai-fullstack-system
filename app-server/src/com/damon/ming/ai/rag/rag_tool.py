@@ -39,6 +39,9 @@ from src.com.damon.ming.ai.rag.rerank.base_reranker import BaseReranker
 from src.com.damon.ming.ai.rag.retriever import create_retrievers
 from src.com.damon.ming.ai.rag.retriever.bm25_index import BM25Index
 from src.com.damon.ming.ai.rag.source.base import SourceLoadResult
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+    VisionImageExtractor,
+)
 from src.com.damon.ming.ai.rag.source.manager import DataSourceManager
 from src.com.damon.ming.ai.rag.spliter import create_splitters
 from src.com.damon.ming.ai.rag.thread_pools import RagThreadPools
@@ -129,8 +132,9 @@ class RagChoreographer:
         self.source_manager.initialize(
             corpus_path,
             self.config.get_source_config(),
-            vision_service=vision_service,
-            vision_pool=self.thread_pools.get_vision_pool(),
+            vision_extractor=VisionImageExtractor(
+                vision_service, self.thread_pools.get_vision_pool()
+            ),
         )
 
         # 步骤1：使用 AppInitializer 装配并注入的 embedding router。

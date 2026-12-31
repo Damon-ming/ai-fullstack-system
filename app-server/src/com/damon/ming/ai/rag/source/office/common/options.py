@@ -11,15 +11,18 @@ config.xlsx，YAML 锚点已展开公共字段）装配后，以 ``office`` 关�
 """
 
 from dataclasses import dataclass
-from typing import Any
+
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+    VisionImageExtractor,
+)
 
 
 @dataclass(frozen=True)
 class OfficeExtractOptions:
     """Office 提取公共项 + 视觉服务句柄。
 
-    vision_service / vision_pool 不是 yaml 配置项，由 DataSourceManager
-    在运行时注入（gpu 设备才有 vision_service）。
+    图片文本提取门面（OCR + VLM），由 DataSourceManager 注入；
+    None 时归一为 OCR-only 实例，数据源无需判空。
     """
 
     # 是否提取内嵌图片并 OCR
@@ -37,8 +40,7 @@ class OfficeExtractOptions:
     # 图片 OCR/VLM 文本输出标记词；"" 表示不加标记
     image_prefix: str
 
-    vision_service: Any = None
-    vision_pool: Any = None
+    vision: VisionImageExtractor | None = None
 
     def __post_init__(self) -> None:
         # 标记词支持 None 直接构造，统一归一为 ""
@@ -48,6 +50,9 @@ class OfficeExtractOptions:
             "image_prefix",
         ):
             object.__setattr__(self, field_name, getattr(self, field_name) or "")
+        # vision 缺省归一为 OCR-only 实例，保证 include_images 路径可用
+        if self.vision is None:
+            object.__setattr__(self, "vision", VisionImageExtractor())
 
     def format_image_text(self, text: str) -> str:
         """图片 OCR/VLM 文本块：有标记词时输出 \"[{prefix}]\\n{text}\"。"""

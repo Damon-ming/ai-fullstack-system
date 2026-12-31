@@ -22,8 +22,7 @@ def route_pdf_parser(
     *,
     min_avg_chars_per_page: int,
     include_images: bool = False,
-    vision_service=None,
-    vision_pool=None,
+    vision=None,
 ):
     """根据 PDF 特征路由到对应的解析器。
 
@@ -49,14 +48,12 @@ def route_pdf_parser(
         return TextPdfParser(
             images_dir=images_dir,
             include_images=include_images,
-            vision_service=vision_service,
-            vision_pool=vision_pool,
+            vision=vision,
             opened_doc=opened_doc,
         )
     return ScannedPdfParser(
         images_dir=images_dir,
-        vision_service=vision_service,
-        vision_pool=vision_pool,
+        vision=vision,
         opened_doc=opened_doc,
     )
 

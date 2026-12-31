@@ -507,9 +507,6 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         """提取工作表内嵌图片并 OCR，返回 {sheet_name: [(anchor_row, path, text)]}。"""
         if not self._office.include_images:
             return {}
-        from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
-            extract_image_texts,
-        )
 
         extracted = extract_sheet_images(
             file_path, self._images_dir, file_sha256, self.logger
@@ -518,11 +515,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         if not all_paths:
             return {}
         try:
-            texts = extract_image_texts(
-                all_paths,
-                self._office.vision_service,
-                self._office.vision_pool,
-            )
+            texts = self._office.vision.extract_texts(all_paths)
         except Exception as e:
             self.logger.exception(
                 f"[XlsxDataSource] 图片 OCR 失败 | file={file_path} | {e!s}"

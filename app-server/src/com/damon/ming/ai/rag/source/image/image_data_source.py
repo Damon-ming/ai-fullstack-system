@@ -18,7 +18,9 @@ from src.com.damon.ming.ai.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
-from src.com.damon.ming.ai.rag.source.common.image_text_extractor import extract_image_text
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+    VisionImageExtractor,
+)
 
 
 @register_engine("image")
@@ -33,15 +35,15 @@ class LocalImageDataSource(LocalDirectoryDataSource):
         self,
         folder_path: str,
         supported_extensions: set[str],
-        vision_service=None,
+        vision: VisionImageExtractor | None = None,
     ) -> None:
         super().__init__(folder_path)
         self._extensions = tuple(supported_extensions)
-        self.vision_service = vision_service
+        self._vision = vision if vision is not None else VisionImageExtractor()
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """解析单张图片；没有识别出文字的图片不创建空文档。"""
-        extracted_text = extract_image_text(file_path, self.vision_service).strip()
+        extracted_text = self._vision.extract_text(file_path).strip()
         if not extracted_text:
             # 无文字时返回空列表，由模板基类统一记录 reason="empty"
             return []

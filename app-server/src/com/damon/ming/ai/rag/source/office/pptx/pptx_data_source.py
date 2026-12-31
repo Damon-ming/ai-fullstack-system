@@ -173,7 +173,6 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         try:
             from pptx.oxml.ns import qn
             from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
-                extract_image_texts,
                 get_embedded_image_path,
             )
 
@@ -236,14 +235,10 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                     )
                     continue
 
-            # OCR + VLM：OCR 串行，VLM 使用 vision 池并发
+            # OCR + VLM：OCR 串行，VLM 使用 vision 池并发（并发封装在 vision 门面内）
             image_texts = [
                 text
-                for text in extract_image_texts(
-                    image_paths,
-                    self._office.vision_service,
-                    self._office.vision_pool,
-                )
+                for text in self._office.vision.extract_texts(image_paths)
                 if text
             ]
 
