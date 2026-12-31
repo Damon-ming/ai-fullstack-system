@@ -700,49 +700,18 @@ SourceLoadResult { documents: 正文页（含内嵌表格/图片/批注）, erro
 
 文本框自身的规则：Word 的 `mc:AlternateContent` 会把同一文本框以 wps（Choice）+ VML（Fallback）双写，提取时按块列表去重只出一次；表格单元格里的文本框锚定到表格前最近段落，文档以表格开头时锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）。
 
-### 嵌套表格与文本框嵌套表格
+### 嵌套表格与文本框
 
-Word 的 OOXML 结构是树形的，表格单元格（`w:tc`）和文本框（`w:txbxContent`）里都可以再嵌表格、段落、图片、批注、文本框。提取层通过 `_render_table_recursive(tbl_element, context)` 统一处理这种嵌套，被 `extract_tables`（body 顶层表格）和 `extract_textbox_content` 的 `w:tbl` 分支（文本框内表格）两处复用。
+表格单元格和文本框里都可以再嵌段落、表格、图片、批注。提取时的核心做法：**嵌套表格不塞进单元格，而是递归渲染成独立的 Markdown 表格块，追加在父表格之后，并带上"归属"列标明它在外层表格中的行列位置**——单独拿出来也知道它属于哪一行哪一列。
 
-`context` 参数记录归属链（如 `"华东·Q1·A·Detail"`），非空时给当前表格加"归属"列，让嵌套表格自包含——单独拿出来也能看出它属于外层表格的哪一行哪一列。
-
-#### 表格嵌套场景
-
-| 场景 | 结构 | 处理方式 |
-| --- | --- | --- |
-| 单元格内嵌套表格 | `w:tbl > w:tr > w:tc > w:tbl` | `_render_table_recursive` 递归渲染为独立 Markdown 块，追加在父表格后（空行分隔），不塞进单元格；嵌套表格带"归属"列（行头·列头） |
-| 单元格内嵌套表格再嵌套 | 三层及以上 `w:tbl` | 递归到底，每层嵌套表格各自成为独立 Markdown 块，归属链累积（如 `East·Q1·A·Detail`） |
-| 单元格内 w:p + w:tbl 混合 | `w:tc` 同时含段落和嵌套表格 | `w:p` 文本进单元格（`\n` 连接），`w:tbl` 递归为独立块追加在父表格后 |
-| 单元格内 w:sdt / w:customXml 包裹 | `w:tc > w:sdt > w:sdtContent > w:p/w:tbl` | `_iter_block_content` 穿透 `w:sdtContent` / `w:customXml` 递归，按内部实际内容处理 |
-| 单元格内只有嵌套表格无文本 | `w:tc` 只含 `w:tbl` | 单元格文本为空字符串，嵌套表格仍作为独立块追加，归属列正常工作 |
-
-#### 文本框嵌套场景
-
-| 场景 | 结构 | 处理方式 |
-| --- | --- | --- |
-| 文本框在普通段落里含表格 | `w:p > w:r > w:drawing > w:txbxContent > w:tbl` | `extract_textboxes` 传 context=""，`extract_textbox_content` 的 `w:tbl` 分支走 `_render_table_recursive(child, "")`，产出 `("table", markdown)` 块 |
-| 文本框在表格单元格里含表格 | `w:tbl > w:tc > w:txbxContent > w:tbl` | `extract_textboxes` 用 `_iter_table_cells_with_context` 按单元格遍历，提取行头·列头作为 context 传入；文本框内表格带归属列 |
-| 文本框内表格再嵌套表格 | `w:txbxContent > w:tbl > w:tc > w:tbl` | 同上，`_render_table_recursive` 递归到底，嵌套表格带归属列追加在文本框表格后 |
-| 文本框内表格单元格含文本+嵌套表格 | `w:tbl > w:tc > (w:p + w:tbl)` | 与"表格嵌套场景"一致：文本进单元格，嵌套表格递归为独立块带归属列 |
-| 文本框内表格单元格含图片/批注 | `w:tbl > w:tc > w:p > a:blip / commentRangeStart` | 图片/批注由文本框块的 `("image", r_id)` / `("comment", cid)` 处理，锚定到文本框宿主段落 |
-
-#### 文本框在表格单元格里的归属传递
-
-```
-外层表格
-  └─ 单元格(East, Q1) 里有文本框
-        └─ 文本框里有表格
-              └─ 表格里有嵌套表格
-```
-
-`extract_textboxes` 遇到 `w:tbl` 时，不再用 `child.iter(w:txbxContent)` 一把梭，而是：
-
-1. `_iter_table_cells_with_context(tbl)` 逐单元格遍历，提取每个 `w:tc` 的行头（同行第一列）和列头（首行同列）
-2. 对每个单元格，用 `tc.iter(w:txbxContent)` 找文本框，把 context 传给 `extract_textbox_content(txbx, context)`
-3. `extract_textbox_content` 把 context 透传给 `_render_table_recursive(child, context)`
-4. 文本框内的表格就带上了外层表格的归属列
-
-效果：文本框里的表格不再是孤立的，而是知道自己属于"East·Q1"这个单元格。
+| 情景 | 处理方式 |
+| --- | --- |
+| 表格嵌套表格（单元格里再放表格，支持多层嵌套） | 递归处理到底：每层嵌套表格各自渲染成一张独立 Markdown 表，按顺序追加在父表格后；嵌套表多一列"归属"，值为 外层归属·行头·列头（如 `华东·Q1`），多层嵌套时归属链累积（如 `East·Q1·A·Detail`） |
+| 单元格内段落与嵌套表格混合，或单元格只有嵌套表格 | 段落文字照常进单元格（多段用换行连接）；嵌套表格仍按上面的规则独立输出。单元格没有文字时该格留空，嵌套表格不受影响 |
+| 表格嵌套文本框（文本框放在表格单元格里） | 文本框归到表格前最近的正文段落，并携带所在单元格的行头·列头上下文；文本框里的表格同样递归渲染、带归属列——"表格 → 单元格 → 文本框 → 表格"这种多层嵌套也能保留出处 |
+| 表格/文本框里的图片和批注 | 图片走 OCR、批注取评论内容，都作为独立块插到宿主段落之后（批注永远最后）；图片路径、批注锚点写入 metadata，并从段落级列表中移除，避免同一内容输出两次 |
+| 嵌套表格的锚点归属 | 不单独占锚点，跟随父表格（或文本框的宿主段落）的锚点一起插入正文页 |
+| 为什么嵌套表格不塞进单元格 | Markdown 单元格里的 `|` 和换行会被转义，嵌套表格塞进去会变成一行不可读的转义文本；独立成块既保留表格结构，"归属"列又保留上下文 |
 
 #### 归属列示例
 
@@ -760,7 +729,7 @@ Word 的 OOXML 结构是树形的，表格单元格（`w:tc`）和文本框（`w
 | A | 50 |
 | B | 60 |
 
-提取结果（嵌套表格带归属列）：
+提取结果：
 
 ```
 | Region | Q1 | Q2 |
@@ -781,16 +750,6 @@ Word 的 OOXML 结构是树形的，表格单元格（`w:tc`）和文本框（`w
 | --- | --- | --- |
 | East·Q1·A·Detail | Jan | 100 |    ← 外层 East·Q1 + 中层 A·Detail
 ```
-
-#### 为什么嵌套表格不塞进单元格
-
-`format_markdown_table` 的 `escape_markdown_cell` 会把单元格内容里的 `|` 转义为 `\|`、`\n` 转为 `<br>`。如果把嵌套表格的 Markdown 塞进单元格，管道符全被转义，换行变 `<br>`，嵌套表格就变成一行不可读的转义文本。
-
-所以嵌套表格作为**独立 Markdown 块**追加在父表格后面，保持完整的表格结构，同时通过"归属"列保留上下文。
-
-#### 与锚点的关系
-
-嵌套表格不产生独立的锚点——它跟随父表格的锚点段落。父表格锚定到某个顶层段落，嵌套表格作为父表格 Markdown 的一部分（`extra_blocks`），一起插到该段落后面。文本框内的嵌套表格同理，跟随文本框的宿主段落锚点。
 
 ### 输出 Document 总览
 
