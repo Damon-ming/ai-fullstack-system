@@ -358,8 +358,8 @@ def extract_images_from_pdf_page(
 
 def extract_images_from_docx(
     document, output_dir: str, source_path: str, source_sha256: str
-) -> list[tuple[str, int]]:
-    """提取 DOCX 正文（含表格）中的图片及其段落序号。
+) -> list[tuple[str, int, str]]:
+    """提取 DOCX 正文（含表格、文本框）中的图片及其段落序号和关系ID。
 
     Args:
         document: 已加载的 python-docx 文档。
@@ -368,9 +368,10 @@ def extract_images_from_docx(
         source_sha256: DOCX 文件 SHA256，用于区分同名文档。
 
     Returns:
-        (保存的图片路径, 0-based 段落序号) 列表。
+        (保存的图片路径, 0-based 段落序号, r:embed 关系ID) 列表。
+        关系ID 供调用方将图片映射回文本框等嵌套容器。
     """
-    images: list[tuple[str, int]] = []
+    images: list[tuple[str, int, str]] = []
     try:
         from docx.oxml.ns import qn
 
@@ -378,6 +379,8 @@ def extract_images_from_docx(
         for paragraph_index, paragraph in enumerate(body_paragraphs):
             for image_index, image_element in enumerate(paragraph.xpath(".//a:blip")):
                 relationship_id = image_element.get(qn("r:embed"))
+                if not relationship_id:
+                    continue
                 image_part = document.part.related_parts.get(relationship_id)
                 if image_part is None:
                     continue
@@ -394,7 +397,7 @@ def extract_images_from_docx(
                 )
                 with open(image_path, "wb") as image_file:
                     image_file.write(image_part.blob)
-                images.append((image_path, paragraph_index))
+                images.append((image_path, paragraph_index, relationship_id))
 
     except Exception as e:
         logger.exception(

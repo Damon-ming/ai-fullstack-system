@@ -488,9 +488,17 @@ _process_single_file(file_path)
   │     ├─ 遍历 body 直接子元素（w:p / w:tbl），找 w:txbxContent
   │     ├─ 文本框在段落 run 里 → 锚定该顶层段落；在表格单元格里 → 锚定表格前最近段落
   │     ├─ 锚点 -1（文档以表格开头）→ 回退第 1 页末尾（与批注/图片同规则）
+  │     ├─ 按文档顺序收集有序内容块：
+  │     │     ("text", "段落文本")       ← w:p 的 w:t 拼接，标题样式不解析
+  │     │     ("table", "markdown表格")   ← w:tbl 转 Markdown
+  │     │     ("image", r_id)            ← w:p 内 a:blip 的 r:embed 关系ID
+  │     │     ("comment", cid)           ← w:p 内 commentRangeStart 的 w:id
   │     ├─ w:t 拼接 + w:tab/w:br/w:cr 转义；文本框内标题样式不解析，按普通文本
-  │     └─ mc:AlternateContent 双写（wps:txbx + v:textbox 同文两份）→ 按文本去重只留一份
-  │           → {宿主段落索引: [文本框文本, ...]}
+  │     └─ mc:AlternateContent 双写（wps:txbx + v:textbox 同文两份）→ 按块列表去重只留一份
+  │           → (textbox_map, textbox_image_r_ids, textbox_comment_cids)
+  │           textbox_map: {宿主段落索引: [[blocks, blocks, ...], ...]}
+  │           textbox_image_r_ids: 文本框内图片的 r_id 集合（从段落级图片中移除避免重复）
+  │           textbox_comment_cids: 文本框内批注的 cid 集合（从段落级批注中移除避免重复）
   │
   ├─ 空文档判断
   │     ├─ body 没有任何 w:p → warning + return []
@@ -508,6 +516,7 @@ _process_single_file(file_path)
   │
   ├─ extract_images_from_docx(...)                 ← include_images=True
   │     ├─ 遍历段落 a:blip，通过 relationship 找 image_part
+  │     ├─ 返回 (img_path, paragraph_index, r_id) 三元组——r_id 供文本框映射 OCR
   │     └─ 图片写入 images/<ext>/<source-dir>/
   │
   ├─ self._office.vision.extract_texts(...)       ← VisionImageExtractor 门面
@@ -521,6 +530,7 @@ _process_single_file(file_path)
   │     ├─ 1. collect_comment_anchors   ← 找批注挂点
   │     │     配对正文里的 w:commentRangeStart/End（被批注的文字区间）
   │     │     → {cid: 锚点原文} + {cid: 锚点所在段落索引}
+  │     │     文本框内批注的锚点段落索引 = 宿主段落索引（body 递归遍历不区分嵌套）
   │     │
   │     ├─ 2. load_comments_part + parse_comments_xml   ← 拿批注内容
   │     │     word/comments.xml（python-docx 未建模，走 rels/partname 取 blob）
@@ -542,8 +552,10 @@ _process_single_file(file_path)
   │     ├─ 块级元素按文档顺序产出：段落 / 表格交替；
   │     │     每个段落的尾随块顺序固定为 段落 → 文本框 → 图片 → 表格 → 批注
   │     │     （文本框是正文内容排最前；批注永远最后——它是注释不是内容）
-  │     ├─ 文本框文本插到宿主段落正后方（\n\n 独立块，先于图片/表格/批注）；
+  │     ├─ 文本框内容块插到宿主段落正后方（\n\n 独立块，先于图片/表格/批注）；
   │     │     锚点 -1 → 第 1 页末尾
+  │     │     文本框内有序块：文本（无 prefix）→ 表格（无 prefix）→
+  │     │       图片（加 [图片] prefix）→ 批注（加 [评论] prefix），块间 \n 分隔
   │     ├─ 图片 OCR/VLM 文本插到锚点段落正后方（\n\n 独立块）；
   │     │     页 metadata["images"] 记录本页图片落盘路径
   │     ├─ 表格文本插到锚点段落之后；锚点 -1（文档首段之前）→ 第 1 页开头
@@ -593,9 +605,9 @@ SourceLoadResult { documents: 正文页（含内嵌表格/图片/批注）, erro
                                                    第三章 计划
 ```
 
-即同一锚点段落的尾随块顺序为**文本框 → 图片 OCR 块 → 表格 → 批注块**（本例无表格，故为文本框 → 图片 → 批注），均以 `\n\n` 分隔。排序逻辑：文本框是正文内容排最前，图片/表格是附件居中，批注永远最后（它是注释不是内容）。图片OCR/VLM 原文直接进 text，表格是 Markdown 表格文本，批注块带 `[评论]` 标记。页 metadata：`"images": ["images/png/…/doc_img1.png"]`，批注锚点照常进 `COMMENT_ANCHORS`。
+即同一锚点段落的尾随块顺序为**文本框 → 图片 OCR 块 → 表格 → 批注块**（本例无表格，故为文本框 → 图片 → 批注），均以 `\n\n` 分隔。排序逻辑：文本框是正文内容排最前，图片/表格是附件居中，批注永远最后（它是注释不是内容）。图片OCR/VLM 原文直接进 text（段落级图片加 `[图片]` prefix），表格是 Markdown 表格文本，批注块带 `[评论]` 标记。页 metadata：`"images": ["images/png/…/doc_img1.png"]`，批注锚点照常进 `COMMENT_ANCHORS`。
 
-文本框自身的规则：框内多段落以 `\n` 拼接为一个块整体输出；Word 的 `mc:AlternateContent` 会把同一文本框以 wps（Choice）+ VML（Fallback）双写，提取时按同文去重只出一次；表格单元格里的文本框锚定到表格前最近段落，文档以表格开头时锚点 -1 回退第 1 页末尾。
+文本框自身的规则：框内内容按文档顺序收集为有序块——文本（无 prefix）、表格（无 prefix，转 Markdown）、图片（加 `[图片]` prefix）、批注（加 `[评论]` prefix），块间 `\n` 分隔，整体作为一个块插到宿主段落正后方；Word 的 `mc:AlternateContent` 会把同一文本框以 wps（Choice）+ VML（Fallback）双写，提取时按块列表去重只出一次；表格单元格里的文本框锚定到表格前最近段落，文档以表格开头时锚点 -1 回退第 1 页末尾。文本框内图片/批注由文本框块渲染，从段落级图片/批注中移除以避免重复。
 
 ### 输出 Document 总览
 
@@ -620,7 +632,7 @@ LocalDocDataSource._process_single_file
   ├─ SHA256
   ├─ python-docx 打开文档
   ├─ 提取段落 + Heading 1~9
-  ├─ 提取浮动文本框 w:txbxContent → 按宿主段落归集（AlternateContent 双写去重）
+  ├─ 提取浮动文本框 w:txbxContent → 按宿主段落归集（有序块：文本/表格/图片/批注，AlternateContent 双写去重）
   ├─ 按 w:type="page" 分页
   ├─ 建立页码映射（page_by_paragraph / body_index_to_top / page_break_indices）
   ├─ 可选提取表格 → Markdown（锚点 = 表格前最后一个顶层段落）
@@ -716,7 +728,7 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 - `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。
 - 批注锚点是 `commentRangeStart~End` 间的文字区间，跨表格/文本框内的锚点按"最近顶层段落"近似定位（批注块插到该段落后）；锚点文本截断到 50 字。
 - 批注正文按 `w:p` 分段拼接，修订标记（w:ins/w:del）内的文字按 XML 实际内容收集，不做修订状态过滤。
-- 文本框（`w:txbxContent`）按宿主顶层段落归集：表格内文本框锚定到表格前最近段落，锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）、文本框内嵌套表格不展开；页眉页脚、脚注尾注、`w:sdt` 包裹内容不支持（与 `doc.paragraphs` 口径一致）。
+- 文本框（`w:txbxContent`）按宿主顶层段落归集：表格内文本框锚定到表格前最近段落，锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）；文本框内嵌套表格转 Markdown 并纳入文本框块；文本框内图片/批注由文本框块渲染（图片加 `[图片]` prefix，批注加 `[评论]` prefix），从段落级对应列表中移除避免重复；页眉页脚、脚注尾注、`w:sdt` 包裹内容不支持（与 `doc.paragraphs` 口径一致）。
 
 
 # PPTX 数据源完整流程

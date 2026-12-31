@@ -163,34 +163,85 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         return tables
 
     @staticmethod
-    def _extract_textbox_paragraphs(txbx_element) -> list[str]:
-        """提取一个 w:txbxContent 内的段落文本。
+    def _extract_textbox_content(txbx_element) -> list[tuple[str, str | int]]:
+        """提取一个 w:txbxContent 内的有序内容块。
 
-        w:t 拼接正文，w:tab→\\t、w:br/w:cr→\\n（与批注解析同规则）；
-        文本框内的标题样式不解析，统一按普通文本输出。
-        文本框内嵌套的表格（w:tbl）不展开——罕见场景，避免过度设计。
+        遍历 txbxContent 的直接子元素（w:p / w:tbl），按文档顺序产出内容块：
+          ("text", "段落文本")       ← w:p 的 w:t 拼接，标题样式不解析
+          ("table", "markdown表格")   ← w:tbl 转 Markdown
+          ("image", r_id)            ← w:p 内 a:blip 的 r:embed 关系ID
+          ("comment", cid)           ← w:p 内 commentRangeStart 的 w:id
+
+        文本框内图片只记录 r_id，路径与 OCR 文本由调用方从全局图片提取结果映射；
+        文本框内批注只记录 cid，批注内容由调用方从全局批注结果映射。
+        w:t 拼接正文，w:tab→\\t、w:br/w:cr→\\n（与批注解析同规则）。
         """
         from docx.oxml.ns import qn
+        from src.com.damon.ming.ai.rag.source.common.markdown_table import (
+            format_markdown_table,
+        )
 
-        blocks: list[str] = []
-        for p in txbx_element.findall(qn("w:p")):
-            parts: list[str] = []
-            for node in p.iter():
-                tag = node.tag if isinstance(node.tag, str) else ""
-                if tag == qn("w:t") and node.text:
-                    parts.append(node.text)
-                elif tag == qn("w:tab"):
-                    parts.append("\t")
-                elif tag in (qn("w:br"), qn("w:cr")):
-                    parts.append("\n")
-            text = "".join(parts).strip()
-            if text:
-                blocks.append(text)
+        blocks: list[tuple[str, str | int]] = []
+        for child in txbx_element:
+            tag = child.tag if isinstance(child.tag, str) else ""
+            if tag == qn("w:p"):
+                parts: list[str] = []
+                for node in child.iter():
+                    node_tag = node.tag if isinstance(node.tag, str) else ""
+                    if node_tag == qn("w:t") and node.text:
+                        parts.append(node.text)
+                    elif node_tag == qn("w:tab"):
+                        parts.append("\t")
+                    elif node_tag in (qn("w:br"), qn("w:cr")):
+                        parts.append("\n")
+                text = "".join(parts).strip()
+                if text:
+                    blocks.append(("text", text))
+                # 图片：记录 r:embed 关系ID，路径与 OCR 由全局提取映射
+                for blip in child.iter(qn("a:blip")):
+                    r_id = blip.get(qn("r:embed"))
+                    if r_id:
+                        blocks.append(("image", r_id))
+                # 批注：记录 w:id，批注内容由全局批注映射
+                for crs in child.iter(qn("w:commentRangeStart")):
+                    try:
+                        cid = int(crs.get(qn("w:id")) or 0)
+                    except (TypeError, ValueError):
+                        continue
+                    if cid > 0:
+                        blocks.append(("comment", cid))
+            elif tag == qn("w:tbl"):
+                # 表格 → Markdown
+                rows: list[list[str]] = []
+                for tr in child.findall(qn("w:tr")):
+                    cells: list[str] = []
+                    for tc in tr.findall(qn("w:tc")):
+                        cell_parts: list[str] = []
+                        for p in tc.findall(qn("w:p")):
+                            for node in p.iter():
+                                node_tag = node.tag if isinstance(node.tag, str) else ""
+                                if node_tag == qn("w:t") and node.text:
+                                    cell_parts.append(node.text)
+                                elif node_tag in (qn("w:br"), qn("w:cr")):
+                                    cell_parts.append("\n")
+                        cell_text = "".join(cell_parts).strip()
+                        cells.append(cell_text)
+                    rows.append(cells)
+                if rows:
+                    table_text = format_markdown_table(rows[0], rows[1:])
+                    if table_text:
+                        blocks.append(("table", table_text))
         return blocks
 
     @staticmethod
-    def _extract_textboxes(body_element) -> dict[int, list[str]]:
-        """提取文档中所有浮动文本框（w:txbxContent）文本，按宿主顶层段落归集。
+    def _extract_textboxes(
+        body_element,
+    ) -> tuple[
+        dict[int, list[list[tuple[str, str | int]]]],
+        set[int],
+        set[str],
+    ]:
+        """提取文档中所有浮动文本框（w:txbxContent）内容块，按宿主顶层段落归集。
 
         doc.paragraphs 只含 body 顶层 w:p，文本框内容在 w:txbxContent 深层
         子树里需要单独遍历。锚点口径与表格/图片/批注一致：
@@ -199,13 +250,22 @@ class LocalDocDataSource(LocalDirectoryDataSource):
           - 文档以表格开头          → 锚点 -1，由调用方回退第 1 页末尾
 
         Returns:
-            {top_level_paragraph_index: [textbox_text, ...]}
-            每个 textbox_text 是一个完整文本框的段落拼接（段间 \\n）。
-            mc:AlternateContent 双写的同文副本按文本去重，只保留一份。
+            (textbox_map, textbox_image_r_ids, textbox_comment_cids)
+            textbox_map: {top_level_paragraph_index: [ [blocks, blocks, ...] ]}
+                每个文本框的块列表作为一个子列表，便于按文本框计数和渲染。
+                每个 block 是 ("text"|"table"|"image"|"comment", data) 元组。
+            textbox_image_r_ids: 文本框内图片的 r:embed 关系ID 集合，
+                供调用方从段落级图片中移除（避免重复渲染）。
+            textbox_comment_cids: 文本框内批注的 comment id 集合，
+                供调用方从段落级批注中移除（避免重复渲染）。
+
+        mc:AlternateContent 双写的同文副本按块列表去重，只保留一份。
         """
         from docx.oxml.ns import qn
 
-        textbox_map: dict[int, list[str]] = {}
+        textbox_map: dict[int, list[list[tuple[str, str | int]]]] = {}
+        textbox_image_r_ids: set[str] = set()
+        textbox_comment_cids: set[int] = set()
         top_idx = -1  # 当前最近的顶层段落索引（body 直接子 w:p）
 
         for child in body_element:
@@ -220,17 +280,65 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             # 表格前最近段落（top_idx 此时即该值，与表格锚点同规则）
             # 同文去重：Word 的浮动文本框以 mc:AlternateContent 双写
             # （Choice 的 wps:txbx + Fallback 的 v:textbox，内容相同），
-            # iter 会命中两次，按文本去重只保留首份。
-            seen_texts: set[str] = set()
+            # iter 会命中两次，按块列表去重只保留首份。
+            seen_block_keys: set[tuple[tuple[str, str | int], ...]] = set()
             for txbx in child.iter(qn("w:txbxContent")):
-                text = "\n".join(
-                    LocalDocDataSource._extract_textbox_paragraphs(txbx)
-                ).strip()
-                if text and text not in seen_texts:
-                    seen_texts.add(text)
-                    textbox_map.setdefault(top_idx, []).append(text)
+                blocks = LocalDocDataSource._extract_textbox_content(txbx)
+                if not blocks:
+                    continue
+                block_key = tuple(blocks)
+                if block_key in seen_block_keys:
+                    continue
+                seen_block_keys.add(block_key)
+                textbox_map.setdefault(top_idx, []).append(blocks)
+                # 收集文本框内图片 r_id 和批注 cid
+                for kind, data in blocks:
+                    if kind == "image":
+                        textbox_image_r_ids.add(data)  # type: ignore[arg-type]
+                    elif kind == "comment":
+                        textbox_comment_cids.add(data)  # type: ignore[arg-type]
 
-        return textbox_map
+        return textbox_map, textbox_image_r_ids, textbox_comment_cids
+
+    def _render_textbox_block(
+        self,
+        txbx_blocks: list[tuple[str, str | int]],
+        r_id_to_text: dict[str, str],
+        r_id_to_path: dict[str, str],
+        comment_by_cid: dict[int, OfficeComment],
+        page_image_list: list[str],
+        page_comment_list: list[OfficeComment],
+    ) -> str:
+        """将一个文本框的有序内容块渲染为单个文本段。
+
+        文本与表格不加 prefix，直接拼接；
+        图片加 image_prefix（复用 format_image_text），批注加 comment_context_prefix
+        （复用 format_comment_line）。块间以 \\n 分隔，图片/批注的路径与锚点
+        同步写入 page_image_list / page_comment_list。
+        """
+        from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
+            format_comment_line,
+        )
+
+        parts: list[str] = []
+        for kind, data in txbx_blocks:
+            if kind == "text" or kind == "table":
+                parts.append(data)  # type: ignore[arg-type]
+            elif kind == "image":
+                r_id = data  # type: ignore[assignment]
+                ocr_text = r_id_to_text.get(r_id, "")
+                if ocr_text:
+                    parts.append(self._office.format_image_text(ocr_text))
+                img_path = r_id_to_path.get(r_id, "")
+                if img_path:
+                    page_image_list.append(img_path)
+            elif kind == "comment":
+                cid = data  # type: ignore[assignment]
+                comment = comment_by_cid.get(cid)
+                if comment:
+                    parts.append(format_comment_line(comment))
+                    page_comment_list.append(comment)
+        return "\n".join(parts) if parts else ""
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 DOCX 文件"""
@@ -258,7 +366,9 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # ── 浮动文本框提取：w:txbxContent 不在 doc.paragraphs 内，单独收集 ──
         # 锚点口径与表格/图片/批注一致：宿主顶层段落索引，表格内文本框
         # 归入表格前最近段落，文档以表格开头时为 -1（回退第 1 页末尾）。
-        textbox_map = self._extract_textboxes(body_element)
+        textbox_map, textbox_image_r_ids, textbox_comment_cids = (
+            self._extract_textboxes(body_element)
+        )
 
         # 检查文档是否有内容
         if (
@@ -312,6 +422,23 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 reply_prefix=self._office.comment_reply_prefix,
             )
 
+        # 构建 cid → OfficeComment 完整映射（含文本框内批注），
+        # 用于文本框块渲染；随后从段落级批注中移除文本框内批注避免重复
+        comment_by_cid: dict[int, OfficeComment] = {}
+        for comments in para_comments.values():
+            for c in comments:
+                comment_by_cid[c.sort_key] = c
+
+        # 文本框内批注由文本框块渲染，从段落级批注中移除以避免重复
+        if textbox_comment_cids and para_comments:
+            for cid in textbox_comment_cids:
+                for para_idx in list(para_comments.keys()):
+                    para_comments[para_idx] = [
+                        c for c in para_comments[para_idx] if c.sort_key != cid
+                    ]
+                    if not para_comments[para_idx]:
+                        del para_comments[para_idx]
+
         # 按 page break 分组段落（保留全局段落索引，供批注定位）
         pages: list[list[tuple[int, str, int | None]]] = []
         current_page_paras: list[tuple[int, str, int | None]] = []
@@ -349,8 +476,11 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # 图片 OCR 文本不再生成独立 Document，而是按锚点段落插入正文页
         # （与批注同规则：锚点段落正后方，\n\n 分段），保持图文上下文；
         # 锚点段落未知（-1）的回退第 1 页末尾。
+        # 文本框内图片由文本框块渲染，从段落级图片中移除以避免重复。
         image_texts: list[str] = []
         para_images: dict[int, list[tuple[str, str]]] = {}
+        r_id_to_text: dict[str, str] = {}
+        r_id_to_path: dict[str, str] = {}
         if self._office.include_images:
             from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
                 extract_images_from_docx,
@@ -360,15 +490,22 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 doc, self._images_dir, file_path, file_sha256
             )
             image_text_results = self._office.vision.extract_texts(
-                [img_path for img_path, _ in docx_images]
+                [img_path for img_path, _, _ in docx_images]
             )
 
-            for (img_path, paragraph_index), img_text in zip(
+            for (img_path, paragraph_index, r_id), img_text in zip(
                 docx_images, image_text_results
             ):
+                # 构建 r_id → OCR文本 / 路径映射，供文本框内图片渲染
+                r_id_to_text[r_id] = img_text
+                r_id_to_path[r_id] = img_path
+
                 if not img_text:
                     continue
                 image_texts.append(img_text)
+                # 文本框内图片由文本框块渲染，不在段落级重复
+                if r_id in textbox_image_r_ids:
+                    continue
                 # extract_images_from_docx 返回的是 body 递归顺序索引
                 # （含表格内段落），先映射到顶层段落索引；
                 # 映射失败的归 -1，回退第 1 页末尾（与批注同规则）。
@@ -415,11 +552,20 @@ class LocalDocDataSource(LocalDirectoryDataSource):
 
             for pidx, text, level in page_paras:
                 para_lines.append(f"{'#' * min(level, 6)} {text}" if level else text)
-                # 浮动文本框文本插到宿主段落正后方（正文内容，先于图片/表格/批注）
-                for txbx_text in textbox_map.get(pidx, []):
+                # 浮动文本框内容块插到宿主段落正后方（先于图片/表格/批注）
+                for txbx_blocks in textbox_map.get(pidx, []):
                     flush_paragraphs()
-                    segments.append(txbx_text)
-                    page_textbox_count += 1
+                    txbx_text = self._render_textbox_block(
+                        txbx_blocks,
+                        r_id_to_text,
+                        r_id_to_path,
+                        comment_by_cid,
+                        page_image_list,
+                        page_comment_list,
+                    )
+                    if txbx_text:
+                        segments.append(txbx_text)
+                        page_textbox_count += 1
                 # 图片 OCR 文本插到锚点段落正后方（与批注同规则，\n\n 分段）
                 for img_text, img_path in para_images.get(pidx, []):
                     flush_paragraphs()
@@ -450,9 +596,18 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                         f"file={file_name} | 文本框={len(fb_textboxes)} "
                         f"批注={len(fb_comments)} 图片={len(fb_images)}"
                     )
-                for txbx_text in fb_textboxes:
-                    segments.append(txbx_text)
-                    page_textbox_count += 1
+                for txbx_blocks in fb_textboxes:
+                    txbx_text = self._render_textbox_block(
+                        txbx_blocks,
+                        r_id_to_text,
+                        r_id_to_path,
+                        comment_by_cid,
+                        page_image_list,
+                        page_comment_list,
+                    )
+                    if txbx_text:
+                        segments.append(txbx_text)
+                        page_textbox_count += 1
                 if fb_comments:
                     segments.extend(format_comment_lines(fb_comments))
                     page_comment_list.extend(fb_comments)
