@@ -89,7 +89,7 @@ SourceLoadResult { documents: K 个 Document, errors: [...] }
 
 ## XLSX 数据源完整流程
 
-文件：`office/xlsx/xlsx_data_source.py`，引擎名 `"xlsx"`，扩展名 `.xlsx`
+文件：`office/xlsx/xlsx_data_source.py`（编排）+ `office/xlsx/xlsx_extract.py`（纯函数提取）+ `office/xlsx/xlsx_images.py`（图片提取），引擎名 `"xlsx"`，扩展名 `.xlsx`
 
 ```
 XLSX 文件
@@ -142,8 +142,8 @@ _process_single_file(file_path)
   │     ├─ header_row = next(rows_iter)             ← 第 1 行当表头
   │     │     ├─ None → 无数据 sheet：没有任何行，没有批次可挂；
   │     │     │     图片/批注走 聚合 Document（无表头段）
-  │     │     ├─ headers = _trim_trailing_empty()
-  │     │     │     └─ _trim_trailing_empty：去尾部空单元格
+  │     │     ├─ headers = trim_trailing_empty()
+  │     │     │     └─ trim_trailing_empty：去尾部空单元格
   │     │     └─ headers 空 → 无数据 sheet：表头全空，没有表格数据；
   │     │           图片/批注同走聚合 Document（headers 为空不渲染表格段）
   │     │
@@ -152,7 +152,7 @@ _process_single_file(file_path)
   │     ├─ for physical_row_num, row_values in enumerate(rows_iter, start=2)
   │     │     │                        ← 第二层循环：逐数据行（start=2 因为表头占第1行）
   │     │     │
-  │     │     ├─ row_cells = _trim_trailing_empty()
+  │     │     ├─ row_cells = trim_trailing_empty()
   │     │     ├─ if not row_cells: continue       ← 空行跳过，physical_row_num 继续递增
   │     │     │
   │     │     ├─ batch_rows.append(row_cells)
@@ -338,7 +338,7 @@ extract_sheet_images()  ← 每文件一次，zip 内按关系链解析（openpy
 | PAGE 语义 | `page_index` 按文件内递增 | `global_page_index` **跨 sheet 连续递增** |
 | 行号 | `total_rows` 逻辑行号 | `physical_row_num` **物理行号**（空行也占号） |
 | 表头 | pandas 第一行自动识别 | 手动 `next(rows_iter)` 取第 1 行 |
-| 空值处理 | `keep_default_na=False` 保留原始字符串 | `_cell_to_text(None)=""` + `_trim_trailing_empty` 去尾部空 |
+| 空值处理 | `keep_default_na=False` 保留原始字符串 | `cell_to_text(None)=""` + `trim_trailing_empty` 去尾部空 |
 | 特有 metadata | 无 | `SHEET_NAME` + `SOURCE_CONTEXT="工作表 xxx"` + `images`（本批图片路径） |
 | 批注 / 图片 | 不支持 | 批注按物理行号归批（区间外兜底到首批/末批）；图片按锚定行归批（区间外兜底到最近批次；无数据批次的 sheet 聚合为一条表头+图片+批注 Document） |
 | 统计 | `total_rows` | `total_rows` + `total_sheets` + `total_comments` + `total_images` |
@@ -453,7 +453,7 @@ SourceLoadResult { documents: N 个 Document, errors: [...] }
 
 # DOCX 数据源完整流程
 
-文件：`office/docx/doc_data_source.py`，引擎名 `"doc"`，扩展名 `.docx`；旧版 `.doc` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.docx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+文件：`office/docx/doc_data_source.py`（编排）+ `office/docx/doc_extract.py`（段落/表格/文本框纯提取），引擎名 `"doc"`，扩展名 `.docx`；旧版 `.doc` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.docx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
 
 ```
 DOCX 文件（.docx）
@@ -479,11 +479,11 @@ _process_single_file(file_path)
   │     ├─ 建立 body_index_to_top：递归段落索引 → 顶层段落索引
   │     └─ w:type="page" → page_break_indices + current_page += 1
   │
-  ├─ _extract_paragraphs(doc)
+  ├─ extract_paragraphs(doc)
   │     └─ [(text.strip(), heading_level)]
   │           style.name 匹配 Heading 1~9 → 1~9；普通段落 → None
   │
-  ├─ _extract_textboxes(body_element)               ← 浮动文本框（doc.paragraphs 不含）
+  ├─ extract_textboxes(body_element)               ← 浮动文本框（doc.paragraphs 不含）
   │     ├─ 遍历 body 直接子元素（w:p / w:tbl），找 w:txbxContent
   │     ├─ 文本框在段落 run 里 → 锚定该顶层段落；在表格单元格里 → 锚定表格前最近段落
   │     ├─ 锚点 -1（文档以表格开头）→ 回退第 1 页末尾（与批注/图片同规则）
@@ -506,7 +506,7 @@ _process_single_file(file_path)
   ├─ 按 page_break_indices 分组 paragraphs
   │     └─ 遇到分页符段落 → 当前页结束；无分页符 → 整篇作为 1 页
   │
-  ├─ _extract_tables(doc)                          ← include_tables=True
+  ├─ extract_tables(doc)                          ← include_tables=True
   │     ├─ 遍历 body 顶层元素，识别 w:tbl
   │     ├─ 按 doc.tables 顺序取表格
   │     ├─ 第一行为表头，format_markdown_table(header_row, data_rows)
@@ -683,7 +683,7 @@ LocalDocDataSource._process_single_file
 - 否则 → 嵌套段落（表格内等），只更新 `body_index_to_top`
 - 段落 XML 含 `w:type="page"` → 该段落归入当前页末尾，`current_page += 1`
 
-两套索引必须分开：`doc.paragraphs` / `_extract_paragraphs` 只含顶层段落，而图片提取返回的是 body 递归顺序索引（含表格内段落），混用会导致页码错位。
+两套索引必须分开：`doc.paragraphs` / `extract_paragraphs` 只含顶层段落，而图片提取返回的是 body 递归顺序索引（含表格内段落），混用会导致页码错位。
 
 **顶层段落 vs 嵌套段落**：把 DOCX 想象成一棵树——
 
@@ -759,7 +759,7 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 
 # PPTX 数据源完整流程
 
-文件：`office/pptx/pptx_data_source.py`，引擎名 `"pptx"`，扩展名 `.pptx`；旧版 `.ppt` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.pptx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
+文件：`office/pptx/pptx_data_source.py`（编排）+ `office/pptx/pptx_extract.py`（形状/表格/图片纯提取），引擎名 `"pptx"`，扩展名 `.pptx`；旧版 `.ppt` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.pptx`，再复用本流程。纯同步实现，线程编排由上层 `RagChoreographer` 负责。
 
 ```
 PPTX 文件（.pptx）
@@ -783,24 +783,24 @@ _process_single_file(file_path)
   │
   ├─ for slide_idx, slide in enumerate(prs.slides)  ← 唯一一层循环：逐幻灯片
   │     │
-  │     ├─ _extract_text_from_shapes(slide.shapes)
+  │     ├─ extract_text_from_shapes(slide.shapes)
   │     │     ├─ shape.has_text_frame → para.text.strip() 非空才收
   │     │     └─ shape_type == GROUP → 递归 shape.shapes（组合形状）
   │     │     → slide_text = "\n".join(texts)
   │     │
   │     ├─ 备注（include_notes 且 slide.has_notes_slide）
-  │     │     └─ _extract_text_from_shapes(notes_slide.shapes)
+  │     │     └─ extract_text_from_shapes(notes_slide.shapes)
   │     │           → notes_text 非空 → total_notes_count += 1
   │     │
   │     ├─ 表格（include_tables）
-  │     │     └─ _extract_tables_from_shapes(slide.shapes)
+  │     │     └─ extract_tables_from_shapes(slide.shapes)
   │     │           ├─ shape.has_table → table.rows
   │     │           │     └─ format_markdown_table() 
   │     │           └─ GROUP → 递归
   │     │           → total_tables_count += len(table_texts)
   │     │
   │     ├─ 图片 + OCR（include_images）
-  │     │     └─ _extract_images_from_slide(...)   ← 见下方子流程
+  │     │     └─ extract_images_from_slide(...)   ← 见下方子流程
   │     │           → (image_texts, all_image_paths)
   │     │
   │     ├─ 批注（include_comments）→ collect_slide_comments()
@@ -834,7 +834,7 @@ _process_single_file(file_path)
 SourceLoadResult { documents: 有效幻灯片数 个 Document, errors: [...] }
 ```
 
-### _extract_images_from_slide 子流程
+### extract_images_from_slide 子流程
 
 python-pptx 没有直接的图片 API，走 XML + package relationship：
 

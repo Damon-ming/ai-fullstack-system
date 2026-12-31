@@ -63,6 +63,11 @@ from src.com.damon.ming.ai.rag.source.office.common.office_comment.xlsx_comments
 from src.com.damon.ming.ai.rag.source.office.common.options import (
     OfficeExtractOptions,
 )
+from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_extract import (
+    cell_to_text,
+    row_distance,
+    trim_trailing_empty,
+)
 from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_images import (
     extract_sheet_images,
 )
@@ -101,18 +106,6 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         self._office = office
         self._batch_rows = batch_rows
         self._sheet_source_prefix = sheet_source_prefix
-
-    @staticmethod
-    def _cell_to_text(value: object) -> str:
-        if value is None:
-            return ""
-        return str(value)
-
-    @staticmethod
-    def _trim_trailing_empty(cells: list[str]) -> list[str]:
-        while cells and cells[-1] == "":
-            cells.pop()
-        return cells
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 XLSX 文件（流式逐 sheet、逐行读取）"""
@@ -171,8 +164,8 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     total_comments_count += orphan_comments
                     continue
 
-                headers = self._trim_trailing_empty(
-                    [self._cell_to_text(cell) for cell in header_row]
+                headers = trim_trailing_empty(
+                    [cell_to_text(cell) for cell in header_row]
                 )
                 if not headers:
                     # 表头全空：没有表格数据可读，但图片/批注仍可能有价值
@@ -269,8 +262,8 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 for physical_row_num, row_values in enumerate(
                     rows_iter, start=2
                 ):  # start=2 因为表头是第1行
-                    row_cells = self._trim_trailing_empty(
-                        [self._cell_to_text(cell) for cell in row_values]
+                    row_cells = trim_trailing_empty(
+                        [cell_to_text(cell) for cell in row_values]
                     )
                     if not row_cells:
                         # 空行跳过，保持物理行号连续
@@ -339,9 +332,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                         else:
                             target_doc = min(
                                 sheet_batches,
-                                key=lambda b: self._row_distance(
-                                    anchor_row, b[1], b[2]
-                                ),
+                                key=lambda b: row_distance(anchor_row, b[1], b[2]),
                             )[0]
                         if image_text:
                             image_text = self._office.format_image_text(image_text)
@@ -383,15 +374,6 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
             f"sha256={file_sha256[:8]}..."
         )
         return docs
-
-    @staticmethod
-    def _row_distance(row: int, row_start: int, row_end: int) -> int:
-        """锚点行到批次行区间的距离（区间内为 0）。"""
-        if row < row_start:
-            return row_start - row
-        if row > row_end:
-            return row - row_end
-        return 0
 
     def _attach_unclaimed_comments(
         self,
