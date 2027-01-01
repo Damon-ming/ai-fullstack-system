@@ -20,6 +20,7 @@ PPTX 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - office.comment_context_prefix: 批注输出标记词
   - office.comment_reply_prefix: 线程评论回复标记词（slide rels 有 /threadedComment 时生效）
   - office.image_prefix: 图片 OCR/VLM 文本标记词（空串不加标记）
+  - pptx.slide_source_prefix: SOURCE_CONTEXT 文案前缀
 
 page 语义：每张幻灯片 = 一"页"，page_index 按幻灯片顺序递增。
 """
@@ -46,6 +47,7 @@ from src.com.damon.ming.ai.rag.source.base import (
     LocalDirectoryDataSource,
 )
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
+    ElementAnchor,
     ElementAnchorType,
 )
 from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
@@ -93,6 +95,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         include_tables: bool,
         include_notes: bool,
         notes_prefix: str,
+        slide_source_prefix: str,
         office: OfficeExtractOptions,
     ):
         super().__init__(folder_path)
@@ -103,6 +106,8 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
         self._include_notes = include_notes
         # 备注标记词：空串表示不加标记词（直接追加备注文本）
         self._notes_prefix = notes_prefix or ""
+        # SOURCE_CONTEXT 文案前缀，拼接在幻灯片序号之前
+        self._slide_source_prefix = slide_source_prefix
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 PPTX 文件"""
@@ -207,24 +212,24 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
 
             # 元素锚点：顺序与正文追加顺序一致（表格 → 图片 → 批注）；
             # label 为形状名（批注沿用其自身的形状锚点），取不到为空串
-            slide_anchors: list[dict[str, str]] = (
+            slide_anchors: list[ElementAnchor] = (
                 [
-                    {"type": ElementAnchorType.TABLE, "label": name}
+                    ElementAnchor(type=ElementAnchorType.TABLE, label=name)
                     for name, _ in table_texts
                 ]
                 + [
-                    {"type": ElementAnchorType.IMAGE, "label": name}
+                    ElementAnchor(type=ElementAnchorType.IMAGE, label=name)
                     for name in image_anchor_labels
                 ]
                 + [
-                    {
-                        "type": ElementAnchorType.COMMENT,
-                        "label": (
+                    ElementAnchor(
+                        type=ElementAnchorType.COMMENT,
+                        label=(
                             c.anchor.label
                             if c.anchor is not None and c.anchor.label
                             else ""
                         ),
-                    }
+                    )
                     for c in slide_comments
                 ]
             )
@@ -236,7 +241,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 SOURCE_REF_ID: file_sha256,
                 PAGE: slide_idx + 1,
                 SLIDE_INDEX: slide_idx,
-                SOURCE_CONTEXT: f"幻灯片 {slide_idx + 1}",
+                SOURCE_CONTEXT: f"{self._slide_source_prefix}{slide_idx + 1}",
                 SECTION_GROUP: f"slide:{slide_idx}",
                 IMAGE_PATHS: all_image_paths,
             }

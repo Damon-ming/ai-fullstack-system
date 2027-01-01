@@ -22,11 +22,11 @@ xl/worksheets/_rels/sheetN.xml.rels 建立。
 """
 
 import posixpath
-import re
 import zipfile
 
 from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
     CommentAnchor,
+    CommentAnchorKind,
     CommentReply,
     OfficeComment,
     format_reply_suffix,
@@ -42,6 +42,17 @@ from src.com.damon.ming.ai.rag.source.office.common.ooxml_zip import (
 from src.com.damon.ming.log import pin
 
 logger = pin("XlsxComments")
+
+
+def _ref_row(ref: str | None) -> int | None:
+    """从单元格引用末尾提取行号，如 'B12' → 12；无匹配返回 None。"""
+    if not ref:
+        return None
+    i = len(ref)
+    while i > 0 and ref[i - 1].isdigit():
+        i -= 1
+    digits = ref[i:]
+    return int(digits) if digits else None
 
 
 def _element_text(el) -> str:
@@ -173,7 +184,7 @@ def _threaded_comments_for_sheet(
 
     def author_name(el: dict) -> str:
         return persons.get(el["personId"]) or (
-            f"#{el['personId']}" if el["personId"] else "未知作者"
+            f"#{el['personId']}" if el["personId"] else "Unknown"
         )
 
     def emit_root(el: dict) -> None:
@@ -187,10 +198,9 @@ def _threaded_comments_for_sheet(
         nonlocal sort_counter
         text = el["text"].strip()
         ref = resolve_ref(el)
-        row_match = re.search(r"(\d+)$", ref) if ref else None
-        if not row_match:
+        row_num = _ref_row(ref)
+        if row_num is None:
             return
-        row_num = int(row_match.group(1))
 
         replies: list[CommentReply] = []
         for reply in descendants(el["id"]):
@@ -214,7 +224,9 @@ def _threaded_comments_for_sheet(
                 standalone = OfficeComment(
                     author=f"{reply.author}{format_reply_suffix(reply_prefix, reply.reply_to)}",
                     text=reply.text,
-                    anchor=CommentAnchor(label=f"{sheet_name}!{ref}", kind="cell"),
+                    anchor=CommentAnchor(
+                        label=f"{sheet_name}!{ref}", kind=CommentAnchorKind.CELL
+                    ),
                     sort_key=sort_counter,
                     tag=comment_context_prefix,
                 )
@@ -226,7 +238,9 @@ def _threaded_comments_for_sheet(
             author=author_name(el),
             text=text,
             replies=tuple(replies),
-            anchor=CommentAnchor(label=f"{sheet_name}!{ref}", kind="cell"),
+            anchor=CommentAnchor(
+                label=f"{sheet_name}!{ref}", kind=CommentAnchorKind.CELL
+            ),
             sort_key=sort_counter,
             tag=comment_context_prefix,
             reply_prefix=reply_prefix,
@@ -264,10 +278,9 @@ def _legacy_comments_for_sheet(
         if local_name(el) != "comment":
             continue
         ref = el.get("ref") or ""
-        row_match = re.search(r"(\d+)$", ref)
-        if not row_match:
+        row_num = _ref_row(ref)
+        if row_num is None:
             continue
-        row_num = int(row_match.group(1))
 
         text = _element_text(el)
         if not text:
@@ -284,7 +297,9 @@ def _legacy_comments_for_sheet(
             author=author,
             text=text,
             tag=comment_context_prefix,
-            anchor=CommentAnchor(label=f"{sheet_name}!{ref}", kind="cell"),
+            anchor=CommentAnchor(
+                label=f"{sheet_name}!{ref}", kind=CommentAnchorKind.CELL
+            ),
         )
         comments_by_row.setdefault(row_num, []).append(comment)
     return comments_by_row
@@ -344,7 +359,7 @@ def load_sheet_comments(
                 comments_part = None
                 threaded_part_paths: list[str] = []
                 sheet_rels_root = parse_xml(zf.read(sheet_rels))
-                for rel_type, target, _rid in iter_relationships(sheet_rels_root):
+                for rel_type, target, _ in iter_relationships(sheet_rels_root):
                     if not target:
                         continue
                     # 注意顺序：先判 threadedComments，避免误吞
@@ -384,6 +399,6 @@ def load_sheet_comments(
                         comments
                     )
     except Exception as e:
-        logger.exception(f"[XlsxDataSource] 批注解析失败 | file={file_path} | {e!s}")
+        logger.debug(f"[XlsxDataSource] 批注解析失败 | file={file_path} | {e!s}")
         return {}
     return result

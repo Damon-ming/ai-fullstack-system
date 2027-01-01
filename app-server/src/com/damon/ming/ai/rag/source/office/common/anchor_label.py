@@ -2,7 +2,7 @@
 """元素锚点标签：宿主段落/行文本 → 定位用短摘要。
 
 供 docx / xlsx 数据源生成 metadata[ELEMENT_ANCHORS] 的 label：
-压缩空白 → 截断 ANCHOR_LABEL_MAX 字符 → 加省略号与中文引号。
+压缩空白 → 截断 ANCHOR_LABEL_MAX 字符 → 加省略号与引号。
 明文短摘要供前端展示与模糊匹配，不做 hash/编码。
 """
 
@@ -17,5 +17,5 @@ def anchor_snippet(text: str | None) -> str:
     if not snippet:
         return ""
     if len(snippet) > ANCHOR_LABEL_MAX:
-        snippet = snippet[:ANCHOR_LABEL_MAX] + "…"
-    return f"“{snippet}”"
+        snippet = snippet[:ANCHOR_LABEL_MAX] + "..."
+    return f'"{snippet}"'

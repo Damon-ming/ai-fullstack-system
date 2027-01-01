@@ -343,7 +343,7 @@ def extract_textbox_content(
 
 def extract_textboxes(
     body_element,
-    owner_label: str = "归属",
+    owner_label: str,
 ) -> tuple[
     dict[int, list[list[tuple[TextboxBlockKind, str | int]]]],
     set[int],

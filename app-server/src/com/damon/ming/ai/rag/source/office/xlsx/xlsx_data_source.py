@@ -57,6 +57,7 @@ from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
     anchor_snippet,
 )
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
+    ElementAnchor,
     ElementAnchorType,
 )
 from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
@@ -227,6 +228,10 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     sheet_name: str = sheet_name,
                     headers: list = headers,
                     comments_by_row: dict = comments_by_row,
+                    header_label: str = header_label,
+                    consumed_comment_rows: set[int] = consumed_comment_rows,
+                    pending_images: list = pending_images,
+                    sheet_batches: list = sheet_batches,
                 ) -> None:
                     nonlocal global_page_index, batch_rows, total_comments_count
                     if not batch_rows:
@@ -265,19 +270,19 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                     # 元素锚点：顺序与正文追加顺序一致（先图片后批注）；
                     # 图片 label = 锚点单元格引用（Sheet!B2），批注 label 沿用
                     # 批注自身的单元格引用；absoluteAnchor/无锚点批注回退表头摘要
-                    batch_anchors: list[dict[str, str]] = [
-                        {
-                            "type": ElementAnchorType.IMAGE,
-                            "label": _image_anchor_label(
+                    batch_anchors: list[ElementAnchor] = [
+                        ElementAnchor(
+                            type=ElementAnchorType.IMAGE,
+                            label=_image_anchor_label(
                                 sheet_name, e[0], e[1], header_label
                             ),
-                        }
+                        )
                         for e in matched_images
                     ] + [
-                        {
-                            "type": ElementAnchorType.COMMENT,
-                            "label": _comment_anchor_label(c, header_label),
-                        }
+                        ElementAnchor(
+                            type=ElementAnchorType.COMMENT,
+                            label=_comment_anchor_label(c, header_label),
+                        )
                         for c in batch_comments
                     ]
                     text = table_text
@@ -390,7 +395,9 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                         else:
                             target_doc = min(
                                 sheet_batches,
-                                key=lambda b: row_distance(anchor_row, b[1], b[2]),
+                                key=lambda b, ar=anchor_row: row_distance(
+                                    ar, b[1], b[2]
+                                ),
                             )[0]
                         if image_text:
                             image_text = self._office.format_image_text(image_text)
@@ -409,15 +416,15 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                             list(elem_anchors) if isinstance(elem_anchors, list) else []
                         )
                         merged.append(
-                            {
-                                "type": ElementAnchorType.IMAGE,
-                                "label": _image_anchor_label(
+                            ElementAnchor(
+                                type=ElementAnchorType.IMAGE,
+                                label=_image_anchor_label(
                                     sheet_name,
                                     anchor_row,
                                     anchor_col,
                                     header_label,
                                 ),
-                            }
+                            )
                         )
                         target_doc.metadata[ELEMENT_ANCHORS] = merged
 
@@ -470,7 +477,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         if not sheet_batches:
             return 0
         first_doc, first_start, _ = sheet_batches[0]
-        last_doc, _, last_end = sheet_batches[-1]
+        last_doc, _, _ = sheet_batches[-1]
 
         first_comments: list[OfficeComment] = []
         last_comments: list[OfficeComment] = []
@@ -494,10 +501,10 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
                 f"{current}\n\n" + "\n\n".join(lines) if current else "\n\n".join(lines)
             )
             elem_anchors = [
-                {
-                    "type": ElementAnchorType.COMMENT,
-                    "label": _comment_anchor_label(c, fallback_label),
-                }
+                ElementAnchor(
+                    type=ElementAnchorType.COMMENT,
+                    label=_comment_anchor_label(c, fallback_label),
+                )
                 for c in comments
             ]
             existing = doc.metadata.get(ELEMENT_ANCHORS)
@@ -548,17 +555,17 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         # 元素锚点兜底 label：表头首列摘要，表头也没有时用工作表名
         fallback_label = anchor_snippet(headers[0] if headers else "") or sheet_name
         # 顺序：表头 → 图片 → 批注（与正文 sections 顺序一致）
-        orphan_anchors: list[dict[str, str]] = [
-            {
-                "type": ElementAnchorType.IMAGE,
-                "label": _image_anchor_label(sheet_name, e[0], e[1], fallback_label),
-            }
+        orphan_anchors: list[ElementAnchor] = [
+            ElementAnchor(
+                type=ElementAnchorType.IMAGE,
+                label=_image_anchor_label(sheet_name, e[0], e[1], fallback_label),
+            )
             for e in pending_images
         ] + [
-            {
-                "type": ElementAnchorType.COMMENT,
-                "label": _comment_anchor_label(c, fallback_label),
-            }
+            ElementAnchor(
+                type=ElementAnchorType.COMMENT,
+                label=_comment_anchor_label(c, fallback_label),
+            )
             for c in orphan_comments
         ]
 

@@ -185,6 +185,10 @@ class PptxSourceParams(_TabularOfficeSourceParams):
     def _normalize_notes_prefix(cls, value: str | None) -> str:
         return _normalize_prefix("pptx", value)
 
+    # slide_source_prefix：SOURCE_CONTEXT 文案前缀，直接拼接在幻灯片序号之前；
+    # 随 embedding 模型语言能力调整（如英文模型可改为 "slide "）
+    slide_source_prefix: StrictStr
+
 
 class HtmlSourceParams(_SourceParams):
     """HTML 数据源配置。"""

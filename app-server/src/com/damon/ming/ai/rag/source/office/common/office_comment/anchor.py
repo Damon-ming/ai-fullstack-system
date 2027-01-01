@@ -9,10 +9,19 @@ pptx_comments / xlsx_comments / docx_comments）；本模块只统一
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from typing import Literal
+from enum import Enum
+
 
 # 批注锚点类型：shape=PPTX 形状名、cell=XLSX "{sheet}!{ref}"、text=DOCX 被批注原文
-CommentAnchorKind = Literal["shape", "cell", "text"]
+class CommentAnchorKind(str, Enum):
+    """批注锚点类型枚举。
+
+    str 继承使枚举值可直接当字符串使用（比较、JSON 序列化均兼容）。
+    """
+
+    SHAPE = "shape"  # PPTX 形状名
+    CELL = "cell"  # XLSX "{sheet}!{ref}"
+    TEXT = "text"  # DOCX 被批注原文
 
 
 @dataclass(frozen=True)
@@ -22,13 +31,13 @@ class CommentAnchor:
     label 是面向阅读的完整锚点描述，格式细节由产出方决定：
       - pptx: 形状名（如 "正文框"）
       - xlsx: "{sheet}!{cell_ref}"（如 "Sheet1!B2"）
-      - docx: "“被批注原文…”"（含引号，已截断）
+      - docx: "被批注原文..."（含引号，已截断）
     kind 仅作标识（CommentAnchorKind），当前无消费方分支，预留给
     前端/调试按锚点类型区分展示；空串表示未标注。
     """
 
     label: str
-    kind: CommentAnchorKind | Literal[""] = ""
+    kind: CommentAnchorKind | str = ""
 
 
 @dataclass(frozen=True)

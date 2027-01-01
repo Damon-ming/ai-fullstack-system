@@ -63,6 +63,11 @@ pptx:
   # 修改后需重建索引才对存量数据生效。
   notes_prefix: "备注"
 
+  # SOURCE_CONTEXT 文案前缀，拼接在幻灯片序号之前（如 "幻灯片 " + "1"）。
+  # 该文本会拼进索引文本参与 embedding；随模型语言能力调整，
+  # 英文模型可改为 "slide "。注意保留末尾空格。修改后需重建索引才对存量数据生效。
+  slide_source_prefix: "幻灯片 "
+
 xlsx:
   <<: *office
 

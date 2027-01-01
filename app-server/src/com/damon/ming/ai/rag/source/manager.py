@@ -364,6 +364,7 @@ class DataSourceManager:
                 "include_tables": config.pptx.include_tables,
                 "include_notes": config.pptx.include_notes,
                 "notes_prefix": config.pptx.notes_prefix,
+                "slide_source_prefix": config.pptx.slide_source_prefix,
                 "office": self._office_options(config.pptx, vision),
             },
             "pdf": {

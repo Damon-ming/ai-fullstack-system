@@ -12,8 +12,12 @@ w15:comment@paraIdParent ↔ w:comment@paraId 上建立。旧版文件没有
 该 part，所有批注按扁平 Note 处理。
 """
 
+from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
+    anchor_snippet,
+)
 from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
     CommentAnchor,
+    CommentAnchorKind,
     CommentReply,
     OfficeComment,
     format_reply_suffix,
@@ -21,9 +25,6 @@ from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import
 from src.com.damon.ming.log import pin
 
 logger = pin("DocxComments")
-
-# 锚点原文展示长度上限（字符）
-_ANCHOR_LABEL_MAX = 20
 
 
 def load_comments_part(doc) -> bytes | None:
@@ -102,7 +103,7 @@ def parse_comments_xml(
         content = "\n".join(paragraphs).strip()
         if content:
             comments[cid] = OfficeComment(
-                author=author or "未知作者",
+                author=author or "Unknown",
                 text=content,
                 tag=tag,
                 sort_key=cid,
@@ -196,14 +197,6 @@ def collect_comment_anchors(body_element) -> tuple[dict[int, str], dict[int, int
                 parts.append("\n")
 
     return anchors, anchor_para
-
-
-def format_anchor_label(anchor_text: str) -> str:
-    """锚点原文 → 展示 label：压缩空白、截断、加引号。"""
-    anchor = " ".join(anchor_text.split())
-    if len(anchor) > _ANCHOR_LABEL_MAX:
-        anchor = anchor[:_ANCHOR_LABEL_MAX] + "…"
-    return f"“{anchor}”"
 
 
 def build_page_comments(
@@ -300,7 +293,9 @@ def build_page_comments(
         nonlocal total
         anchor_text = anchors.get(cid, "")
         anchor = (
-            CommentAnchor(label=format_anchor_label(anchor_text), kind="text")
+            CommentAnchor(
+                label=anchor_snippet(anchor_text), kind=CommentAnchorKind.TEXT
+            )
             if anchor_text
             else None
         )

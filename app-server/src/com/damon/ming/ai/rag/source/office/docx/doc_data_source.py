@@ -48,6 +48,7 @@ from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
     anchor_snippet,
 )
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
+    ElementAnchor,
     ElementAnchorType,
 )
 from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
@@ -363,7 +364,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             page_textbox_count = 0
             # 本页元素锚点：[{"type","label"}]，顺序与 segments 中文本块一致；
             # label 为宿主段落前 20 字符摘要，锚点 -1（文档开头）给空串
-            page_anchors: list[dict[str, str]] = []
+            page_anchors: list[ElementAnchor] = []
 
             def anchor_label(pidx: int) -> str:
                 return para_snippet.get(pidx, "")
@@ -384,7 +385,9 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 for tbl_text in pre_tables:
                     segments.append(tbl_text)
                     page_table_count += 1
-                    page_anchors.append({"type": ElementAnchorType.TABLE, "label": ""})
+                    page_anchors.append(
+                        ElementAnchor(type=ElementAnchorType.TABLE, label="")
+                    )
 
             for pidx, text, level in page_paras:
                 para_lines.append(f"{'#' * min(level, 6)} {text}" if level else text)
@@ -403,10 +406,10 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                         segments.append(txbx_text)
                         page_textbox_count += 1
                         page_anchors.append(
-                            {
-                                "type": ElementAnchorType.TEXTBOX,
-                                "label": anchor_label(pidx),
-                            }
+                            ElementAnchor(
+                                type=ElementAnchorType.TEXTBOX,
+                                label=anchor_label(pidx),
+                            )
                         )
                 # 图片 OCR 文本插到锚点段落正后方（与批注同规则，\n\n 分段）
                 for img_text, img_path in para_images.get(pidx, []):
@@ -414,7 +417,9 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     segments.append(self._office.format_image_text(img_text))
                     page_image_list.append(img_path)
                     page_anchors.append(
-                        {"type": ElementAnchorType.IMAGE, "label": anchor_label(pidx)}
+                        ElementAnchor(
+                            type=ElementAnchorType.IMAGE, label=anchor_label(pidx)
+                        )
                     )
                 # 表格按文档顺序插到锚点段落之后（批注之前，批注永远最后）
                 for tbl_text in para_tables.get(pidx, []):
@@ -422,7 +427,9 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     segments.append(tbl_text)
                     page_table_count += 1
                     page_anchors.append(
-                        {"type": ElementAnchorType.TABLE, "label": anchor_label(pidx)}
+                        ElementAnchor(
+                            type=ElementAnchorType.TABLE, label=anchor_label(pidx)
+                        )
                     )
                 # 批注块插到锚点段落正后方（每条批注一个 \n\n 分段）；
                 # 锚点标签进 metadata[ELEMENT_ANCHORS]（type=comment）
@@ -433,10 +440,10 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     page_comment_list.extend(pidx_comments)
                     for _ in pidx_comments:
                         page_anchors.append(
-                            {
-                                "type": ElementAnchorType.COMMENT,
-                                "label": anchor_label(pidx),
-                            }
+                            ElementAnchor(
+                                type=ElementAnchorType.COMMENT,
+                                label=anchor_label(pidx),
+                            )
                         )
 
             flush_paragraphs()
@@ -465,19 +472,21 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                         segments.append(txbx_text)
                         page_textbox_count += 1
                         page_anchors.append(
-                            {"type": ElementAnchorType.TEXTBOX, "label": ""}
+                            ElementAnchor(type=ElementAnchorType.TEXTBOX, label="")
                         )
                 if fb_comments:
                     segments.extend(format_comment_lines(fb_comments))
                     page_comment_list.extend(fb_comments)
                     for _ in fb_comments:
                         page_anchors.append(
-                            {"type": ElementAnchorType.COMMENT, "label": ""}
+                            ElementAnchor(type=ElementAnchorType.COMMENT, label="")
                         )
                 for img_text, img_path in fb_images:
                     segments.append(self._office.format_image_text(img_text))
                     page_image_list.append(img_path)
-                    page_anchors.append({"type": ElementAnchorType.IMAGE, "label": ""})
+                    page_anchors.append(
+                        ElementAnchor(type=ElementAnchorType.IMAGE, label="")
+                    )
 
             page_text = "\n\n".join(seg for seg in segments if seg.strip())
 

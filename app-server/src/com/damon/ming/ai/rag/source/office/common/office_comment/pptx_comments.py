@@ -15,6 +15,7 @@ slide rels 的 /threadedComment 关系 → ppt/threadedComments/threadedCommentN
 
 from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
     CommentAnchor,
+    CommentAnchorKind,
     CommentReply,
     OfficeComment,
     format_reply_suffix,
@@ -148,18 +149,23 @@ def _shape_bounds(slide) -> list[tuple[str, int, int, int, int]]:
     无 xfrm 或尺寸非法的形状跳过。
     """
     bounds: list[tuple[str, int, int, int, int]] = []
+    skipped = 0
     for shape in slide.shapes:
         try:
             left, top = shape.left, shape.top
             width, height = shape.width, shape.height
-        except Exception:
+        except AttributeError:
+            # 形状缺 xfrm 定位信息（占位符/部分组合形状），跳过
+            skipped += 1
             continue
         if left is None or top is None or width is None or height is None:
             continue
-        name = shape.name or "形状"
+        name = shape.name or "Shape"
         bounds.append(
             (name, int(left), int(top), int(left) + int(width), int(top) + int(height))
         )
+    if skipped:
+        logger.debug(f"[PptxComments] 跳过无定位信息的形状 | count={skipped}")
     return bounds
 
 
@@ -191,7 +197,7 @@ def load_persons(prs) -> dict[str, str]:
                 persons[person_id] = name
         return persons
     except Exception as e:
-        logger.exception(f"[PptxDataSource] 批注人员表解析失败: {e!s}")
+        logger.debug(f"[PptxDataSource] 批注人员表解析失败: {e!s}")
         return {}
 
 
@@ -281,7 +287,7 @@ def _build_threaded_comments(
 
     def author_name(el: dict) -> str:
         return persons.get(el["personId"]) or (
-            f"#{el['personId']}" if el["personId"] else "未知作者"
+            f"#{el['personId']}" if el["personId"] else "Unknown"
         )
 
     comments: list[OfficeComment] = []
@@ -376,7 +382,11 @@ def collect_slide_comments(
                 if left <= x < right and top <= y < bottom:
                     shape_name = name
                     break
-        anchor = CommentAnchor(label=shape_name, kind="shape") if shape_name else None
+        anchor = (
+            CommentAnchor(label=shape_name, kind=CommentAnchorKind.SHAPE)
+            if shape_name
+            else None
+        )
         comments.append(
             OfficeComment(
                 author=raw["author"],
