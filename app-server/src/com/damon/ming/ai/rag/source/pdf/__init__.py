@@ -18,12 +18,17 @@ from src.com.damon.ming.log import pin
 
 logger = pin("PdfRouter")
 
+# PDF 可选文字检测时采样的最大页数
+_MAX_SAMPLE_PAGES = 5
+
 
 def route_pdf_parser(
     file_path: str,
     images_dir: str,
     *,
     min_avg_chars_per_page: int,
+    dpi: int,
+    image_prefix: str,
     include_images: bool = False,
     vision=None,
 ):
@@ -50,14 +55,17 @@ def route_pdf_parser(
     if has_text:
         return TextPdfParser(
             images_dir=images_dir,
+            opened_doc=opened_doc,
+            dpi=dpi,
+            image_prefix=image_prefix,
             include_images=include_images,
             vision=vision,
-            opened_doc=opened_doc,
         )
     return ScannedPdfParser(
         images_dir=images_dir,
         vision=vision,
         opened_doc=opened_doc,
+        dpi=dpi,
     )
 
 
@@ -67,7 +75,7 @@ def _has_selectable_text(doc, min_avg_chars_per_page: int) -> bool:
     采样前 5 页，统计平均每页可提取字符数是否超过阈值。
     """
     try:
-        sample_pages = min(5, doc.page_count)
+        sample_pages = min(_MAX_SAMPLE_PAGES, doc.page_count)
         if sample_pages == 0:
             return False
 

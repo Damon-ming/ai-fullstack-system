@@ -111,6 +111,15 @@ pdf:
   # 采样前 5 页的平均每页可提取字符数超过此阈值时，判定为文本型 PDF；否则按扫描件 OCR
   min_avg_chars_per_page: 50
 
+  # pymupdf4llm 渲染 PDF 页面为图像的分辨率（dpi），仅文本型 PDF 路径使用；
+  # 越高版面识别越精确但越慢，150 是速度与精度的平衡值
+  dpi: 150
+
+  # 图片 OCR/VLM 文本输出标记词，产出 "\n\n[{image_prefix}]\n{text}" 独立块；
+  # 随模型语言调整，留空（null 或 ""）则不加标记词直接追加图片文本；
+  # 修改后需重建索引才对存量数据生效。
+  image_prefix: "图片"
+
 
 html:
   # 是否保留超链接 URL（true 时链接转为 "文本 (URL)" 格式）

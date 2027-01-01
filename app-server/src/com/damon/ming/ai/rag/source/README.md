@@ -1072,6 +1072,183 @@ slide._element.iter(qn("a:blip"))
 - 术语注意：PPTX 的"备注"（speaker notes，走 `include_notes`）与"批注"（comments，走 `include_comments`）是两套独立机制。PPTX 没有 xlsx 的 Note/Comment 双轨——老版批注即 legacy `comments part`，`.ppt` 经 LibreOffice 转 `.pptx` 后同样走此路径；xlsx 的 Note（黄色便签）是 Excel 特有形态，PPT 无对应物。
 
 
+## PDF 数据源
+
+文件：`pdf/pdf_data_source.py`（编排/路由入口）+ `pdf/__init__.py`（路由分发）+ `pdf/base_pdf.py`（抽象基类）+ `pdf/text_pdf.py` / `pdf/scanned_pdf.py`（两条解析策略），引擎名 `"pdf"`，扩展名 `.pdf`。无旧版格式，无需转换。
+
+PDF 是唯一带**内容路由**的数据源：同一扩展名下按"是否有可选中文字层"分成两条完全不同的解析路径，下游拿到的 Document 结构一致。
+
+```
+PDF 文件（.pdf）
+  │
+  ▼
+DataSourceManager.load_files(file_paths)     ← 公共流程 §1
+  │  按扩展名分组：.pdf → pdf 引擎（无旧版格式）
+  ▼
+LocalPDFDataSource.load_files(file_paths)
+  │
+  ▼
+_process_single_file(file_path)
+  │
+  ├─ route_pdf_parser()
+  │     │
+  │     ├─ probe_doc = pymupdf.open(file_path)   ← 探测句柄（with 管理，用完即关）
+  │     │
+  │     ├─ _has_selectable_text(probe_doc, min_avg_chars_per_page)
+  │     │     ├─ sample_pages = min(_MAX_SAMPLE_PAGES=5, doc.page_count)
+  │     │     │     └─ 页数为 0 → False（按扫描件处理）
+  │     │     └─ avg > min_avg_chars_per_page → True（文本 PDF）
+  │     │           检测异常 → False（按扫描件处理）
+  │     │
+  │     ├─ opened_doc = pymupdf.open(file_path)  ← 第二次打开，传给解析器复用
+  │     │     （pymupdf.Document 非线程安全，仅在当前线程内使用；
+  │     │       probe_doc 与 opened_doc 是两个独立句柄）
+  │     │
+  │     └─ has_text ? TextPdfParser(...) : ScannedPdfParser(...)
+  │
+  ├─ parser.parse(file_path)                  ← 按路由结果分派，见下方两条子流程
+  │
+  ├─ finally: parser.close()                  ← 统一关闭 opened_doc，避免泄漏
+  │
+  ├─ page_count = max(d.metadata[TOTAL_PAGES] for d in docs)
+  │     └─ 累加进 self._stats["total_pages"]（统计用，非 metadata 回填）
+  │
+  └─ return docs
+  │
+  ▼
+SourceLoadResult { documents: 有效页数 个 Document, errors: [...] }   ← 公共流程 §1
+```
+
+### 路由判定细节
+
+`_has_selectable_text` 只回答一个问题：**前 5 页平均每页能抠出多少字符**。`min_avg_chars_per_page` 是配置阈值，采样页数是模块常量 `_MAX_SAMPLE_PAGES = 5`。
+
+- 判定为**文本 PDF** → `TextPdfParser`（pymupdf4llm 快速路径）
+- 判定为**扫描件 PDF** → `ScannedPdfParser`（逐页提图 + OCR 路径）
+
+### TextPdfParser 子流程
+
+适用于有可选中文字层的数字 PDF。**不逐元素解析**，pymupdf4llm 版面分析后整页转 Markdown，图片以 `![](path)` 引用形式保留在正确的阅读位置：
+
+```
+TextPdfParser.parse(file_path)
+  │
+  ├─ file_sha256 = _get_file_sha256(file_path)        ← 公共流程 §2
+  │
+  ├─ image_dir = images/png/{source-dir}/            ← image_source_directory_name(file_path, sha256)
+  │
+  ├─ pymupdf4llm.to_markdown(file_path,
+  │     page_chunks=True,      ← 按页切块，返回 [{"text","metadata","page_boxes"}...]
+  │     write_images=include_images,  ← True 时版面分析识别 picture/formula 块，
+  │     image_path=image_dir,          ← 渲染图片区域为 pixmap 保存到 images/png/{source-dir}/
+  │     image_format="png",
+  │     dpi=self.dpi)          ← yaml pdf.dpi 配置（默认 150）
+  │     → markdown 中 ![](path) 按阅读顺序插在图片实际位置
+  │
+  └─ for fallback_idx, page_item in enumerate(md_pages):  ← 逐页循环
+        │
+        ├─ page_no = metadata.page_number（1-based）
+        │     ├─ 有效（正整数）→ page_idx = page_no - 1
+        │     └─ 缺失/非法 → 回退 + warning：
+        │           prev_page_no > 0 → page_no = prev_page_no + (fallback_idx - prev_fallback_idx)
+        │           prev_page_no = 0 → page_no = fallback_idx + 1
+        │           （沿用上次有效页号 + fallback_idx 间隔，保证逻辑页号跟物理页同步）
+        │
+        ├─ page_text = page_item["text"]               ← 含 ![](path) 图片引用
+        │
+        ├─ _process_page_images()                ← 仅 include_images=True
+        │     ├─ _IMG_REF_PATTERN.findall(page_text)   ← 提取所有 ![](path)
+        │     ├─ _resolve_layout_image(ref)             ← 解析为实际文件路径
+        │     ├─ self._vision.extract_texts(paths)      ← 批量 OCR/VLM  ← 公共流程 §5
+        │     ├─ 逐个处理：
+        │     │     ├─ shutil.move(old_path, new_path)  ← 重命名为 page{N}_img{M}.png
+        │     │     │     └─ new_path = get_embedded_image_path(...)
+        │     │     │           → images/png/{source-dir}/page{N}_img{M}.png
+        │     │     └─ 替换：![](ref) → "\n\n[图片]\n{ocr_text}\n\n"
+        │     │           （OCR 失败/为空 → 替换为 "\n\n"）
+        │     └─ 未解析的引用 → 移除
+        │     → (处理后文本, image_paths)
+        │
+        ├─ full_text = page_text.strip()
+        │     └─ 为空 → debug + continue（空白页不产出 Document）  ← 公共流程 §4
+        │
+        └─ Document(text=full_text, metadata={
+               FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
+               PAGE:           page_no,             ← 页号（1 起，逻辑页=物理页）
+               TOTAL_PAGES:    total_page_count,    ← = len(md_pages)
+               IMAGE_PATHS:    image_paths,         ← 本页图片文件路径（未启用则 []）
+             })
+             → 每个非空页 1 个 Document
+```
+
+**图片位置保持 + 路径规范统一**：`write_images=True` 让 pymupdf4llm 在版面分析中识别 `picture`/`formula` 块并按阅读顺序插入 `![](path)`，OCR 文本替换后保持图片与上下文段落的原始位置关系。图片保存到 `images/png/{source-dir}/`（`source-dir` = `image_source_directory_name(file_path, sha256)`，与其他格式一致），OCR 后通过 `shutil.move` 重命名为 `page{N}_img{M}.png`。图片是版面渲染截图（`page.get_pixmap(clip=bbox, dpi=self.dpi)`），非原始内嵌图——对 OCR 更友好（捕捉页面实际显示效果）。
+
+### ScannedPdfParser 子流程
+
+适用于纯图片扫描件（无文字层）。**图片提取是解析必需步骤**——不走 `include_images` 配置，整页就是图，提不提取直接决定有没有文本：
+
+```
+ScannedPdfParser.parse(file_path)
+  │
+  ├─ file_sha256 = _get_file_sha256(file_path)        ← 公共流程 §2
+  │
+  ├─ total_page_count = doc.page_count               ← 复用 opened_doc
+  │
+  └─ for page_idx in range(total_page_count):         ← 逐页循环
+        │
+        ├─ page = doc[page_idx]，page_no = page_idx + 1
+        │
+        ├─ images = page.get_images(full=True)        ← 本页全部图片
+        │     └─ for img_info in images:
+        │           ├─ bbox = page.get_image_bbox(img_info)    ← 图片在页面上的位置
+        │           ├─ bbox 为空 → debug + 跳过
+        │           ├─ pix = page.get_pixmap(clip=bbox, dpi=self.dpi)  ← 渲染图片区域
+        │           │     └─ 渲染为空 → debug + 跳过
+        │           ├─ image_bytes = pix.tobytes("png")
+        │           ├─ image_path = get_embedded_image_path(
+        │           │     position_name="page",
+        │           │     position_number=page_no,
+        │           │     image_number=img_idx + 1, ...)
+        │           │     → images/png/{source-dir}/page{N}_img{M}.png
+        │           └─ open(image_path,"wb").write(image_bytes)
+        │                 → image_paths.append
+        │
+        ├─ page_text_parts = self._vision.extract_texts(image_paths)
+        │     └─ 公共流程 §5：PaddleOCR 串行 + VLM 并发（若启用）
+        │
+        ├─ full_text = "\n".join(page_text_parts).strip()
+        │     └─ 为空 → debug + continue（OCR 无文字的页不产出）  ← 公共流程 §4
+        │
+        └─ Document(text=full_text, metadata={
+               FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
+               PAGE:           page_no,
+               TOTAL_PAGES:    total_page_count,    ← = doc.page_count
+               IMAGE_PATHS:    image_paths,         ← 本页提取的全部图片路径
+             })
+             → 每个 OCR 出文字的页 1 个 Document
+```
+
+### 页号一致性保证
+
+两条路径的 `PAGE` 均与物理页对齐，`TOTAL_PAGES` 为物理总页数：
+
+| 路径 | PAGE 来源 | TOTAL_PAGES 来源 | 页号可靠性 |
+| --- | --- | --- | --- |
+| TextPdfParser | `metadata.page_number`（缺失时按 `prev_page_no + fallback_idx 间隔` 回退） | `len(md_pages)` | 依赖 pymupdf4llm metadata，回退逻辑保证逻辑页=物理页 |
+| ScannedPdfParser | `page_idx + 1`（pymupdf 物理页循环） | `doc.page_count` | 100% 可靠，直接物理页序号 |
+
+### 已知边界
+
+- **路由只看前 5 页**：PDF 前部有文字层、后部是扫描图片的混合文档会被整体判为文本 PDF，后部图片页的文字层若存在仍能被 pymupdf4llm 提取；若后部页完全无文字层，该部分内容会丢失（pymupdf4llm 只转文字层）。
+- **`include_images` 只影响文本 PDF**：扫描件 PDF 的图片提取是 OCR 的前置步骤，不受该配置控制。
+- **扫描件 PDF 不去重 xref**：`page.get_images(full=True)` 返回的 xref 未做 `seen_xrefs` 去重（对比 `extract_images_from_pdf_page` 里有去重），同一图片资源在页内多次引用会重复落盘、重复 OCR。
+- **页号回退**：`pymupdf4llm` 的 `metadata.page_number` 缺失时按 `prev_page_no + (fallback_idx - prev_fallback_idx)` 回退并记 warning，保证逻辑页号跟物理页同步（详见上方"页号一致性保证"）。
+- **空白页不占 Document 但占 TOTAL_PAGES**：`PAGE`/`TOTAL_PAGES` 是物理页坐标，跳过的空白页不产生 Document，下游按 `PAGE` 还原页序。
+- **无批注/表格/链接等结构化提取**：PDF 的表格、超链接、书签、表单均不单独处理，表格内容随文本流进入 Document。
+- **`dpi` 仅文本 PDF 路径使用**：`dpi` 配置传给 `TextPdfParser` 的 `pymupdf4llm.to_markdown()`，同时作为 `write_images=True` 时图片区域渲染的分辨率；`ScannedPdfParser` 不涉及渲染分辨率。
+- **文本 PDF 图片是版面渲染截图**：`write_images=True` 时 pymupdf4llm 用 `page.get_pixmap(clip=bbox, dpi=self.dpi)` 渲染图片区域，不是原始内嵌图。对 OCR 更友好（捕捉页面实际显示效果），但分辨率受 `dpi` 限制，且 bbox 可能包含周围内容。图片先保存为 pymupdf4llm 命名（`{pdf_name}-{page:04d}-{box:02d}.png`），OCR 后重命名为 `page{N}_img{M}.png`，最终路径 `images/png/{source-dir}/page{N}_img{M}.png`——与其他格式规范一致。
+
+
 ## office_comment —— Office 批注（comments）统一模块
 
 目录：`office/common/office_comment/`，三个格式（pptx/xlsx/docx）的批注提取实现 + 共享锚点/输出约定。

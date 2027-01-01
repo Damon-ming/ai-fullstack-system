@@ -156,6 +156,19 @@ class PdfSourceParams(_SourceParams):
     # 采样前 5 页的平均每页可提取字符数超过此阈值时，判定为文本型 PDF
     min_avg_chars_per_page: int = Field(gt=0, strict=True)
 
+    # pymupdf4llm 渲染 PDF 页面为图像的分辨率（dpi），仅文本型 PDF 路径使用；
+    # 越高版面识别越精确但越慢，150 是速度与精度的平衡值
+    dpi: int = Field(gt=0, strict=True)
+
+    # 图片 OCR/VLM 文本输出标记词，产出 "\n\n[{image_prefix}]\n{text}" 独立块；
+    # None / 空串 → ""（不加标记词，直接追加图片文本）
+    image_prefix: StrictStr | None
+
+    @field_validator("image_prefix")
+    @classmethod
+    def _normalize_image_prefix(cls, value: str | None) -> str:
+        return _normalize_prefix("pdf", value)
+
 
 class DocSourceParams(_TabularOfficeSourceParams):
     """DOCX 数据源配置；公共项见 OfficeSourceParams。"""

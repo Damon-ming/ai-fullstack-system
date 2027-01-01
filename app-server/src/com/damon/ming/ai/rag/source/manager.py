@@ -370,6 +370,8 @@ class DataSourceManager:
             "pdf": {
                 "include_images": config.pdf.include_images,
                 "min_avg_chars_per_page": config.pdf.min_avg_chars_per_page,
+                "dpi": config.pdf.dpi,
+                "image_prefix": config.pdf.image_prefix,
                 "vision": vision,
             },
             "text": {

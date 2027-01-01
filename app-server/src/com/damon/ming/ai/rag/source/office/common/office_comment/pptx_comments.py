@@ -138,7 +138,7 @@ def _extract_comments_from_slide(slide, authors: dict[str, str]) -> list[dict]:
                     }
                 )
     except Exception as e:
-        logger.exception(f"[PptxDataSource] 批注提取失败: {e!s}")
+        logger.debug(f"[PptxDataSource] 批注提取失败: {e!s}")
     return comments
 
 

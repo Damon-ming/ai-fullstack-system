@@ -3,7 +3,12 @@
 扫描件 PDF 解析器 —— 基于 PaddleOCR 的图像路径。
 
 适用于：纯图片扫描件（无可选中字层）。
-策略：pymupdf 逐页提取图片 → PaddleOCR 识别文字 → Document。
+策略：pymupdf 逐页渲染图片区域 → PaddleOCR 识别文字 → Document。
+
+图片处理：
+  通过 page.get_image_bbox() 获取图片在页面上的位置，
+  用 page.get_pixmap(clip=bbox) 渲染图片区域为截图（非原始内嵌图）。
+  渲染截图已应用页面变换（旋转/缩放/透明度），对 OCR 更友好。
 """
 
 import os
@@ -33,11 +38,13 @@ class ScannedPdfParser(BasePdfParser):
     def __init__(
         self,
         images_dir: str,
+        opened_doc,
+        dpi: int,
         vision: VisionImageExtractor | None = None,
-        opened_doc=None,
     ):
         super().__init__(opened_doc=opened_doc)
         self.images_dir = images_dir
+        self.dpi = dpi
         self._vision = vision if vision is not None else VisionImageExtractor()
         self.logger = pin("ScannedPdfParser")
 
@@ -64,13 +71,25 @@ class ScannedPdfParser(BasePdfParser):
 
                 images = page.get_images(full=True)
                 for img_idx, img_info in enumerate(images):
-                    xref = img_info[0]
-                    base_image = doc.extract_image(xref)
-                    if not base_image:
+                    # 获取图片在页面上的位置
+                    bbox = page.get_image_bbox(img_info)
+                    if not bbox:
+                        self.logger.debug(
+                            f"[ScannedPdf] 图片 bbox 为空，跳过 | "
+                            f"page={page_no} | img_idx={img_idx}"
+                        )
                         continue
 
-                    image_bytes = base_image["image"]
-                    ext = base_image.get("ext", "png")
+                    # 渲染图片区域为截图（非原始内嵌图，对 OCR 更友好）
+                    pix = page.get_pixmap(clip=bbox, dpi=self.dpi)
+                    if not pix or pix.width <= 0 or pix.height <= 0:
+                        self.logger.debug(
+                            f"[ScannedPdf] 渲染图片区域为空，跳过 | "
+                            f"page={page_no} | img_idx={img_idx}"
+                        )
+                        continue
+
+                    image_bytes = pix.tobytes("png")
                     image_path = get_embedded_image_path(
                         source_path=file_path,
                         output_dir=self.images_dir,
@@ -78,7 +97,7 @@ class ScannedPdfParser(BasePdfParser):
                         position_name="page",
                         position_number=page_no,
                         image_number=img_idx + 1,
-                        extension=ext,
+                        extension="png",
                     )
 
                     with open(image_path, "wb") as f:
@@ -107,7 +126,6 @@ class ScannedPdfParser(BasePdfParser):
                         PAGE: page_no,
                         TOTAL_PAGES: total_page_count,
                         IMAGE_PATHS: image_paths,
-                        "parse_method": "ocr",
                     },
                 )
                 docs.append(page_doc)

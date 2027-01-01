@@ -44,11 +44,15 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         self,
         folder_path: str,
         min_avg_chars_per_page: int,
+        dpi: int,
+        image_prefix: str,
         include_images: bool = False,
         vision: VisionImageExtractor | None = None,
     ):
         super().__init__(folder_path)
         self.min_avg_chars_per_page = min_avg_chars_per_page
+        self.dpi = dpi
+        self.image_prefix = image_prefix
         self.include_images = include_images
         self._vision = vision if vision is not None else VisionImageExtractor()
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
@@ -63,6 +67,8 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
             include_images=self.include_images,
             vision=self._vision,
             min_avg_chars_per_page=self.min_avg_chars_per_page,
+            dpi=self.dpi,
+            image_prefix=self.image_prefix,
         )
 
         self.logger.debug(
