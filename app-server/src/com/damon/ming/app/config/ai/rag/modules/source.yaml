@@ -123,10 +123,18 @@ pdf:
   # 是否提取 PDF /Text 便签批注
   include_comments: true
 
-  # 批注输出标记词，产出 "[{comment_context_prefix}] 作者: 内容"；
+  # 便签批注输出标记词，产出 "[{comment_context_prefix}] 作者: 内容"；
   # 随模型语言调整，留空（null 或 ""）则不加标记词；
   # 修改后需重建索引才对存量数据生效。
   comment_context_prefix: "注释"
+
+  # 是否提取 PDF /FreeText 文本标注（可拖拽文本框）——与便签独立开关
+  include_annots: true
+
+  # 文本标注输出标记词，产出 "[{text_annot_prefix}] 作者: 内容"；
+  # 随模型语言调整，留空（null 或 ""）则不加标记词；
+  # 修改后需重建索引才对存量数据生效。
+  text_annot_prefix: "备注"
 
 
 html:

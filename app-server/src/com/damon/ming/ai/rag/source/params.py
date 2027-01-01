@@ -172,13 +172,25 @@ class PdfSourceParams(_SourceParams):
     # 是否提取 PDF /Text 便签批注
     include_comments: bool = Field(strict=True)
 
-    # 批注输出标记词，产出 "[{comment_context_prefix}] 作者: 内容"；
+    # 便签批注输出标记词，产出 "[{comment_context_prefix}] 作者: 内容"；
     # None / 空串 → ""（不加标记词）
     comment_context_prefix: StrictStr | None
 
     @field_validator("comment_context_prefix")
     @classmethod
     def _normalize_comment_prefix(cls, value: str | None) -> str:
+        return _normalize_prefix("pdf", value)
+
+    # 是否提取 PDF /FreeText 文本标注（可拖拽文本框）——与便签独立开关
+    include_annots: bool = Field(strict=True)
+
+    # 文本标注输出标记词，产出 "[{text_annot_prefix}] 作者: 内容"；
+    # None / 空串 → ""（不加标记词）
+    text_annot_prefix: StrictStr | None
+
+    @field_validator("text_annot_prefix")
+    @classmethod
+    def _normalize_text_annot_prefix(cls, value: str | None) -> str:
         return _normalize_prefix("pdf", value)
 
 

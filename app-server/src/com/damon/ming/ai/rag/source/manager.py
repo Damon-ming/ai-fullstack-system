@@ -374,6 +374,8 @@ class DataSourceManager:
                 "image_prefix": config.pdf.image_prefix,
                 "include_comments": config.pdf.include_comments,
                 "comment_context_prefix": config.pdf.comment_context_prefix,
+                "include_annots": config.pdf.include_annots,
+                "text_annot_prefix": config.pdf.text_annot_prefix,
                 "vision": vision,
             },
             "text": {

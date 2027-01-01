@@ -32,10 +32,6 @@ from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     VisionImageExtractor,
     get_embedded_image_path,
 )
-from src.com.damon.ming.ai.rag.source.common.comment.anchor import (
-    comment_anchor_labels,
-    format_comment_lines,
-)
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
     ElementAnchor,
     ElementAnchorType,
@@ -44,7 +40,12 @@ from src.com.damon.ming.corpus.file_naming import image_source_directory_name
 from src.com.damon.ming.log import pin
 
 from .base_pdf import BasePdfParser
-from .pdf_comments import collect_pdf_text_annots
+from .pdf_comments import (
+    collect_pdf_text_annots,
+    format_pdf_comment_blocks,
+    strip_text_annot_lines,
+    text_annot_contents,
+)
 
 # 匹配 markdown 图片引用 ![](path)
 _IMG_REF_PATTERN = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")
@@ -61,6 +62,8 @@ class TextPdfParser(BasePdfParser):
         image_prefix: str,
         include_comments: bool,
         comment_context_prefix: str,
+        include_annots: bool,
+        text_annot_prefix: str,
         include_images: bool = False,
         vision: VisionImageExtractor | None = None,
     ):
@@ -71,6 +74,8 @@ class TextPdfParser(BasePdfParser):
         self.image_prefix = image_prefix
         self.include_comments = include_comments
         self.comment_context_prefix = comment_context_prefix
+        self.include_annots = include_annots
+        self.text_annot_prefix = text_annot_prefix
         self._vision = vision if vision is not None else VisionImageExtractor()
         self.logger = pin("TextPdfParser")
 
@@ -132,14 +137,27 @@ class TextPdfParser(BasePdfParser):
                         page_text, page_no, file_path, file_sha256
                     )
 
-                # 批注提取（/Text 便签），追加到页尾
-                if self.include_comments:
+                # 批注提取（/Text 便签 + 文本标注），追加到页尾
+                if self.include_comments or self.include_annots:
                     pdf_page = doc[page_idx]
+                    # pymupdf4llm 的页面文本已包含文本标注（FreeText）内容
+                    # （标注外观被合并进页面文本），批注提取前先剔除重复行；
+                    # include_annots=False 时不去重，文本框内容保留在正文流
+                    page_text = strip_text_annot_lines(
+                        page_text,
+                        text_annot_contents(pdf_page, doc, self.include_annots),
+                    )
                     comments = collect_pdf_text_annots(
-                        pdf_page, page_no, self.comment_context_prefix
+                        pdf_page,
+                        page_no,
+                        self.comment_context_prefix,
+                        doc=doc,
+                        text_annot_tag=self.text_annot_prefix,
+                        include_comments=self.include_comments,
+                        include_annots=self.include_annots,
                     )
                     if comments:
-                        comment_lines = format_comment_lines(comments)
+                        comment_lines = format_pdf_comment_blocks(comments)
                         page_text += "\n\n" + "\n\n".join(comment_lines)
                         element_anchors = [
                             ElementAnchor(

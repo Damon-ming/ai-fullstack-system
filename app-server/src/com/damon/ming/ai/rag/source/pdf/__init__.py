@@ -31,6 +31,8 @@ def route_pdf_parser(
     image_prefix: str,
     include_comments: bool,
     comment_context_prefix: str,
+    include_annots: bool,
+    text_annot_prefix: str,
     include_images: bool = False,
     vision=None,
 ):
@@ -62,6 +64,8 @@ def route_pdf_parser(
             image_prefix=image_prefix,
             include_comments=include_comments,
             comment_context_prefix=comment_context_prefix,
+            include_annots=include_annots,
+            text_annot_prefix=text_annot_prefix,
             include_images=include_images,
             vision=vision,
         )
@@ -71,6 +75,8 @@ def route_pdf_parser(
         dpi=dpi,
         include_comments=include_comments,
         comment_context_prefix=comment_context_prefix,
+        include_annots=include_annots,
+        text_annot_prefix=text_annot_prefix,
         vision=vision,
     )
 

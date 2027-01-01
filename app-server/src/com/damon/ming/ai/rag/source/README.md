@@ -1124,7 +1124,7 @@ SourceLoadResult { documents: 有效页数 个 Document, errors: [...] }   ← �
 `_has_selectable_text` 只回答一个问题：**前 5 页平均每页能抠出多少字符**。`min_avg_chars_per_page` 是配置阈值，采样页数是模块常量 `_MAX_SAMPLE_PAGES = 5`。
 
 - 判定为**文本 PDF** → `TextPdfParser`（pymupdf4llm 快速路径）
-- 判定为**扫描件 PDF** → `ScannedPdfParser`（逐页提图 + OCR 路径）
+- 判定为**扫描件 PDF** → `ScannedPdfParser`（整页渲染 OCR + 内嵌图片回退路径）
 
 ### TextPdfParser 子流程
 
@@ -1169,12 +1169,17 @@ TextPdfParser.parse(file_path)
         │     └─ 未解析的引用 → 移除
         │     → (处理后文本, image_paths)
         │
-        ├─ 批注提取（/Text 便签）                  ← 仅 include_comments=True
-        │     ├─ collect_pdf_text_annots(pdf_page, page_no, comment_context_prefix)
-        │     │     └─ 遍历 page.annots()，只处理 /Text 便签
+        ├─ 批注提取（/Text 便签 + 文本标注）        ← include_comments / include_annots 任一为 True
+        │     ├─ strip_text_annot_lines(page_text, text_annot_contents(pdf_page, doc, include_annots))
+        │     │     └─ pymupdf4llm 文本已含文本标注内容（外观被合并进页面文本），
+        │     │           标注内容按行拆开，剔除"行 == 标注某一行"的重复行；
+        │     │           include_annots=False 时不去重（文本框内容保留在正文流）
+        │     ├─ collect_pdf_text_annots(pdf_page, page_no, comment_context_prefix,
+        │     │     doc, text_annot_prefix, include_comments, include_annots)
+        │     │     └─ 遍历 page.annots()：/Text 便签 + /FreeText 文本框，两类独立开关
         │     │           → OfficeComment(author, text, anchor, sort_key, tag)
         │     │           → anchor.label = "({x},{y})"
-        │     ├─ format_comment_lines(comments)     ← 复用 comment 模块输出格式
+        │     ├─ format_pdf_comment_blocks(comments)  ← PDF 专属格式化（标记词/作者与内容分行）
         │     ├─ 追加到 page_text 末尾（\n\n 分隔）
         │     └─ element_anchors 收集批注锚点
         │
@@ -1197,7 +1202,7 @@ TextPdfParser.parse(file_path)
 
 ### ScannedPdfParser 子流程
 
-适用于纯图片扫描件（无文字层）。**图片提取是解析必需步骤**——不走 `include_images` 配置，整页就是图，提不提取直接决定有没有文本：
+适用于纯图片扫描件（无文字层）。**整页渲染截图是首选 OCR 输入**——覆盖页面上所有内容（扫描图、页眉页脚、页码、非图片形式的元素），不依赖页内图片对象；整页路径失败或无文字时回退到逐张提取内嵌图片区域。不受 `include_images` 配置控制：
 
 ```
 ScannedPdfParser.parse(file_path)
@@ -1210,30 +1215,35 @@ ScannedPdfParser.parse(file_path)
         │
         ├─ page = doc[page_idx]，page_no = page_idx + 1
         │
-        ├─ images = page.get_images(full=True)        ← 本页全部图片
-        │     └─ for img_info in images:
+        ├─ 首选：整页渲染 → OCR
+        │     ├─ pix = page.get_pixmap(dpi=self.dpi)   ← 整页截图（已应用页面
+        │     │     （渲染异常 → exception 日志，进入回退路径）  变换：旋转/缩放）
+        │     ├─ image_path = _save_page_image(page_no, image_number=1, pix)
+        │     │     → images/png/{source-dir}/page{N}_img1.png
+        │     └─ page_text_parts = self._vision.extract_texts([image_path])
+        │
+        ├─ 回退：整页路径失败 / OCR 无文字时（if not page_text_parts）
+        │     └─ for img_info in page.get_images(full=True):
         │           ├─ bbox = page.get_image_bbox(img_info)    ← 图片在页面上的位置
         │           ├─ bbox 为空 → debug + 跳过
         │           ├─ pix = page.get_pixmap(clip=bbox, dpi=self.dpi)  ← 渲染图片区域
         │           │     └─ 渲染为空 → debug + 跳过
-        │           ├─ image_bytes = pix.tobytes("png")
-        │           ├─ image_path = get_embedded_image_path(
-        │           │     position_name="page",
-        │           │     position_number=page_no,
-        │           │     image_number=img_idx + 1, ...)
-        │           │     → images/png/{source-dir}/page{N}_img{M}.png
-        │           └─ open(image_path,"wb").write(image_bytes)
+        │           └─ _save_page_image(page_no, image_number=img_idx + 1, pix)
         │                 → image_paths.append
-        │
-        ├─ page_text_parts = self._vision.extract_texts(image_paths)
-        │     └─ 公共流程 §5：PaddleOCR 串行 + VLM 并发（若启用）
+        │     └─ image_paths 非空 → page_text_parts = extract_texts(image_paths)
         │
         ├─ page_text = "\n".join(page_text_parts).strip()
+        │     └─ extract_texts：公共流程 §5 PaddleOCR 串行 + VLM 并发（若启用）
         │
-        ├─ 批注提取（/Text 便签）                  ← 仅 include_comments=True
-        │     ├─ collect_pdf_text_annots(page, page_no, comment_context_prefix)
-        │     │     └─ 遍历 page.annots()，只处理 /Text 便签
-        │     ├─ format_comment_lines(comments)     ← 复用 comment 模块输出格式
+        ├─ 批注提取（/Text 便签 + 文本标注）        ← include_comments / include_annots 任一为 True
+        │     ├─ strip_text_annot_lines(page_text, text_annot_contents(page, doc, include_annots))
+        │     │     └─ 整页渲染截图会把文本标注一并 OCR 出来，
+        │     │           标注内容按行拆开剔除重复行（OCR 差异大时剔不掉，见已知边界）；
+        │     │           include_annots=False 时不去重（文本框内容保留在 OCR 正文流）
+        │     ├─ collect_pdf_text_annots(page, page_no, comment_context_prefix,
+        │     │     doc, text_annot_prefix, include_comments, include_annots)
+        │     │     └─ 遍历 page.annots()：/Text 便签 + /FreeText 文本框，两类独立开关
+        │     ├─ format_pdf_comment_blocks(comments)  ← PDF 专属格式化（标记词/作者与内容分行）
         │     ├─ 追加到 page_text 末尾（\n\n 分隔）
         │     └─ element_anchors 收集批注锚点
         │
@@ -1264,32 +1274,86 @@ ScannedPdfParser.parse(file_path)
 ### 已知边界
 
 - **路由只看前 5 页**：PDF 前部有文字层、后部是扫描图片的混合文档会被整体判为文本 PDF，后部图片页的文字层若存在仍能被 pymupdf4llm 提取；若后部页完全无文字层，该部分内容会丢失（pymupdf4llm 只转文字层）。
-- **`include_images` 只影响文本 PDF**：扫描件 PDF 的图片提取是 OCR 的前置步骤，不受该配置控制。
-- **扫描件 PDF 不去重 xref**：`page.get_images(full=True)` 返回的 xref 未做 `seen_xrefs` 去重（对比 `extract_images_from_pdf_page` 里有去重），同一图片资源在页内多次引用会重复落盘、重复 OCR。
+- **`include_images` 只影响文本 PDF**：扫描件 PDF 的图片提取/整页渲染是 OCR 的前置步骤，不受该配置控制。
+- **扫描件回退路径不去重 xref**：回退到内嵌图片提取时，`page.get_images(full=True)` 返回的 xref 未做 `seen_xrefs` 去重（对比 `extract_images_from_pdf_page` 里有去重），同一图片资源在页内多次引用会重复落盘、重复 OCR。整页渲染主路径每页只产出一张 `page{N}_img1.png`，无此问题。
 - **页号回退**：`pymupdf4llm` 的 `metadata.page_number` 缺失时按 `prev_page_no + (fallback_idx - prev_fallback_idx)` 回退并记 warning，保证逻辑页号跟物理页同步（详见上方"页号一致性保证"）。
 - **空白页不占 Document 但占 TOTAL_PAGES**：`PAGE`/`TOTAL_PAGES` 是物理页坐标，跳过的空白页不产生 Document，下游按 `PAGE` 还原页序。
-- **表格/链接等结构化提取**：PDF 的表格、超链接、书签、表单均不单独处理，表格内容随文本流进入 Document。批注仅提取 `/Text` 便签（见下方"PDF 批注"节）。
-- **`dpi` 仅文本 PDF 路径使用**：`dpi` 配置传给 `TextPdfParser` 的 `pymupdf4llm.to_markdown()`，同时作为 `write_images=True` 时图片区域渲染的分辨率；`ScannedPdfParser` 不涉及渲染分辨率。
+- **表格/链接等结构化提取**：PDF 的表格、超链接、书签、表单均不单独处理，表格内容随文本流进入 Document。批注提取 `/Text` 便签 + 文本标注（见下方"PDF 批注"节）。
 - **文本 PDF 图片是版面渲染截图**：`write_images=True` 时 pymupdf4llm 用 `page.get_pixmap(clip=bbox, dpi=self.dpi)` 渲染图片区域，不是原始内嵌图。对 OCR 更友好（捕捉页面实际显示效果），但分辨率受 `dpi` 限制，且 bbox 可能包含周围内容。图片先保存为 pymupdf4llm 命名（`{pdf_name}-{page:04d}-{box:02d}.png`），OCR 后重命名为 `page{N}_img{M}.png`，最终路径 `images/png/{source-dir}/page{N}_img{M}.png`——与其他格式规范一致。
-- **PDF 批注仅 `/Text` 便签**：只提取 `/Text` 类型批注（黄色便签），不处理 `/FreeText`、`/Highlight`、`/Ink` 等其他类型。锚点用坐标点（`CommentAnchorKind.COORD`），label 为 `"({x},{y})"`。批注块追加到页尾，与 DOCX/PPTX 的页尾兜底规则一致。
+- **PDF 批注提取 `/Text` 便签 + 文本标注**：提取 `/Text` 便签（黄色便签）、`/FreeText` 可拖拽文本框；不处理 `/Highlight`、`/Ink`、`/Stamp` 图章等其他类型。锚点用坐标点（`CommentAnchorKind.COORD`），label 为 `"({x},{y})"`。批注块追加到页尾，与 DOCX/PPTX 的页尾兜底规则一致。
+- **文本标注去重靠内容精确匹配**：pymupdf 的 `page.get_text()` / 整页渲染会把文本标注内容一并输出（标注外观被合并进页面文本/渲染），批注提取会再独立输出一份——`strip_text_annot_lines()` 把标注内容按行拆开，剔除"行 strip 后与标注某一行完全一致"的行（多行文本框在 get_text 里逐行出现，整段匹配会失效，故按行拆）。文本 PDF 路径（pymupdf4llm 文本流）匹配可靠；**扫描件路径 OCR 识别结果与标注原文可能有细微差异（空格/换行/识别误差），差异大时剔不掉，该页文本框内容会重复出现一次**（正文流一次 + 批注块一次），属已知局限。
+- **富文本 FreeText 走 `/RC` 降级读取**：加粗/斜体等富文本 FreeText 的 `/Contents` 为空，文字存在 `/RC`（xtml 格式）里，提取时剥掉 xtml 标签；`/RC` 也拿不到时跳过该标注（不渲染 AP 外观流，避免把渲染噪声当正文）。
+- **`annot.info` 兼容 dict / 属性两种形态**：pymupdf 1.28.x 的 `Annot.info` 返回 dict（`info["content"]` / `info["title"]`），旧版为属性访问；`_annot_info()` 统一兜底。排序键用 `page.annots()` 遍历序号（`annot.number` 在 1.28 已移除）。
 
-### PDF 批注（/Text 便签）
+### PDF 批注（/Text 便签 + 文本标注）
 
-复用 `common/comment/anchor.py` 的输出模型（`OfficeComment` / `CommentAnchor` / `format_comment_line`），提取逻辑独立在 `pdf/pdf_comments.py`。
+复用 `common/comment/anchor.py` 的输出模型（`OfficeComment` / `CommentAnchor` / `format_comment_line`），提取逻辑独立在 `pdf/pdf_comments.py`。提取两类"用户添加的文字"：`/Text` 便签（黄色便签注释）、文本标注（阅读器"添加文本"工具拖出的可拖拽文本框 `/FreeText`）。文本标注视觉上可覆盖正文，但内部是独立标注对象，文字完整存储不受覆盖影响。
+
+**两类内容独立开关 + 标记词分开配置**：便签批注走 `include_comments` + `comment_context_prefix`（如 `"注释"`），文本标注走 `include_annots` + `text_annot_prefix`（如 `"备注"`）——下游可从标记词区分"用户注释"与"用户补充的内容"，两类可分别开关。`include_annots=False` 时不去重：文本框内容随页面文本流保留在正文中（pymupdf4llm/整页渲染本来就会带出来），不再剔除也不单独输出批注块；`text_annot_prefix` 传 None 时退回与便签共用 `comment_context_prefix`（兼容旧行为）。
 
 ```
 pdf/pdf_comments.py
-└── collect_pdf_text_annots(page, page_no, tag) → list[OfficeComment]
-      ├─ 遍历 page.annots()
-      ├─ 只处理 annot.type[1] == "Text"（/Text 便签）
-      ├─ 跳过 content 为空的批注
-      ├─ 锚点：CommentAnchor(label="({x},{y})", kind=COORD)
-      ├─ 作者：annot.info.author（缺失 → "unknown"）
-      ├─ 排序：annot.number（页面内稳定序号）
-      └─ 输出：format_comment_lines() → "[{tag}] 作者: 内容"
+├── collect_pdf_text_annots(page, page_no, tag, doc, text_annot_tag,
+│                           include_comments, include_annots) → list[OfficeComment]
+│     ├─ 遍历 page.annots()（序号做稳定排序键，annot.number 已移除）
+│     ├─ /Text 便签 → annot.info["content"]，标记词 = tag，
+│     │     include_comments=False 时跳过
+│     ├─ /FreeText 文本框 → /Contents；为空则 /RC（xtml）剥标签，
+│     │     标记词 = text_annot_tag（None → 与便签共用 tag），
+│     │     include_annots=False 时跳过
+│     ├─ 跳过内容为空的批注
+│     ├─ 锚点：CommentAnchor(label="({x},{y})", kind=COORD)
+│     ├─ 作者：annot.info["title"]（缺失 → "unknown"）
+│     └─ 输出：format_pdf_comment_blocks()（PDF 专属，见下）
+│
+├── format_pdf_comment_blocks(comments) → list[str]   ← PDF 专属批注块格式化
+│     ├─ 标记词 + 作者同一行（[标记词] 作者:），内容从下一行起
+│     │     （保留内容自身换行）；标记词不编号
+│     └─ 块间由调用方 \n\n 拼接（与 format_comment_lines 约定一致）
+│
+├── text_annot_contents(page, doc, include_annots) → list[str]  ← 去重内容源
+│     └─ 收集页面上全部文本标注的文字（与 collect 同口径）；
+│           include_annots=False 时返回空列表（不去重）
+│
+└── strip_text_annot_lines(page_text, annot_contents) → str
+      └─ 标注内容按行拆开，剔除"行 strip 后与标注某一行完全一致"的行
+          （多行文本框在 get_text 里逐行出现，整段匹配会失效）
 ```
 
 **插入位置**：批注块追加到页面文本末尾（`\n\n` 分隔），与 DOCX/PPTX 的页尾兜底规则一致。锚点写入 `metadata[ELEMENT_ANCHORS]`（`type=comment`，`label="({x},{y})"`）。
+
+**格式化与共享模块的差异**：PDF 不用共享 `format_comment_lines` 的单行式（`[备注] 作者: 内容`），改用 PDF 专属 `format_pdf_comment_blocks`——标记词/作者与内容分行。理由：PDF 批注块常带多行内容，分行后每块是"标记词+作者+完整内容"的完整语义单元。其他格式（DOCX/PPTX/XLSX）仍走共享单行式，不受影响。
+
+**去重时机**：两条解析路径都在批注提取前调用 `strip_text_annot_lines()`——文本 PDF 在 pymupdf4llm 页面文本上剔除，扫描件在整页 OCR 文本上剔除，保证文本框内容只出现在批注块一次。
+
+**示例**：一页合同正文 + 用户拖入的两个文本框（盖在正文上）+ 一条便签，`comment_context_prefix="注释"`、`text_annot_prefix="备注"`：
+
+```
+PDF 页面
+├─ 正文：合同编号：HT-2024-001 / 甲方：某某科技有限公司
+├─ 文本框1（FreeText，坐标 (72,100)）：补充：乙方已确认交付时间
+├─ 文本框2（FreeText，坐标 (72,180)）：Hello
+└─ 便签（/Text，坐标 (450,50)）：这条金额需要复核  作者 Alice
+
+解析后该页 Document（PAGE=1）：
+合同编号：HT-2024-001
+甲方：某某科技有限公司
+
+[备注] unknown:
+补充：乙方已确认交付时间
+
+[备注] unknown:
+Hello
+
+[注释] Alice:
+这条金额需要复核
+
+metadata[ELEMENT_ANCHORS] = [{type: comment, label: "(72,100)"},
+                             {type: comment, label: "(72,180)"},
+                             {type: comment, label: "(450,50)"}]
+```
+
+两个文本框各自独立成块（标记词不编号，靠 `metadata[ELEMENT_ANCHORS]` 的坐标锚点区分）；便签同理。文本框内容被 pymupdf4llm 合并进页面文本流，`strip_text_annot_lines` 先剔除，批注提取再作为 `[备注]` 块追加到页尾——最终只出现一次。正文两行不受影响。
 
 ## comment —— 批注（comments）输出模型与提取实现
 
@@ -1308,8 +1372,10 @@ office/xlsx/xlsx_comments.py   ← load_sheet_comments()
                                    → 物理行号（精确）；threaded 含 parentId 回复链
 office/docx/docx_comments.py   ← build_page_comments()
                                    锚定：commentRangeStart~End 文字区间（最精确）
-pdf/pdf_comments.py            ← collect_pdf_text_annots()
-                                   锚定：/Text 便签坐标点（rect.x0, rect.y0）
+pdf/pdf_comments.py            ← collect_pdf_text_annots() / text_annot_contents()
+                                   / strip_text_annot_lines()
+                                   锚定：/Text 便签 + /FreeText 文本框
+                                   坐标点（rect.x0, rect.y0）
 ```
 
 **抽象边界**：提取层不统一（锚定模型完全不同），统一的是输出约定——

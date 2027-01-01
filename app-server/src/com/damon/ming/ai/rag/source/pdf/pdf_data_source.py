@@ -48,6 +48,8 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         image_prefix: str,
         include_comments: bool,
         comment_context_prefix: str,
+        include_annots: bool,
+        text_annot_prefix: str,
         include_images: bool = False,
         vision: VisionImageExtractor | None = None,
     ):
@@ -57,6 +59,8 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
         self.image_prefix = image_prefix
         self.include_comments = include_comments
         self.comment_context_prefix = comment_context_prefix
+        self.include_annots = include_annots
+        self.text_annot_prefix = text_annot_prefix
         self.include_images = include_images
         self._vision = vision if vision is not None else VisionImageExtractor()
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
@@ -75,6 +79,8 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
             image_prefix=self.image_prefix,
             include_comments=self.include_comments,
             comment_context_prefix=self.comment_context_prefix,
+            include_annots=self.include_annots,
+            text_annot_prefix=self.text_annot_prefix,
         )
 
         self.logger.debug(
