@@ -44,9 +44,7 @@ class CrossEncoderModel:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         self.logger.info(f"device: {device}")
         self.device = torch.device(device)
-        self.max_seq_len = resolve_max_seq_len(
-            params.model_name, params.max_seq_len, self.logger
-        )
+        self.max_seq_len = resolve_max_seq_len(params.model_name, params.max_seq_len)
         self.batch_size = params.batch_size
 
         self.logger.info(

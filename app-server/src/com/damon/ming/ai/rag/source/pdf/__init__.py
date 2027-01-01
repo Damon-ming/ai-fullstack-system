@@ -14,6 +14,9 @@ PDF 解析策略层 —— 多策略解析 + 路由。
 from src.com.damon.ming.ai.rag.source.pdf.base_pdf import BasePdfParser
 from src.com.damon.ming.ai.rag.source.pdf.scanned_pdf import ScannedPdfParser
 from src.com.damon.ming.ai.rag.source.pdf.text_pdf import TextPdfParser
+from src.com.damon.ming.log import pin
+
+logger = pin("PdfRouter")
 
 
 def route_pdf_parser(
@@ -78,6 +81,7 @@ def _has_selectable_text(doc, min_avg_chars_per_page: int) -> bool:
         return avg_chars_per_page > min_avg_chars_per_page
 
     except Exception:
+        logger.debug("PDF 可选文字检测失败，按扫描件处理")
         return False
 
 

@@ -19,9 +19,12 @@ from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import
     OfficeComment,
     format_reply_suffix,
 )
+from src.com.damon.ming.log import pin
+
+logger = pin("PptxComments")
 
 
-def load_comment_authors(prs, logger) -> dict[str, str]:
+def load_comment_authors(prs) -> dict[str, str]:
     """解析 commentAuthors.xml，返回 {authorId: name}；无作者表返回 {}。
 
     python-pptx 不对 commentAuthors 建模，返回的是基础 Part，
@@ -61,7 +64,7 @@ def load_comment_authors(prs, logger) -> dict[str, str]:
         return {}
 
 
-def _extract_comments_from_slide(slide, authors: dict[str, str], logger) -> list[dict]:
+def _extract_comments_from_slide(slide, authors: dict[str, str]) -> list[dict]:
     """从幻灯片提取批注原始条目 [{idx, x, y, author, text}]（x/y 为 EMU 或 None）。
 
     批注存在 slide 关系指向的 comments part（ppt/comments/commentN.xml），
@@ -160,7 +163,7 @@ def _shape_bounds(slide) -> list[tuple[str, int, int, int, int]]:
     return bounds
 
 
-def load_persons(prs, logger) -> dict[str, str]:
+def load_persons(prs) -> dict[str, str]:
     """解析 ppt/persons/person.xml，返回 {personId: displayName}；无此 part 返回 {}。
 
     线程评论的作者表，python-pptx 未建模，按 partname 全包扫描取 blob。
@@ -192,7 +195,7 @@ def load_persons(prs, logger) -> dict[str, str]:
         return {}
 
 
-def _extract_threaded_comments(slide, logger) -> list[dict]:
+def _extract_threaded_comments(slide) -> list[dict]:
     """从幻灯片提取线程评论元素 [{id, parentId, personId, dT, text}]。
 
     slide rels 中 reltype 以 "/threadedComment" 结尾的关系指向
@@ -336,7 +339,6 @@ def _build_threaded_comments(
 def collect_slide_comments(
     slide,
     authors: dict[str, str],
-    logger,
     comment_context_prefix: str,
     reply_prefix: str,
     persons: dict[str, str] | None = None,
@@ -351,13 +353,13 @@ def collect_slide_comments(
     分流规则与 xlsx 一致：slide rels 有 /threadedComment 关系 → 只取
     线程评论（comments part 此时只是兼容镜像）；否则取 legacy 扁平批注。
     """
-    threaded = _extract_threaded_comments(slide, logger)
+    threaded = _extract_threaded_comments(slide)
     if threaded:
         return _build_threaded_comments(
             threaded, persons or {}, comment_context_prefix, reply_prefix
         )
 
-    raw_comments = _extract_comments_from_slide(slide, authors, logger)
+    raw_comments = _extract_comments_from_slide(slide, authors)
     if not raw_comments:
         return []
     bounds = _shape_bounds(slide)

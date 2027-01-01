@@ -16,9 +16,12 @@ from abc import ABC, abstractmethod
 
 from llama_index.core.schema import TextNode
 from src.com.damon.ming.ai.rag.rerank.params import RerankerParams
+from src.com.damon.ming.log import pin
+
+logger = pin("BaseReranker")
 
 
-def resolve_max_seq_len(model_name: str, configured: int, logger) -> int:
+def resolve_max_seq_len(model_name: str, configured: int) -> int:
     """业务配置的窗口上限不得超过模型架构支持的最大位置数。
 
     yaml 的 max_seq_len 是业务工作点（可小于官方上限做性能权衡）；

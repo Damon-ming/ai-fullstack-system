@@ -39,6 +39,9 @@ from src.com.damon.ming.ai.rag.source.office.common.ooxml_zip import (
     workbook_sheet_rids,
     worksheet_rid_to_part,
 )
+from src.com.damon.ming.log import pin
+
+logger = pin("XlsxComments")
 
 
 def _element_text(el) -> str:
@@ -69,6 +72,7 @@ def _load_persons(zf, names, parse_xml) -> dict[str, str]:
     try:
         root = parse_xml(zf.read(path))
     except Exception:
+        logger.debug("XLSX persons.xml 解析失败，批注作者名将缺失")
         return {}
     persons: dict[str, str] = {}
     for el in root.iter():
@@ -97,6 +101,7 @@ def _collect_threaded_elements(zf, names, parse_xml) -> dict[str, dict]:
         try:
             root = parse_xml(zf.read(part_path))
         except Exception:
+            logger.debug(f"XLSX 线程批注 part 解析失败，已跳过 | part={part_path}")
             continue
         elements: list[dict] = []
         for el in root.iter():
@@ -287,7 +292,6 @@ def _legacy_comments_for_sheet(
 
 def load_sheet_comments(
     file_path: str,
-    logger,
     comment_context_prefix: str,
     reply_prefix: str,
     include_comments: bool = True,

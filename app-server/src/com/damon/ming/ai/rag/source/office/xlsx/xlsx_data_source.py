@@ -152,7 +152,6 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         # include_comments=False 时 load_sheet_comments 直接返回 {}，无需外层再判
         sheet_comments = load_sheet_comments(
             file_path,
-            self.logger,
             self._office.comment_context_prefix,
             include_comments=self._office.include_comments,
             reply_prefix=self._office.comment_reply_prefix,
@@ -610,9 +609,7 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
         if not self._office.include_images:
             return {}
 
-        extracted = extract_sheet_images(
-            file_path, self._images_dir, file_sha256, self.logger
-        )
+        extracted = extract_sheet_images(file_path, self._images_dir, file_sha256)
         all_paths = [path for entries in extracted.values() for _, _, path in entries]
         if not all_paths:
             return {}

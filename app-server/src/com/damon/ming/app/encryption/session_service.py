@@ -186,6 +186,7 @@ class SessionService:
         try:
             aes_key = unwrap_key(stored.aes_key_enc, self._kek)
         except Exception:
+            logger.warning("加密会话 KEK 解包失败 | key_id=%s", key_id[:12])
             return None
 
         return DecryptedSessionKey(

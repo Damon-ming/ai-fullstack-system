@@ -18,6 +18,9 @@ from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import
     OfficeComment,
     format_reply_suffix,
 )
+from src.com.damon.ming.log import pin
+
+logger = pin("DocxComments")
 
 # 锚点原文展示长度上限（字符）
 _ANCHOR_LABEL_MAX = 20
@@ -37,7 +40,7 @@ def load_comments_part(doc) -> bytes | None:
             if str(part.partname).endswith("/word/comments.xml"):
                 return part.blob
     except Exception:
-        pass
+        logger.debug("DOCX 批注 part 查找失败，按无批注处理")
     return None
 
 
@@ -69,6 +72,7 @@ def parse_comments_xml(
     try:
         root = parse_xml(blob)
     except Exception:
+        logger.warning("DOCX comments.xml 解析失败，批注将被跳过")
         return comments, para_ids
 
     for cmt in root.iter():
@@ -137,6 +141,7 @@ def load_threading_parents(doc) -> dict[str, str]:
                 parents[pid] = _attr_local(el.attrib, "paraIdParent")
         return parents
     except Exception:
+        logger.debug("DOCX 线程批注父子关系解析失败，按扁平批注处理")
         return {}
 
 

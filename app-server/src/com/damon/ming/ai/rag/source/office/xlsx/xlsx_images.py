@@ -29,6 +29,9 @@ from src.com.damon.ming.ai.rag.source.office.common.ooxml_zip import (
     workbook_sheet_rids,
     worksheet_rid_to_part,
 )
+from src.com.damon.ming.log import pin
+
+logger = pin("XlsxImages")
 
 # 可 OCR 的图片扩展名（小写，不带点）；EMF/WMF/SVG 等矢量图跳过
 _OCR_IMAGE_EXTENSIONS = {
@@ -109,7 +112,6 @@ def extract_sheet_images(
     file_path: str,
     output_dir: str,
     source_sha256: str,
-    logger,
 ) -> dict[str, list[tuple[int | None, int | None, str]]]:
     """提取 XLSX 内嵌图片并落盘，返回 {sheet_name: [(anchor_row, anchor_col, image_path)]}。
 

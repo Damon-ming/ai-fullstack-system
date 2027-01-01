@@ -36,9 +36,7 @@ class Qwen3RerankerModel:
         self.device = torch.device(
             params.device or ("cuda" if torch.cuda.is_available() else "cpu")
         )
-        self.max_seq_len = resolve_max_seq_len(
-            params.model_name, params.max_seq_len, self.logger
-        )
+        self.max_seq_len = resolve_max_seq_len(params.model_name, params.max_seq_len)
         self.batch_size = params.batch_size
         self.tokenizer = AutoTokenizer.from_pretrained(
             params.model_name, padding_side="left"

@@ -164,7 +164,6 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                     file_path,
                     file_sha256,
                     self._office.vision,
-                    self.logger,
                 )
 
             # 提取批注（作者表每文件只解析一次）；正文行进 text，锚点进 metadata
@@ -177,13 +176,12 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 )
 
                 if comment_authors is None:
-                    comment_authors = load_comment_authors(prs, self.logger)
+                    comment_authors = load_comment_authors(prs)
                 if comment_persons is None:
-                    comment_persons = load_persons(prs, self.logger)
+                    comment_persons = load_persons(prs)
                 slide_comments = collect_slide_comments(
                     slide,
                     comment_authors,
-                    self.logger,
                     self._office.comment_context_prefix,
                     reply_prefix=self._office.comment_reply_prefix,
                     persons=comment_persons,

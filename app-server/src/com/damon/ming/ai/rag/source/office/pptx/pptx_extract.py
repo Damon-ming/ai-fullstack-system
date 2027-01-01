@@ -9,6 +9,9 @@
 from src.com.damon.ming.ai.rag.source.common.markdown_table import (
     format_markdown_table,
 )
+from src.com.damon.ming.log import pin
+
+logger = pin("PptxExtract")
 
 # 可 OCR 的图片 content_type 到扩展名映射；其他嵌入对象（音视频、矢量图等）跳过
 _IMAGE_CONTENT_TYPE_EXTENSIONS = {
@@ -76,7 +79,6 @@ def extract_images_from_slide(
     source_path: str,
     source_sha256: str,
     vision,
-    logger,
 ) -> tuple[list[str], list[str], list[str]]:
     """从幻灯片中提取图片，OCR 返回 (文本列表, 路径列表, 锚点label列表)。
 
@@ -87,7 +89,6 @@ def extract_images_from_slide(
 
     Args:
         vision: 图片 OCR/VLM 服务门面（提供 extract_texts）
-        logger: 日志器
     """
     image_paths: list[str] = []
     image_texts: list[str] = []
