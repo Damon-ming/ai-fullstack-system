@@ -19,6 +19,7 @@ import shutil
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.metadata_keys import (
+    ELEMENT_ANCHORS,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
@@ -31,10 +32,19 @@ from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     VisionImageExtractor,
     get_embedded_image_path,
 )
+from src.com.damon.ming.ai.rag.source.common.comment.anchor import (
+    comment_anchor_labels,
+    format_comment_lines,
+)
+from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
+    ElementAnchor,
+    ElementAnchorType,
+)
 from src.com.damon.ming.corpus.file_naming import image_source_directory_name
 from src.com.damon.ming.log import pin
 
 from .base_pdf import BasePdfParser
+from .pdf_comments import collect_pdf_text_annots
 
 # 匹配 markdown 图片引用 ![](path)
 _IMG_REF_PATTERN = re.compile(r"!\[[^\]]*\]\(([^)\s]+)\)")
@@ -49,6 +59,8 @@ class TextPdfParser(BasePdfParser):
         opened_doc,
         dpi: int,
         image_prefix: str,
+        include_comments: bool,
+        comment_context_prefix: str,
         include_images: bool = False,
         vision: VisionImageExtractor | None = None,
     ):
@@ -57,6 +69,8 @@ class TextPdfParser(BasePdfParser):
         self.include_images = include_images
         self.dpi = dpi
         self.image_prefix = image_prefix
+        self.include_comments = include_comments
+        self.comment_context_prefix = comment_context_prefix
         self._vision = vision if vision is not None else VisionImageExtractor()
         self.logger = pin("TextPdfParser")
 
@@ -107,14 +121,34 @@ class TextPdfParser(BasePdfParser):
                     )
                 prev_page_no = page_no
                 prev_fallback_idx = fallback_idx
+                page_idx = page_no - 1
 
                 page_text = page_item.get("text", "")
                 image_paths: list[str] = []
+                element_anchors: list[ElementAnchor] = []
 
                 if self.include_images:
                     page_text, image_paths = self._process_page_images(
                         page_text, page_no, file_path, file_sha256
                     )
+
+                # 批注提取（/Text 便签），追加到页尾
+                if self.include_comments:
+                    pdf_page = doc[page_idx]
+                    comments = collect_pdf_text_annots(
+                        pdf_page, page_no, self.comment_context_prefix
+                    )
+                    if comments:
+                        comment_lines = format_comment_lines(comments)
+                        page_text += "\n\n" + "\n\n".join(comment_lines)
+                        element_anchors = [
+                            ElementAnchor(
+                                type=ElementAnchorType.COMMENT,
+                                label=c.anchor.label,
+                            )
+                            for c in comments
+                            if c.anchor is not None and c.anchor.label
+                        ]
 
                 full_text = page_text.strip()
                 if not full_text:
@@ -123,18 +157,19 @@ class TextPdfParser(BasePdfParser):
                     )
                     continue
 
-                doc_item = Document(
-                    text=full_text,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: page_no,
-                        TOTAL_PAGES: total_page_count,
-                        IMAGE_PATHS: image_paths,
-                    },
-                )
+                metadata = {
+                    FILE_NAME: file_name,
+                    FILE_PATH: file_path,
+                    FILE_SHA256: file_sha256,
+                    SOURCE_REF_ID: file_sha256,
+                    PAGE: page_no,
+                    TOTAL_PAGES: total_page_count,
+                    IMAGE_PATHS: image_paths,
+                }
+                if element_anchors:
+                    metadata[ELEMENT_ANCHORS] = element_anchors
+
+                doc_item = Document(text=full_text, metadata=metadata)
                 docs.append(doc_item)
 
             self.logger.info(

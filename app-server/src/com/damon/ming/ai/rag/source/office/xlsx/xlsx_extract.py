@@ -3,7 +3,7 @@
 
 只做无状态纯函数，不感知 sheet 遍历、行分批、锚点归属与 Document
 渲染——这些编排职责留在 xlsx_data_source.py；图片提取在
-xlsx_images.py，批注提取在 common/office_comment/xlsx_comments.py。
+xlsx_images.py，批注提取在 common/comment/xlsx_comments.py。
 """
 
 

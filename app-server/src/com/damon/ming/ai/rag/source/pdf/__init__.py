@@ -29,6 +29,8 @@ def route_pdf_parser(
     min_avg_chars_per_page: int,
     dpi: int,
     image_prefix: str,
+    include_comments: bool,
+    comment_context_prefix: str,
     include_images: bool = False,
     vision=None,
 ):
@@ -58,14 +60,18 @@ def route_pdf_parser(
             opened_doc=opened_doc,
             dpi=dpi,
             image_prefix=image_prefix,
+            include_comments=include_comments,
+            comment_context_prefix=comment_context_prefix,
             include_images=include_images,
             vision=vision,
         )
     return ScannedPdfParser(
         images_dir=images_dir,
-        vision=vision,
         opened_doc=opened_doc,
         dpi=dpi,
+        include_comments=include_comments,
+        comment_context_prefix=comment_context_prefix,
+        vision=vision,
     )
 
 

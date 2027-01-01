@@ -372,6 +372,8 @@ class DataSourceManager:
                 "min_avg_chars_per_page": config.pdf.min_avg_chars_per_page,
                 "dpi": config.pdf.dpi,
                 "image_prefix": config.pdf.image_prefix,
+                "include_comments": config.pdf.include_comments,
+                "comment_context_prefix": config.pdf.comment_context_prefix,
                 "vision": vision,
             },
             "text": {

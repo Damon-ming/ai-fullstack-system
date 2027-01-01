@@ -120,6 +120,14 @@ pdf:
   # 修改后需重建索引才对存量数据生效。
   image_prefix: "图片"
 
+  # 是否提取 PDF /Text 便签批注
+  include_comments: true
+
+  # 批注输出标记词，产出 "[{comment_context_prefix}] 作者: 内容"；
+  # 随模型语言调整，留空（null 或 ""）则不加标记词；
+  # 修改后需重建索引才对存量数据生效。
+  comment_context_prefix: "注释"
+
 
 html:
   # 是否保留超链接 URL（true 时链接转为 "文本 (URL)" 格式）

@@ -1,11 +1,11 @@
-# app-server/src/com/damon/ming/ai/rag/source/office/common/office_comment/__init__.py
-"""Office 批注（comments）提取：统一锚点模型 + 按格式的独立提取器。
+# app-server/src/com/damon/ming/ai/rag/source/common/comment/__init__.py
+"""批注（comments）输出模型：共享锚点与输出约定。
 
 - anchor: CommentAnchor / OfficeComment / format_comment_line（共享输出约定）
-- pptx_comments / xlsx_comments / docx_comments: 各格式提取实现
+- 各格式提取实现各归其位：office 模块的 docx/pptx/xlsx_comments、pdf 模块的 pdf_comments
 """
 
-from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
+from src.com.damon.ming.ai.rag.source.common.comment.anchor import (
     CommentAnchor,
     CommentAnchorKind,
     CommentReply,

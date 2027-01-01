@@ -44,16 +44,16 @@ from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
 )
+from src.com.damon.ming.ai.rag.source.common.comment import (
+    OfficeComment,
+    format_comment_lines,
+)
 from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
     anchor_snippet,
 )
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
     ElementAnchor,
     ElementAnchorType,
-)
-from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
-    OfficeComment,
-    format_comment_lines,
 )
 from src.com.damon.ming.ai.rag.source.office.common.options import (
     OfficeExtractOptions,
@@ -123,7 +123,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         （复用 format_comment_line）。图片/批注的路径与锚点
         同步写入 page_image_list / page_comment_list。
         """
-        from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
+        from src.com.damon.ming.ai.rag.source.common.comment import (
             format_comment_line,
         )
 
@@ -239,7 +239,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         para_comments: dict[int, list[OfficeComment]] = {}
         total_comments_count = 0
         if self._office.include_comments:
-            from src.com.damon.ming.ai.rag.source.office.common.office_comment.docx_comments import (
+            from src.com.damon.ming.ai.rag.source.office.docx.docx_comments import (
                 build_page_comments,
             )
 

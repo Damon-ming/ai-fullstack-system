@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/office/common/office_comment/xlsx_comments.py
+# app-server/src/com/damon/ming/ai/rag/source/common/comment/xlsx_comments.py
 """XLSX 批注提取：comments / threadedComments part 解析，锚定到单元格。
 
 两套批注体系：
@@ -24,7 +24,7 @@ xl/worksheets/_rels/sheetN.xml.rels 建立。
 import posixpath
 import zipfile
 
-from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
+from src.com.damon.ming.ai.rag.source.common.comment.anchor import (
     CommentAnchor,
     CommentAnchorKind,
     CommentReply,

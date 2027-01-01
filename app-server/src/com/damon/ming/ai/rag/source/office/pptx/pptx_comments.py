@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/office/common/office_comment/pptx_comments.py
+# app-server/src/com/damon/ming/ai/rag/source/common/comment/pptx_comments.py
 """PPTX 批注提取：comments / threadedComments part 解析 + 形状包围盒锚定。
 
 python-pptx 不对 comments 建模：批注存在 slide 关系指向的
@@ -13,7 +13,7 @@ slide rels 的 /threadedComment 关系 → ppt/threadedComments/threadedCommentN
 锚点为 None（整页批注块追加在页尾）。
 """
 
-from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
+from src.com.damon.ming.ai.rag.source.common.comment.anchor import (
     CommentAnchor,
     CommentAnchorKind,
     CommentReply,

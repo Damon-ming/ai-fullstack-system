@@ -51,6 +51,10 @@ from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
 )
+from src.com.damon.ming.ai.rag.source.common.comment import (
+    OfficeComment,
+    format_comment_lines,
+)
 from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
 from src.com.damon.ming.ai.rag.source.csv.csv_data_source import section_group_batch
 from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
@@ -60,15 +64,11 @@ from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
     ElementAnchor,
     ElementAnchorType,
 )
-from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
-    OfficeComment,
-    format_comment_lines,
-)
-from src.com.damon.ming.ai.rag.source.office.common.office_comment.xlsx_comments import (
-    load_sheet_comments,
-)
 from src.com.damon.ming.ai.rag.source.office.common.options import (
     OfficeExtractOptions,
+)
+from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_comments import (
+    load_sheet_comments,
 )
 from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_extract import (
     cell_to_text,

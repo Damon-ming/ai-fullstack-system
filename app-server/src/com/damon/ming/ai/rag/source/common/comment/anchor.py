@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/office/common/office_comment/anchor.py
+# app-server/src/com/damon/ming/ai/rag/source/common/comment/anchor.py
 """Office 批注（comments）的统一锚点与输出格式。
 
 三个格式的批注锚定模型不同——PPTX 是形状坐标包围盒、XLSX 是单元格引用、
@@ -20,8 +20,9 @@ class CommentAnchorKind(str, Enum):
     """
 
     SHAPE = "shape"  # PPTX 形状名
-    CELL = "cell"  # XLSX "{sheet}!{ref}"
+    CELL = "cell"  # XLSX "{sheet}!{cell_ref}"
     TEXT = "text"  # DOCX 被批注原文
+    COORD = "coord"  # PDF /Text 便签坐标锚点
 
 
 @dataclass(frozen=True)

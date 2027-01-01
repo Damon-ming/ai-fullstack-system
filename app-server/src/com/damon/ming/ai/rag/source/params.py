@@ -169,6 +169,18 @@ class PdfSourceParams(_SourceParams):
     def _normalize_image_prefix(cls, value: str | None) -> str:
         return _normalize_prefix("pdf", value)
 
+    # 是否提取 PDF /Text 便签批注
+    include_comments: bool = Field(strict=True)
+
+    # 批注输出标记词，产出 "[{comment_context_prefix}] 作者: 内容"；
+    # None / 空串 → ""（不加标记词）
+    comment_context_prefix: StrictStr | None
+
+    @field_validator("comment_context_prefix")
+    @classmethod
+    def _normalize_comment_prefix(cls, value: str | None) -> str:
+        return _normalize_prefix("pdf", value)
+
 
 class DocSourceParams(_TabularOfficeSourceParams):
     """DOCX 数据源配置；公共项见 OfficeSourceParams。"""

@@ -46,13 +46,13 @@ from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
 )
+from src.com.damon.ming.ai.rag.source.common.comment import (
+    OfficeComment,
+    append_comment_blocks,
+)
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
     ElementAnchor,
     ElementAnchorType,
-)
-from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
-    OfficeComment,
-    append_comment_blocks,
 )
 from src.com.damon.ming.ai.rag.source.office.common.options import (
     OfficeExtractOptions,
@@ -174,7 +174,7 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
             # 提取批注（作者表每文件只解析一次）；正文行进 text，锚点进 metadata
             slide_comments: list[OfficeComment] = []
             if self._office.include_comments:
-                from src.com.damon.ming.ai.rag.source.office.common.office_comment.pptx_comments import (
+                from src.com.damon.ming.ai.rag.source.office.pptx.pptx_comments import (
                     collect_slide_comments,
                     load_comment_authors,
                     load_persons,

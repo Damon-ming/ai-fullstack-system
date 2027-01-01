@@ -15,6 +15,7 @@ import os
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.metadata_keys import (
+    ELEMENT_ANCHORS,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
@@ -23,13 +24,21 @@ from src.com.damon.ming.ai.metadata_keys import (
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
+from src.com.damon.ming.ai.rag.source.common.comment.anchor import (
+    format_comment_lines,
+)
 from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     VisionImageExtractor,
     get_embedded_image_path,
 )
+from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
+    ElementAnchor,
+    ElementAnchorType,
+)
 from src.com.damon.ming.log import pin
 
 from .base_pdf import BasePdfParser
+from .pdf_comments import collect_pdf_text_annots
 
 
 class ScannedPdfParser(BasePdfParser):
@@ -40,11 +49,15 @@ class ScannedPdfParser(BasePdfParser):
         images_dir: str,
         opened_doc,
         dpi: int,
+        include_comments: bool,
+        comment_context_prefix: str,
         vision: VisionImageExtractor | None = None,
     ):
         super().__init__(opened_doc=opened_doc)
         self.images_dir = images_dir
         self.dpi = dpi
+        self.include_comments = include_comments
+        self.comment_context_prefix = comment_context_prefix
         self._vision = vision if vision is not None else VisionImageExtractor()
         self.logger = pin("ScannedPdfParser")
 
@@ -109,25 +122,46 @@ class ScannedPdfParser(BasePdfParser):
                     text for text in self._vision.extract_texts(image_paths) if text
                 ]
 
-                full_text = "\n".join(page_text_parts).strip()
+                page_text = "\n".join(page_text_parts).strip()
+                element_anchors: list[ElementAnchor] = []
+
+                # 批注提取（/Text 便签），追加到页尾
+                if self.include_comments:
+                    comments = collect_pdf_text_annots(
+                        page, page_no, self.comment_context_prefix
+                    )
+                    if comments:
+                        comment_lines = format_comment_lines(comments)
+                        page_text += "\n\n" + "\n\n".join(comment_lines)
+                        element_anchors = [
+                            ElementAnchor(
+                                type=ElementAnchorType.COMMENT,
+                                label=c.anchor.label,
+                            )
+                            for c in comments
+                            if c.anchor is not None and c.anchor.label
+                        ]
+
+                full_text = page_text.strip()
                 if not full_text:
                     self.logger.debug(
                         f"[ScannedPdf] 跳过无文字页面 | file={file_name} | page={page_no}"
                     )
                     continue
 
-                page_doc = Document(
-                    text=full_text,
-                    metadata={
-                        FILE_NAME: file_name,
-                        FILE_PATH: file_path,
-                        FILE_SHA256: file_sha256,
-                        SOURCE_REF_ID: file_sha256,
-                        PAGE: page_no,
-                        TOTAL_PAGES: total_page_count,
-                        IMAGE_PATHS: image_paths,
-                    },
-                )
+                metadata = {
+                    FILE_NAME: file_name,
+                    FILE_PATH: file_path,
+                    FILE_SHA256: file_sha256,
+                    SOURCE_REF_ID: file_sha256,
+                    PAGE: page_no,
+                    TOTAL_PAGES: total_page_count,
+                    IMAGE_PATHS: image_paths,
+                }
+                if element_anchors:
+                    metadata[ELEMENT_ANCHORS] = element_anchors
+
+                page_doc = Document(text=full_text, metadata=metadata)
                 docs.append(page_doc)
 
             self.logger.info(

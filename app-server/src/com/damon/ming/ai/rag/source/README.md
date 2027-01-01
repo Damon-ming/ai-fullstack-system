@@ -74,7 +74,7 @@ SourceLoadResult { documents: list[Document], errors: [...] }
 
 ### 6. 批注统一模块
 
-三格式（PPTX/XLSX/DOCX）的批注提取已抽到 `office/common/office_comment/`，详见文末「office_comment」节。各格式只负责调用对应函数并把结果插入 Document。
+三格式（PPTX/XLSX/DOCX）的批注提取已抽到 `common/comment/`，PDF 的 `/Text` 便签批注复用其输出模型（`OfficeComment` / `format_comment_line`），详见文末「comment」节。各格式只负责调用对应函数并把结果插入 Document。
 
 
 ## markdown_table.py —— Markdown 表格归一化工具
@@ -983,7 +983,7 @@ slide._element.iter(qn("a:blip"))
 
 ### 批注提取子流程（include_comments）
 
-实现已抽到 `office/common/office_comment/pptx_comments.py`（`load_comment_authors` / `load_persons` / `collect_slide_comments`）。批注不在 slide XML 里，而在独立的 comments part；python-pptx 未建模，走 OPC relationship + defusedxml 解析：
+实现已抽到 `office/pptx/pptx_comments.py`（`load_comment_authors` / `load_persons` / `collect_slide_comments`）。批注不在 slide XML 里，而在独立的 comments part；python-pptx 未建模，走 OPC relationship + defusedxml 解析：
 
 ```
 每文件一次（惰性，include_comments=False 时完全不解析）
@@ -1169,14 +1169,26 @@ TextPdfParser.parse(file_path)
         │     └─ 未解析的引用 → 移除
         │     → (处理后文本, image_paths)
         │
+        ├─ 批注提取（/Text 便签）                  ← 仅 include_comments=True
+        │     ├─ collect_pdf_text_annots(pdf_page, page_no, comment_context_prefix)
+        │     │     └─ 遍历 page.annots()，只处理 /Text 便签
+        │     │           → OfficeComment(author, text, anchor, sort_key, tag)
+        │     │           → anchor.label = "({x},{y})"
+        │     ├─ format_comment_lines(comments)     ← 复用 comment 模块输出格式
+        │     ├─ 追加到 page_text 末尾（\n\n 分隔）
+        │     └─ element_anchors 收集批注锚点
+        │
         ├─ full_text = page_text.strip()
         │     └─ 为空 → debug + continue（空白页不产出 Document）  ← 公共流程 §4
+        │
+        ├─ metadata[ELEMENT_ANCHORS] = element_anchors  ← 仅有批注时写入
         │
         └─ Document(text=full_text, metadata={
                FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
                PAGE:           page_no,             ← 页号（1 起，逻辑页=物理页）
                TOTAL_PAGES:    total_page_count,    ← = len(md_pages)
                IMAGE_PATHS:    image_paths,         ← 本页图片文件路径（未启用则 []）
+               ELEMENT_ANCHORS: element_anchors,    ← 本页批注锚点（无批注则不写入）
              })
              → 每个非空页 1 个 Document
 ```
@@ -1216,14 +1228,26 @@ ScannedPdfParser.parse(file_path)
         ├─ page_text_parts = self._vision.extract_texts(image_paths)
         │     └─ 公共流程 §5：PaddleOCR 串行 + VLM 并发（若启用）
         │
-        ├─ full_text = "\n".join(page_text_parts).strip()
+        ├─ page_text = "\n".join(page_text_parts).strip()
+        │
+        ├─ 批注提取（/Text 便签）                  ← 仅 include_comments=True
+        │     ├─ collect_pdf_text_annots(page, page_no, comment_context_prefix)
+        │     │     └─ 遍历 page.annots()，只处理 /Text 便签
+        │     ├─ format_comment_lines(comments)     ← 复用 comment 模块输出格式
+        │     ├─ 追加到 page_text 末尾（\n\n 分隔）
+        │     └─ element_anchors 收集批注锚点
+        │
+        ├─ full_text = page_text.strip()
         │     └─ 为空 → debug + continue（OCR 无文字的页不产出）  ← 公共流程 §4
+        │
+        ├─ metadata[ELEMENT_ANCHORS] = element_anchors  ← 仅有批注时写入
         │
         └─ Document(text=full_text, metadata={
                FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
                PAGE:           page_no,
                TOTAL_PAGES:    total_page_count,    ← = doc.page_count
                IMAGE_PATHS:    image_paths,         ← 本页提取的全部图片路径
+               ELEMENT_ANCHORS: element_anchors,    ← 本页批注锚点（无批注则不写入）
              })
              → 每个 OCR 出文字的页 1 个 Document
 ```
@@ -1244,26 +1268,48 @@ ScannedPdfParser.parse(file_path)
 - **扫描件 PDF 不去重 xref**：`page.get_images(full=True)` 返回的 xref 未做 `seen_xrefs` 去重（对比 `extract_images_from_pdf_page` 里有去重），同一图片资源在页内多次引用会重复落盘、重复 OCR。
 - **页号回退**：`pymupdf4llm` 的 `metadata.page_number` 缺失时按 `prev_page_no + (fallback_idx - prev_fallback_idx)` 回退并记 warning，保证逻辑页号跟物理页同步（详见上方"页号一致性保证"）。
 - **空白页不占 Document 但占 TOTAL_PAGES**：`PAGE`/`TOTAL_PAGES` 是物理页坐标，跳过的空白页不产生 Document，下游按 `PAGE` 还原页序。
-- **无批注/表格/链接等结构化提取**：PDF 的表格、超链接、书签、表单均不单独处理，表格内容随文本流进入 Document。
+- **表格/链接等结构化提取**：PDF 的表格、超链接、书签、表单均不单独处理，表格内容随文本流进入 Document。批注仅提取 `/Text` 便签（见下方"PDF 批注"节）。
 - **`dpi` 仅文本 PDF 路径使用**：`dpi` 配置传给 `TextPdfParser` 的 `pymupdf4llm.to_markdown()`，同时作为 `write_images=True` 时图片区域渲染的分辨率；`ScannedPdfParser` 不涉及渲染分辨率。
 - **文本 PDF 图片是版面渲染截图**：`write_images=True` 时 pymupdf4llm 用 `page.get_pixmap(clip=bbox, dpi=self.dpi)` 渲染图片区域，不是原始内嵌图。对 OCR 更友好（捕捉页面实际显示效果），但分辨率受 `dpi` 限制，且 bbox 可能包含周围内容。图片先保存为 pymupdf4llm 命名（`{pdf_name}-{page:04d}-{box:02d}.png`），OCR 后重命名为 `page{N}_img{M}.png`，最终路径 `images/png/{source-dir}/page{N}_img{M}.png`——与其他格式规范一致。
+- **PDF 批注仅 `/Text` 便签**：只提取 `/Text` 类型批注（黄色便签），不处理 `/FreeText`、`/Highlight`、`/Ink` 等其他类型。锚点用坐标点（`CommentAnchorKind.COORD`），label 为 `"({x},{y})"`。批注块追加到页尾，与 DOCX/PPTX 的页尾兜底规则一致。
 
+### PDF 批注（/Text 便签）
 
-## office_comment —— Office 批注（comments）统一模块
-
-目录：`office/common/office_comment/`，三个格式（pptx/xlsx/docx）的批注提取实现 + 共享锚点/输出约定。
+复用 `common/comment/anchor.py` 的输出模型（`OfficeComment` / `CommentAnchor` / `format_comment_line`），提取逻辑独立在 `pdf/pdf_comments.py`。
 
 ```
-office/common/office_comment/
-├── anchor.py            ← CommentAnchor / OfficeComment / format_comment_line
-│                           + format_comment_lines / comment_anchor_labels / append_comment_blocks
-├── pptx_comments.py     ← load_comment_authors / collect_slide_comments
-│                           锚定：p:pos 坐标 → 顶层形状包围盒（近似）
-├── xlsx_comments.py     ← load_sheet_comments()
-│                           锚定：comment@ref / threadedComment@ref 单元格
-│                           → 物理行号（精确）；threaded 含 parentId 回复链
-└── docx_comments.py     ← build_page_comments()
-                            锚定：commentRangeStart~End 文字区间（最精确）
+pdf/pdf_comments.py
+└── collect_pdf_text_annots(page, page_no, tag) → list[OfficeComment]
+      ├─ 遍历 page.annots()
+      ├─ 只处理 annot.type[1] == "Text"（/Text 便签）
+      ├─ 跳过 content 为空的批注
+      ├─ 锚点：CommentAnchor(label="({x},{y})", kind=COORD)
+      ├─ 作者：annot.info.author（缺失 → "unknown"）
+      ├─ 排序：annot.number（页面内稳定序号）
+      └─ 输出：format_comment_lines() → "[{tag}] 作者: 内容"
+```
+
+**插入位置**：批注块追加到页面文本末尾（`\n\n` 分隔），与 DOCX/PPTX 的页尾兜底规则一致。锚点写入 `metadata[ELEMENT_ANCHORS]`（`type=comment`，`label="({x},{y})"`）。
+
+## comment —— 批注（comments）输出模型与提取实现
+
+共享输出模型在 `common/comment/anchor.py`（`OfficeComment` / `CommentAnchor` / `format_comment_line`），四种格式复用；各格式的批注提取实现各归其位。
+
+```
+common/comment/
+└── anchor.py            ← CommentAnchor / OfficeComment / format_comment_line
+                            + format_comment_lines / comment_anchor_labels / append_comment_blocks
+
+各格式提取实现：
+office/pptx/pptx_comments.py   ← load_comment_authors / collect_slide_comments
+                                   锚定：p:pos 坐标 → 顶层形状包围盒（近似）
+office/xlsx/xlsx_comments.py   ← load_sheet_comments()
+                                   锚定：comment@ref / threadedComment@ref 单元格
+                                   → 物理行号（精确）；threaded 含 parentId 回复链
+office/docx/docx_comments.py   ← build_page_comments()
+                                   锚定：commentRangeStart~End 文字区间（最精确）
+pdf/pdf_comments.py            ← collect_pdf_text_annots()
+                                   锚定：/Text 便签坐标点（rect.x0, rect.y0）
 ```
 
 **抽象边界**：提取层不统一（锚定模型完全不同），统一的是输出约定——
@@ -1277,6 +1323,7 @@ office/common/office_comment/
   - xlsx → `"{sheet}!{cell_ref}"`（`kind="cell"`）
   - docx → `"“被批注原文…”`（`kind="text"`，≤50 字加引号；注：docx 数据源
     输出时批注锚点统一用宿主段落前 20 字符摘要，此 label 当前无消费方）
+  - pdf → `"({x},{y})"`（`kind="coord"`，/Text 便签坐标锚点）
 - `format_comment_line()`：统一输出 `[{tag}] 作者: 内容`；`tag` 为空串时输出 `[] 作者: 内容`。
   **锚点不拼进行内**——由数据源写入 `metadata[ELEMENT_ANCHORS]`，与本页/本批的元素顺序一致
 

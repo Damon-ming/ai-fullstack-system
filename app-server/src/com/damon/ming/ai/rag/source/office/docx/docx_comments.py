@@ -1,4 +1,4 @@
-# app-server/src/com/damon/ming/ai/rag/source/office/common/office_comment/docx_comments.py
+# app-server/src/com/damon/ming/ai/rag/source/common/comment/docx_comments.py
 """DOCX 批注提取：comments.xml 解析 + commentRange 文字区间锚定。
 
 批注内容在 word/comments.xml（文档级 part，python-docx 未建模）；
@@ -12,15 +12,15 @@ w15:comment@paraIdParent ↔ w:comment@paraId 上建立。旧版文件没有
 该 part，所有批注按扁平 Note 处理。
 """
 
-from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
-    anchor_snippet,
-)
-from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import (
+from src.com.damon.ming.ai.rag.source.common.comment.anchor import (
     CommentAnchor,
     CommentAnchorKind,
     CommentReply,
     OfficeComment,
     format_reply_suffix,
+)
+from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
+    anchor_snippet,
 )
 from src.com.damon.ming.log import pin
 
