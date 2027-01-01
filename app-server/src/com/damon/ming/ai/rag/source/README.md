@@ -66,11 +66,11 @@ SourceLoadResult { documents: list[Document], errors: [...] }
 
 ### 5. Vision OCR/VLM 门面
 
-涉及图片的格式（XLSX / DOCX / PPTX）统一通过 `self._office.vision.extract_texts()` 调用 `VisionImageExtractor` 门面：
+涉及图片的格式（XLSX / DOCX / PPTX / PDF / 独立图片）统一通过 `self._office.vision.extract_texts()` 调用 `VisionImageExtractor` 门面：
 
 - PaddleOCR 串行提取图片文字
-- `VisionService.describe_image()` 生成 VLM 描述
-- VLM 失败 → 回退 OCR；OCR 失败 → 返回 `""`
+- `VisionService.describe_image()` 生成 VLM 描述：OCR 文字经 `ocr_context_template` 模板拼入提示词，连同图片本体一起交给 VLM；描述与 OCR 未被覆盖的行去重合并（详见「image_text_extractor.py」节）
+- VLM 失败 → 回退纯 OCR 文本（不去重）；OCR 失败 → 返回 `""`
 - 并发封装在 vision 门面内，数据源不感知
 
 ### 6. 批注统一模块
@@ -110,7 +110,7 @@ SourceLoadResult { documents: list[Document], errors: [...] }
 **内容：**
 
 - PaddleOCR 单例管理（`_get_ocr` / `configure_ocr`）：懒加载 + 双锁（`_ocr_lock` 保护实例创建，`_ocr_infer_lock` 串行化推理——predictor 非线程安全）；构造时校验 paddleocr 2.x（3.x 提前报明确错误，防升级后以参数错误静默失效）；`ocr.device` 配置 cpu/gpu，运行中不可切换
-- `extract_image_text(s)` / `extract_image_texts(s)`：混合策略——PaddleOCR 提取文字 → 提供 `vision_service` 时把 OCR 文字作为上下文交给 VLM 生成描述 → 输出 = VLM 描述 + OCR 中未被描述覆盖的行（`_merge_vlm_ocr` 按 2-gram 覆盖率 ≥80% 判重，避免图文重复）；VLM 失败回退 OCR，OCR 失败返回 `""`
+- `extract_image_text(s)` / `extract_image_texts(s)`：混合策略——PaddleOCR 先提取图片文字；提供 `vision_service` 时，OCR 文字经 `ocr_context_template` 模板（vision-config.yaml）拼入 VLM 提示词，连同图片本体（base64）一起交给 VLM 生成描述，输出 = VLM 描述 + OCR 中未被描述覆盖的行（`_merge_vlm_ocr` 按 2-gram 覆盖率 ≥80% 判重，避免图文重复）；**VLM 失败 → 回退纯 OCR 文本（不去重合并）**；OCR 失败返回 `""`
 - `VisionImageExtractor` 门面：把 `VisionService` + VLM 并发线程池收敛为单一注入单元，由 `RagChoreographer` 装配后经 `DataSourceManager` 分发给各数据源；`vision_service=None` → 仅 OCR，`vision_pool=None` → VLM 串行；无参构造即 OCR-only 降级实例
 - `get_embedded_image_path(...)`：内嵌图片落盘路径规则 `images/{ext}/{source-dir}/...`，路径基底含来源文档 SHA256 + 宿主位置名/序号 + 图片序号，幂等可复用；docx/pptx/xlsx/text_pdf 四方共用
 
@@ -1234,6 +1234,44 @@ slide._element.iter(qn("a:blip"))
 - 批注 pos 是标记点坐标而非选区范围，锚定到形状是近似定位；批注正文为空白的条目跳过。
 - 术语注意：PPTX 的"备注"（speaker notes，走 `include_notes`）与"批注"（comments，走 `include_comments`）是两套独立机制。PPTX 没有 xlsx 的 Note/Comment 双轨——老版批注即 legacy `comments part`，`.ppt` 经 LibreOffice 转 `.pptx` 后同样走此路径；xlsx 的 Note（黄色便签）是 Excel 特有形态，PPT 无对应物。
 
+
+## 图片数据源
+
+文件：`image/image_data_source.py`，引擎名 `"image"`，扩展名由 `image.extensions` 配置（source.yaml `image` 节，默认 `.bmp/.jpeg/.jpg/.png/.tif/.tiff`）。无旧版格式，无需转换。与其他数据源不同：输入就是图片文件本身，不做文档解析，直接走 OCR/VLM 门面提取文字。
+
+```
+图片文件（.png 等）
+  │
+  ▼
+DataSourceManager.load_files(file_paths)     ← 公共流程 §1
+  │  按扩展名分组：扩展名命中 image.extensions → image 引擎
+  ▼
+LocalImageDataSource.load_files(file_paths)
+  │
+  ▼
+_process_single_file(file_path)
+  │
+  ├─ extracted_text = self._vision.extract_text(file_path)
+  │     └─ VisionImageExtractor 门面（公共流程 §5）：
+  │           PaddleOCR 提取文字 →（VLM 启用时）OCR 文字拼入提示词、
+  │           连同图片本体交给 VLM 生成描述 → 描述与未被覆盖的 OCR 行去重合并；
+  │           VLM 失败 → 回退纯 OCR 文本（不去重）
+  │
+  ├─ extracted_text.strip() 为空 → return []
+  │     └─ 由 base 类记 reason="empty"              ← 公共流程 §4
+  │        （无文字的图片不创建空文档）
+  │
+  ├─ _get_file_sha256 → file_sha256                ← 公共流程 §2
+  │
+  └─ Document(text=extracted_text, metadata={
+         FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
+         PAGE:           1,        ← 固定：单图不分页
+         TOTAL_PAGES:    1,
+         CONTENT_TYPE:   ContentType.IMAGE_TEXT,   ← 图片数据源特有
+       })
+  │
+  └─ return [Document]   ← 每张有文字的图片恒为 1 个 Document
+```
 
 ## PDF 数据源
 

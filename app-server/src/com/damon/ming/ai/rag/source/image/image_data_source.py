@@ -1,6 +1,4 @@
-"""独立图片数据源：对图片执行 OCR 并生成可检索文档。"""
-
-# app-server/src/com/damon/ming/ai/rag/source/image_data_source.py
+# app-server/src/com/damon/ming/ai/rag/source/image/image_data_source.py
 """独立图片数据源：对图片执行 OCR 并生成可检索文档。"""
 
 from pathlib import Path
