@@ -14,18 +14,6 @@ class ContentType(str, Enum):
     IMAGE_TEXT = "image_text"  # 图片 OCR/VLM 提取的文本
 
 
-class ElementAnchorType(str, Enum):
-    """ELEMENT_ANCHORS 条目的 type 取值（跨 docx/xlsx/pptx 数据源共享）。
-
-    str 继承使枚举值可直接当字符串使用（比较、JSON 序列化均兼容）。
-    """
-
-    IMAGE = "image"  # 内嵌图片（OCR/VLM 文本块）
-    TABLE = "table"  # 表格（Markdown 块）
-    TEXTBOX = "textbox"  # DOCX 浮动文本框
-    COMMENT = "comment"  # 批注/评论
-
-
 # 文件身份及磁盘位置。
 FILE_SHA256 = "file_sha256"  # 文件内容的 SHA-256，用于去重和向量对账。
 FILE_PATH = "file_path"  # 文件当前在磁盘上的路径。

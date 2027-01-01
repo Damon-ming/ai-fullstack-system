@@ -39,12 +39,14 @@ from src.com.damon.ming.ai.metadata_keys import (
     SOURCE_CONTEXT,
     SOURCE_REF_ID,
     TOTAL_PAGES,
-    ElementAnchorType,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
+)
+from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
+    ElementAnchorType,
 )
 from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
     OfficeComment,

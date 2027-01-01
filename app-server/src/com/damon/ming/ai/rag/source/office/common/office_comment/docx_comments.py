@@ -20,7 +20,7 @@ from src.com.damon.ming.ai.rag.source.office.common.office_comment.anchor import
 )
 
 # 锚点原文展示长度上限（字符）
-_ANCHOR_LABEL_MAX = 50
+_ANCHOR_LABEL_MAX = 20
 
 
 def load_comments_part(doc) -> bytes | None:
