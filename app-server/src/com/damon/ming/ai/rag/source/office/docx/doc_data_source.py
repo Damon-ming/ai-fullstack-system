@@ -30,22 +30,26 @@ import os
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.metadata_keys import (
-    COMMENT_ANCHORS,
+    ELEMENT_ANCHORS,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
+    IMAGE_PATHS,
     PAGE,
     SOURCE_REF_ID,
     TOTAL_PAGES,
+    ElementAnchorType,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import (
     IMAGES_DIR_NAME,
     LocalDirectoryDataSource,
 )
+from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
+    anchor_snippet,
+)
 from src.com.damon.ming.ai.rag.source.office.common.office_comment import (
     OfficeComment,
-    comment_anchor_labels,
     format_comment_lines,
 )
 from src.com.damon.ming.ai.rag.source.office.common.options import (
@@ -178,6 +182,12 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # 提取所有段落文本和标题层级
         paragraphs: list[tuple[str, int | None]] = extract_paragraphs(doc)
 
+        # 段落索引 → 锚点标签（前 20 字符摘要），供 ELEMENT_ANCHORS 使用；
+        # 键与 doc.paragraphs / page_paras 的 pidx 同口径
+        para_snippet: dict[int, str] = {
+            i: anchor_snippet(text) for i, (text, _) in enumerate(paragraphs)
+        }
+
         # ── 浮动文本框提取：w:txbxContent 不在 doc.paragraphs 内，单独收集 ──
         # 锚点口径与表格/图片/批注一致：宿主顶层段落索引，表格内文本框
         # 归入表格前最近段落，文档以表格开头时为 -1（回退第 1 页末尾）。
@@ -222,7 +232,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         # ── 批注提取：comments.xml 内容 + 正文 commentRange 锚点 ──
         # 锚点是被批注的文字区间（比 pptx 坐标锚定更精确）；
         # 批注块插到锚点所在段落正后方（保持与锚点的邻近性），
-        # 锚点描述进 metadata[COMMENT_ANCHORS]。
+        # 元素锚点（宿主段落摘要）进 metadata[ELEMENT_ANCHORS]。
         para_comments: dict[int, list[OfficeComment]] = {}
         total_comments_count = 0
         if self._office.include_comments:
@@ -349,6 +359,12 @@ class LocalDocDataSource(LocalDirectoryDataSource):
             page_image_list: list[str] = []
             page_table_count = 0
             page_textbox_count = 0
+            # 本页元素锚点：[{"type","label"}]，顺序与 segments 中文本块一致；
+            # label 为宿主段落前 20 字符摘要，锚点 -1（文档开头）给空串
+            page_anchors: list[dict[str, str]] = []
+
+            def anchor_label(pidx: int) -> str:
+                return para_snippet.get(pidx, "")
 
             def flush_paragraphs() -> None:
                 if para_lines:
@@ -366,6 +382,7 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 for tbl_text in pre_tables:
                     segments.append(tbl_text)
                     page_table_count += 1
+                    page_anchors.append({"type": ElementAnchorType.TABLE, "label": ""})
 
             for pidx, text, level in page_paras:
                 para_lines.append(f"{'#' * min(level, 6)} {text}" if level else text)
@@ -383,22 +400,42 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     if txbx_text:
                         segments.append(txbx_text)
                         page_textbox_count += 1
+                        page_anchors.append(
+                            {
+                                "type": ElementAnchorType.TEXTBOX,
+                                "label": anchor_label(pidx),
+                            }
+                        )
                 # 图片 OCR 文本插到锚点段落正后方（与批注同规则，\n\n 分段）
                 for img_text, img_path in para_images.get(pidx, []):
                     flush_paragraphs()
                     segments.append(self._office.format_image_text(img_text))
                     page_image_list.append(img_path)
+                    page_anchors.append(
+                        {"type": ElementAnchorType.IMAGE, "label": anchor_label(pidx)}
+                    )
                 # 表格按文档顺序插到锚点段落之后（批注之前，批注永远最后）
                 for tbl_text in para_tables.get(pidx, []):
                     flush_paragraphs()
                     segments.append(tbl_text)
                     page_table_count += 1
-                # 批注块插到锚点段落正后方（每条批注一个 \n\n 分段）
+                    page_anchors.append(
+                        {"type": ElementAnchorType.TABLE, "label": anchor_label(pidx)}
+                    )
+                # 批注块插到锚点段落正后方（每条批注一个 \n\n 分段）；
+                # 锚点标签进 metadata[ELEMENT_ANCHORS]（type=comment）
                 pidx_comments = para_comments.get(pidx, [])
                 if pidx_comments:
                     flush_paragraphs()
                     segments.extend(format_comment_lines(pidx_comments))
                     page_comment_list.extend(pidx_comments)
+                    for _ in pidx_comments:
+                        page_anchors.append(
+                            {
+                                "type": ElementAnchorType.COMMENT,
+                                "label": anchor_label(pidx),
+                            }
+                        )
 
             flush_paragraphs()
 
@@ -425,15 +462,22 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                     if txbx_text:
                         segments.append(txbx_text)
                         page_textbox_count += 1
+                        page_anchors.append(
+                            {"type": ElementAnchorType.TEXTBOX, "label": ""}
+                        )
                 if fb_comments:
                     segments.extend(format_comment_lines(fb_comments))
                     page_comment_list.extend(fb_comments)
+                    for _ in fb_comments:
+                        page_anchors.append(
+                            {"type": ElementAnchorType.COMMENT, "label": ""}
+                        )
                 for img_text, img_path in fb_images:
                     segments.append(self._office.format_image_text(img_text))
                     page_image_list.append(img_path)
+                    page_anchors.append({"type": ElementAnchorType.IMAGE, "label": ""})
 
             page_text = "\n\n".join(seg for seg in segments if seg.strip())
-            comment_anchors = comment_anchor_labels(page_comment_list)
 
             # 空白页也生成文档，标记为空白。
             # 判断基于段落原始文本：仅含空标题（如 "# "）的页面同样视为空白，
@@ -456,10 +500,10 @@ class LocalDocDataSource(LocalDirectoryDataSource):
                 PAGE: page_no,
                 TOTAL_PAGES: total_physical_pages,
             }
-            if comment_anchors:
-                metadata[COMMENT_ANCHORS] = comment_anchors
             if page_image_list:
-                metadata["images"] = page_image_list
+                metadata[IMAGE_PATHS] = page_image_list
+            if page_anchors:
+                metadata[ELEMENT_ANCHORS] = page_anchors
             docs.append(
                 Document(
                     text="" if is_empty_page else page_text.strip(),

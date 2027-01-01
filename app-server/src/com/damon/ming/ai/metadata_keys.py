@@ -14,6 +14,18 @@ class ContentType(str, Enum):
     IMAGE_TEXT = "image_text"  # 图片 OCR/VLM 提取的文本
 
 
+class ElementAnchorType(str, Enum):
+    """ELEMENT_ANCHORS 条目的 type 取值（跨 docx/xlsx/pptx 数据源共享）。
+
+    str 继承使枚举值可直接当字符串使用（比较、JSON 序列化均兼容）。
+    """
+
+    IMAGE = "image"  # 内嵌图片（OCR/VLM 文本块）
+    TABLE = "table"  # 表格（Markdown 块）
+    TEXTBOX = "textbox"  # DOCX 浮动文本框
+    COMMENT = "comment"  # 批注/评论
+
+
 # 文件身份及磁盘位置。
 FILE_SHA256 = "file_sha256"  # 文件内容的 SHA-256，用于去重和向量对账。
 FILE_PATH = "file_path"  # 文件当前在磁盘上的路径。
@@ -57,10 +69,14 @@ ROW_END = "row_end"  # CSV/XLSX 当前批次的末尾数据行号，包含此行
 SLIDE_INDEX = "slide_index"  # PPTX 原始幻灯片序号，从 0 开始。
 LINE_START = "line_start"  # TXT 命中 chunk 在原始文件中的起始行号，从 1 开始。
 
-# Office 批注锚点；与批注正文分离存储，避免锚点字符串进入索引文本污染向量语义。
-COMMENT_ANCHORS = (
-    "comment_anchors"  # 本页/批次内各条批注的锚点描述列表，与 text 中批注行顺序一致。
-)
+# 元素锚点：图片/表格/文本框/批注的统一定位标签。
+# 每项 {"type": ..., "label": ...}，label 为宿主段落（xlsx 为锚点行）
+# 前 20 字符摘要；按在页/批次文本中的出现顺序排列，供前端"文件→页→段落"定位。
+ELEMENT_ANCHORS = "element_anchors"
+
+# 内嵌图片文件路径列表（加载期登记用，不在 SOURCE_METADATA_KEYS 白名单内，
+# 不透传到 chunk；供语料目录迁移时批量重写路径）
+IMAGE_PATHS = "image_paths"
 
 # 需要从源 Document 透传到 chunk 和重建后章节的可选字段。
 SOURCE_METADATA_KEYS = (
@@ -70,5 +86,5 @@ SOURCE_METADATA_KEYS = (
     ROW_END,
     SLIDE_INDEX,
     LINE_START,
-    COMMENT_ANCHORS,
+    ELEMENT_ANCHORS,
 )

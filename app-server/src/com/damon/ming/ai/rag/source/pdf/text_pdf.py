@@ -13,6 +13,7 @@ from src.com.damon.ming.ai.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
+    IMAGE_PATHS,
     PAGE,
     SOURCE_REF_ID,
     TOTAL_PAGES,
@@ -90,9 +91,7 @@ class TextPdfParser(BasePdfParser):
                         doc=doc,
                     )
                     page_texts = self._vision.extract_texts(page_images)
-                    image_text = "".join(
-                        f"\n{text}" for text in page_texts if text
-                    )
+                    image_text = "".join(f"\n{text}" for text in page_texts if text)
                     image_paths = list(page_images)
 
                 full_text = (page_text + image_text).strip()
@@ -111,7 +110,7 @@ class TextPdfParser(BasePdfParser):
                         SOURCE_REF_ID: file_sha256,
                         PAGE: page_no,
                         TOTAL_PAGES: total_page_count,
-                        "images": image_paths,
+                        IMAGE_PATHS: image_paths,
                         "parse_method": "text",
                     },
                 )

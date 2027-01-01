@@ -97,8 +97,8 @@ def format_comment_line(comment: OfficeComment) -> str:
     embedding 时问题与答复保持上下文，不会被拆成语义残缺的独立行。
 
     锚点不进索引文本——`[评论@S!A3]` 这类字符串对向量语义是噪声，还会占用
-    chunk 预算。锚点由数据源写入 metadata[COMMENT_ANCHORS]，与本块顺序对应，
-    供前端定位使用。docx/pptx/legacy xlsx 的批注 replies 为空，输出不变。
+    chunk 预算。锚点由数据源写入 metadata[ELEMENT_ANCHORS]（type=comment），
+    与本块顺序对应，供前端定位使用。docx/pptx/legacy xlsx 的批注 replies 为空，输出不变。
     """
     lines = [f"[{comment.tag}] {comment.author}: {comment.text}"]
     for reply in comment.replies:
@@ -113,7 +113,7 @@ def format_comment_lines(comments: Iterable[OfficeComment]) -> list[str]:
 
 
 def comment_anchor_labels(comments: Iterable[OfficeComment]) -> list[str]:
-    """提取批注锚点 label 列表（无锚点的批注跳过），供 metadata[COMMENT_ANCHORS]。"""
+    """提取批注锚点 label 列表（无锚点的批注跳过），供 metadata[ELEMENT_ANCHORS]。"""
     return [
         comment.anchor.label
         for comment in comments

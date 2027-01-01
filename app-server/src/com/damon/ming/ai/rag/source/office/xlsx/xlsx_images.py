@@ -10,8 +10,9 @@ common/ooxml_zip.py）：
         → <xdr:from><xdr:row> 锚定行（0 基，+1 对齐数据源 physical_row_num）
         → <a:blip r:embed> → drawing rels → xl/media/*
 
-返回 {sheet_name: [(anchor_row, image_path), ...]}，
-anchor_row 为 1 基物理行号；absoluteAnchor 无 from 标记时为 None。
+返回 {sheet_name: [(anchor_row, anchor_col, image_path), ...]}，
+anchor_row 为 1 基物理行号，anchor_col 为 0 基列号（拼 "Sheet!B2"
+式锚点用）；absoluteAnchor 无 from 标记时两者均为 None。
 """
 
 import posixpath
@@ -65,27 +66,34 @@ def _image_rels(zf, names, parse_xml, drawing_part: str) -> dict[str, str]:
 
 def _anchor_entries(
     drawing_root, image_rels_map: dict[str, str]
-) -> list[tuple[int | None, str]]:
-    """解析一个 drawing part，返回 [(anchor_row, media_part_path), ...]。
+) -> list[tuple[int | None, int | None, str]]:
+    """解析一个 drawing part，返回 [(anchor_row, anchor_col, media_part_path), ...]。
 
     anchor_row：<xdr:from><xdr:row> 为 0 基，加 1 对齐数据源的
-    physical_row_num（表头为第 1 行）；absoluteAnchor 无标记返回 None。
+    physical_row_num（表头为第 1 行）；anchor_col 为 <xdr:col>
+    原始 0 基列号。absoluteAnchor 无标记时两者均为 None。
     """
-    entries: list[tuple[int | None, str]] = []
+    entries: list[tuple[int | None, int | None, str]] = []
     for el in drawing_root.iter():
         if local_name(el) not in _ANCHOR_LOCAL_NAMES:
             continue
         anchor_row: int | None = None
+        anchor_col: int | None = None
         for child in el:
             if local_name(child) != "from":
                 continue
             for marker in child:
-                if local_name(marker) == "row" and marker.text:
+                marker_name = local_name(marker)
+                if marker_name == "row" and marker.text:
                     try:
                         anchor_row = int(marker.text.strip()) + 1
                     except ValueError:
                         anchor_row = None
-                    break
+                elif marker_name == "col" and marker.text:
+                    try:
+                        anchor_col = int(marker.text.strip())
+                    except ValueError:
+                        anchor_col = None
             break
         for node in el.iter():
             if local_name(node) != "blip":
@@ -93,7 +101,7 @@ def _anchor_entries(
             rid = node.get(_BLIP_EMBED_ATTR)
             media_part = image_rels_map.get(rid or "")
             if media_part:
-                entries.append((anchor_row, media_part))
+                entries.append((anchor_row, anchor_col, media_part))
     return entries
 
 
@@ -102,12 +110,12 @@ def extract_sheet_images(
     output_dir: str,
     source_sha256: str,
     logger,
-) -> dict[str, list[tuple[int | None, str]]]:
-    """提取 XLSX 内嵌图片并落盘，返回 {sheet_name: [(anchor_row, image_path)]}。
+) -> dict[str, list[tuple[int | None, int | None, str]]]:
+    """提取 XLSX 内嵌图片并落盘，返回 {sheet_name: [(anchor_row, anchor_col, image_path)]}。
 
     同一 media part 被多个锚点引用时只保留首个锚点（避免重复 OCR/落盘）。
     """
-    result: dict[str, list[tuple[int | None, str]]] = {}
+    result: dict[str, list[tuple[int | None, int | None, str]]] = {}
     try:
         with zipfile.ZipFile(file_path) as zf:
             names = set(zf.namelist())
@@ -140,7 +148,7 @@ def extract_sheet_images(
                 if not drawing_parts:
                     continue
 
-                entries: list[tuple[int | None, str]] = []
+                entries: list[tuple[int | None, int | None, str]] = []
                 for drawing_part in drawing_parts:
                     if drawing_part not in names:
                         continue
@@ -148,7 +156,7 @@ def extract_sheet_images(
                     if not image_rels_map:
                         continue
                     drawing_root = parse_xml(zf.read(drawing_part))
-                    for anchor_row, media_part in _anchor_entries(
+                    for anchor_row, anchor_col, media_part in _anchor_entries(
                         drawing_root, image_rels_map
                     ):
                         if media_part in seen_media or media_part not in names:
@@ -173,7 +181,7 @@ def extract_sheet_images(
                         )
                         with open(image_path, "wb") as image_file:
                             image_file.write(zf.read(media_part))
-                        entries.append((anchor_row, image_path))
+                        entries.append((anchor_row, anchor_col, image_path))
 
                 if entries:
                     result[sheet_name] = entries

@@ -47,7 +47,9 @@ SourceLoadResult { documents: list[Document], errors: [...] }
 | `PAGE` | 页/批/幻灯片序号（1 起，各格式语义不同，见各节） |
 | `TOTAL_PAGES` | 总页/批/幻灯片数（各格式回填时机不同） |
 
-格式特有字段（`SHEET_NAME` / `SLIDE_INDEX` / `ROW_START` / `ROW_END` / `SECTION_GROUP` / `SOURCE_CONTEXT` / `COMMENT_ANCHORS` / `images` / `LINE_START` 等）见各格式节。
+格式特有字段（`SHEET_NAME` / `SLIDE_INDEX` / `ROW_START` / `ROW_END` / `SECTION_GROUP` / `SOURCE_CONTEXT` / `ELEMENT_ANCHORS` / `image_paths` / `LINE_START` 等）见各格式节。
+
+`ELEMENT_ANCHORS` 是图片/表格/文本框/批注的统一定位元数据：`[{"type","label"}]` 列表，按在页/批次文本中的出现顺序排列；`label` 为宿主位置摘要——docx 是宿主段落前 20 字符、xlsx 是 `Sheet!B2` 单元格引用、pptx 是形状名；锚点缺失时 label 为空串或兜底文案。它在 `SOURCE_METADATA_KEYS` 白名单内，会透传到 chunk 和重建章节。`image_paths`（IMAGE_PATHS）是图片文件路径列表，仅加载期供目录迁移重写路径使用，不透传到 chunk。
 
 ### 4. 空文件处理约定
 
@@ -272,8 +274,8 @@ flush_batch(row_start, row_end)
   │     SHEET_NAME:     sheet_name,              ← XLSX 特有：来源 sheet
   │     SOURCE_CONTEXT: "工作表 {sheet_name}",    ← 给前端/LLM 的上下文提示
   │     SECTION_GROUP:  "batch:{global_page_index}",
-  │     COMMENT_ANCHORS: comment_anchors,        ← 本批次各批注的锚点，与批注行顺序一致
-  │     "images":       image_paths,             ← 本批次匹配到的图片落盘路径
+  │     ELEMENT_ANCHORS: [{"type":"image"|"comment","label":"Sheet!B2"}, ...],  ← 元素锚点（单元格引用）
+  │     IMAGE_PATHS:    image_paths,             ← 本批次匹配到的图片落盘路径
   │   })
   ├─ sheet_batches.append((doc, row_start, row_end))  ← 供末尾剩余图片按行距归批 (这个 sheet 产出了哪些批次、每个批次覆盖哪些行”，供后面兜底时查表用。)
   ├─ global_page_index += 1
@@ -326,7 +328,7 @@ load_sheet_comments()                        ← 每文件一次
         同一标记词，下游不区分
 ```
 
-路径细节（需要时再查）：threaded 走 `threadedComments/*.xml` + `persons/person.xml`（personId→displayName）；legacy 走 `comments*.xml` 内联 `<authors>`（authorId 0 基索引），`ref` 尾部数字 → 物理行号。锚点统一为 `"{sheet}!{cell_ref}"`，行号与 `iter_rows` 的 `physical_row_num` 对齐（表头为第 1 行）。回复标记词来自 `office.comment_reply_prefix`。
+路径细节（需要时再查）：threaded 走 `threadedComments/*.xml` + `persons/person.xml`（personId→displayName）；legacy 走 `comments*.xml` 内联 `<authors>`（authorId 0 基索引），`ref` 尾部数字 → 物理行号。批注锚点统一为 `"{sheet}!{cell_ref}"`，行号与 `iter_rows` 的 `physical_row_num` 对齐（表头为第 1 行）；图片锚点同格式——drawing `<xdr:from>` 的行列号拼成 `"{sheet}!{cell_ref}"`（absoluteAnchor 无定位 → 兜底表头摘要）。回复标记词来自 `office.comment_reply_prefix`。
 
 **示例**：Sheet `S` 有 3 行数据，A3 有一条线程评论+2回复，C3 嵌一张图，`batch_rows=50`（全部进一批）：
 
@@ -348,8 +350,8 @@ load_sheet_comments()                        ← 每文件一次
                                                  ↳ Bob（回复Alice）: 对，已核对 Q3 报表
                                                  ↳ Carol（回复Alice）: 补充：口径是含税
 
-metadata["comment_anchors"] = ["S!A3"]   ← 与批注块顺序一致；整条线程只占一个锚点
-metadata["images"]         = ["images/png/…/sheet1_img1.png"]
+metadata["element_anchors"] = [{"type":"comment","label":"S!A3"}, ...]  ← 与批注块顺序一致；整条线程只占一个锚点
+metadata["image_paths"]      = ["images/png/…/sheet1_img1.png"]
 ```
 
 **图片 OCR 为什么是分行碎片**：PaddleOCR 按图上的文本块逐行识别（`"
@@ -411,7 +413,7 @@ extract_sheet_images()  ← 每文件一次，zip 内按关系链解析（openpy
 | 行号 | `total_rows` 逻辑行号 | `physical_row_num` **物理行号**（空行也占号） |
 | 表头 | pandas 第一行自动识别 | 手动 `next(rows_iter)` 取第 1 行 |
 | 空值处理 | `keep_default_na=False` 保留原始字符串 | `cell_to_text(None)=""` + `trim_trailing_empty` 去尾部空 |
-| 特有 metadata | 无 | `SHEET_NAME` + `SOURCE_CONTEXT="工作表 xxx"` + `images`（本批图片路径） |
+| 特有 metadata | 无 | `SHEET_NAME` + `SOURCE_CONTEXT="工作表 xxx"` + `image_paths`（本批图片路径）+ `element_anchors`（图片/批注的单元格引用锚点） |
 | 批注 / 图片 | 不支持 | 批注按物理行号归批（区间外兜底到首批/末批）；图片按锚定行归批（区间外兜底到最近批次；无数据批次的 sheet 聚合为一条表头+图片+批注 Document） |
 | 统计 | `total_rows` | `total_rows` + `total_sheets` + `total_comments` + `total_images` |
 
@@ -622,7 +624,8 @@ _process_single_file(file_path)
   │     │     文本框内有序块：文本（无 prefix）→ 表格（无 prefix）→
   │     │       图片（加 [图片] prefix）→ 批注（加 [评论] prefix），连续 text 块间 \n、不同类型块间 \n\n
   │     ├─ 图片 OCR/VLM 文本插到锚点段落正后方（\n\n 独立块）；
-  │     │     页 metadata["images"] 记录本页图片落盘路径
+  │     │     页 metadata[image_paths] 记录本页图片落盘路径；
+  │     │     metadata[element_anchors] 记录图片/表格/文本框/批注的宿主段落锚点
   │     ├─ 表格文本插到锚点段落之后；锚点 -1（文档首段之前）→ 第 1 页开头
   │     ├─ 批注块插到锚点段落正后方；锚点段落未知（-1）→ 第 1 页末尾
   │     ├─ 仅含批注/图片/表格/文本框的页面不算空白
@@ -709,7 +712,7 @@ SourceLoadResult { documents: 正文页（含内嵌表格/图片/批注）, erro
 | 表格嵌套表格（单元格里再放表格，支持多层嵌套） | 递归处理到底：每层嵌套表格各自渲染成一张独立 Markdown 表，按顺序追加在父表格后；嵌套表多一列"归属"，值为 外层归属·行头·列头（如 `华东·Q1`），多层嵌套时归属链累积（如 `East·Q1·A·Detail`） |
 | 单元格内段落与嵌套表格混合，或单元格只有嵌套表格 | 段落文字照常进单元格（多段用换行连接）；嵌套表格仍按上面的规则独立输出。单元格没有文字时该格留空，嵌套表格不受影响 |
 | 表格嵌套文本框（文本框放在表格单元格里） | 文本框归到表格前最近的正文段落，并携带所在单元格的行头·列头上下文；文本框里的表格同样递归渲染、带归属列——"表格 → 单元格 → 文本框 → 表格"这种多层嵌套也能保留出处 |
-| 表格/文本框里的图片和批注 | 图片走 OCR、批注取评论内容，都作为独立块插到宿主段落之后（批注永远最后）；图片路径、批注锚点写入 metadata，并从段落级列表中移除，避免同一内容输出两次 |
+| 表格/文本框里的图片和批注 | 图片走 OCR、批注取评论内容，都作为独立块插到宿主段落之后（批注永远最后）；图片路径写 `image_paths`、图片/批注锚点写 `element_anchors`，并从段落级列表中移除，避免同一内容输出两次 |
 | 嵌套表格的锚点归属 | 不单独占锚点，跟随父表格（或文本框的宿主段落）的锚点一起插入正文页 |
 | 为什么嵌套表格不塞进单元格 | Markdown 单元格里的 `|` 和换行会被转义，嵌套表格塞进去会变成一行不可读的转义文本；独立成块既保留表格结构，"归属"列又保留上下文 |
 
@@ -758,7 +761,7 @@ docs
 └─ 正文页 Document × N
      CONTENT_TYPE: 无，普通正文
      （表格 / 图片 OCR / 批注块均已按锚点段落插入 text，
-       保持原文档顺序；metadata["images"] / COMMENT_ANCHORS 记录定位信息）
+       保持原文档顺序；metadata[element_anchors] / image_paths 记录定位信息）
 ```
 
 输出即物理页序列——表格、图片、批注都内联在所属页的正文 Document 里，不再有独立 Document。
@@ -868,7 +871,7 @@ page_by_paragraph[top_index]        → 页号；查不到兜底 1
 - `.doc` 不由本类直接解析，必须经 `DataSourceManager` 的 LibreOffice 转换链路。
 - 只识别 `Heading N` 样式名，不识别手动加粗/放大字号的"伪标题"段落（`Normal` 样式 + 视觉格式）。
 - `is_empty_page` 仅用于本地统计空白页，不写入 Document metadata；`heading_level` 已移除（下游 splitter 通过文本 `#` 前缀判断层级）。
-- 批注锚点是 `commentRangeStart~End` 间的文字区间，跨表格/文本框内的锚点按"最近顶层段落"近似定位（批注块插到该段落后）；锚点文本截断到 50 字。
+- 批注锚点是 `commentRangeStart~End` 间的文字区间，跨表格/文本框内的锚点按"最近顶层段落"近似定位（批注块插到该段落后）；批注定位标签统一进 `metadata[element_anchors]`（type=comment），label 为宿主段落前 20 字符摘要（批注圈住的原文不再进 metadata；内部 `CommentAnchor.label` 仍保留 50 字截断引文但当前无消费方）。
 - 批注正文按 `w:p` 分段拼接，修订标记（w:ins/w:del）内的文字按 XML 实际内容收集，不做修订状态过滤。
 - 文本框（`w:txbxContent`）按宿主顶层段落归集：表格内文本框锚定到表格前最近段落，锚点 -1 回退第 1 页末尾；文本框内标题样式不解析（按普通文本输出）；文本框内嵌套表格经 `_render_table_recursive` 递归渲染为 Markdown 并纳入文本框块（多层嵌套均支持）；文本框内图片/批注由文本框块渲染（图片加 `[图片]` prefix，批注加 `[评论]` prefix），从段落级对应列表中移除避免重复；页眉页脚、脚注尾注、`w:sdt` 包裹内容不支持（与 `doc.paragraphs` 口径一致）。
 - 嵌套表格（表格单元格内的 `w:tbl`）经 `_render_table_recursive` 递归渲染为独立 Markdown 块，追加在父表格后（不塞进单元格避免被 `escape_markdown_cell` 转义）；单元格内 `w:sdt` / `w:customXml` 穿透递归；合并单元格（`w:gridSpan` / `w:vMerge`）按各 `w:tc` 独立渲染，不做合并还原。
@@ -939,7 +942,8 @@ _process_single_file(file_path)
   │            SLIDE_INDEX:    slide_idx,          ← 0 起原始序号
   │            SOURCE_CONTEXT: "幻灯片 {slide_idx+1}",
   │            SECTION_GROUP:  "slide:{slide_idx}",
-  │            "images":       all_image_paths,    ← 提取成功的图片落盘路径
+  │            IMAGE_PATHS:    all_image_paths,    ← 提取成功的图片落盘路径
+  │            ELEMENT_ANCHORS:[{type,label}...],  ← 表格/图片/批注的形状名锚点
   │          })
   │          → 每张非空幻灯片 1 个 Document
   │          → global_page_index += 1（只统计产出页，跳页不占号）
@@ -1021,7 +1025,7 @@ slide._element.iter(qn("a:blip"))
   │
   └─ 3. 产出 OfficeComment(author, text, anchor, sort_key, tag)
         └─ 数据源侧：format_comment_line → 正文行；
-              anchor.label（形状名）→ metadata[COMMENT_ANCHORS]
+              anchor.label（形状名）→ metadata[ELEMENT_ANCHORS]（type=comment）
 ```
 
 ### 拼装示例（full_text 顺序）
@@ -1052,7 +1056,7 @@ slide._element.iter(qn("a:blip"))
 
 ```
 
-即 `full_text` = slide_text（段落）+ `\n\n[{notes_prefix}]\n` + notes_text（备注）+ `\n\n` + 每个表格（Markdown）+ `\n\n` + 每张图 OCR（`[图片]` prefix）+ `\n\n` + 每条批注行（`[评论]` prefix + 回复缩进）；锚点形状名不进 text，只进 `COMMENT_ANCHORS`。
+即 `full_text` = slide_text（段落）+ `\n\n[{notes_prefix}]\n` + notes_text（备注）+ `\n\n` + 每个表格（Markdown）+ `\n\n` + 每张图 OCR（`[图片]` prefix）+ `\n\n` + 每条批注行（`[评论]` prefix + 回复缩进）；锚点形状名不进 text，只进 `metadata[element_anchors]`（type=table/image/comment，label=形状名）。
 
 ### 已知边界
 
@@ -1090,12 +1094,14 @@ office/common/office_comment/
 - `OfficeComment(author, text, anchor: CommentAnchor|None, sort_key, tag)`：三格式的公共产物；
   `tag` 无内置默认值，必由数据源从配置注入（见下方"标记词来源"）
 - `CommentAnchor.label`：面向阅读的完整锚点描述，格式细节由产出方决定；
-  **不进索引文本**，由各数据源收集到 `metadata[COMMENT_ANCHORS]`（列表顺序 = 批注行顺序，无锚点的批注不占位）
+  **不进索引文本**，由各数据源收集到 `metadata[ELEMENT_ANCHORS]`（type=comment，
+  列表顺序 = 元素在页文本中的出现顺序）
   - pptx → 形状名（`kind="shape"`）
   - xlsx → `"{sheet}!{cell_ref}"`（`kind="cell"`）
-  - docx → `"“被批注原文…”`（`kind="text"`，≤50 字加引号）
+  - docx → `"“被批注原文…”`（`kind="text"`，≤50 字加引号；注：docx 数据源
+    输出时批注锚点统一用宿主段落前 20 字符摘要，此 label 当前无消费方）
 - `format_comment_line()`：统一输出 `[{tag}] 作者: 内容`；`tag` 为空串时输出 `[] 作者: 内容`。
-  **锚点不拼进行内**——由数据源写入 `metadata[COMMENT_ANCHORS]`，与本页/本批的批注行顺序一致
+  **锚点不拼进行内**——由数据源写入 `metadata[ELEMENT_ANCHORS]`，与本页/本批的元素顺序一致
 
 
 ### 三格式批注模型对比
@@ -1110,7 +1116,7 @@ office/common/office_comment/
 | **回复/线程** | slide rels 有 `/threadedComment` → 取 threadedComments（`parentId` 链合并为 `replies`，threaded 无坐标故无锚点）；否则取 legacy `cm`（老版本唯一形式） | threaded `parentId` 链合并为 `replies`；有 threaded part 时跳过 comments.xml 镜像，否则读 legacy Note | `commentsExtended*.xml` 存在时按 `paraId→paraIdParent` 归并回复进根评论 `replies`（锚点继承根）；无该 part 全部按扁平 Note |
 | **标记词 tag** | `office.comment_context_prefix` | `office.comment_context_prefix`（threaded 与 legacy 同一个词） | `office.comment_context_prefix` |
 | **回复标记词** | `office.comment_reply_prefix`（必填） | 同左 | 同左 |
-| **锚点 label** | 形状名（`kind="shape"`） | `"{sheet}!{cell_ref}"`（`kind="cell"`） | `"“被批注原文…”`（`kind="text"`，≤50 字加引号） |
+| **锚点 label** | 形状名（`kind="shape"`） | `"{sheet}!{cell_ref}"`（`kind="cell"`） | `"“被批注原文…”`（`kind="text"`，≤50 字加引号；数据源输出时统一为宿主段落前 20 字符摘要） |
 
 ### 锚点兜底汇总（文本框 / 图片 / 表格 / 批注）
 
@@ -1118,7 +1124,7 @@ office/common/office_comment/
 
 | 兜底场景 | PPTX | XLSX | DOCX |
 | --- | --- | --- | --- |
-| 批注锚点定位失败 | pos 坐标缺失/未命中形状包围盒 → `anchor=None`，批注块追加**页尾**（整页最末尾，与正文不冲突） | 批注行号在批次区间外（表头行/末尾行之后）→ 行号 < 首批起始行归**首批**；行号 > 末批末行归**末批**（锚点描述照常进 `COMMENT_ANCHORS`，定位时仍可见其原指向） | 锚点段落未知（键 `-1`）→ 批注块回退**第 1 页末尾** |
+| 批注锚点定位失败 | pos 坐标缺失/未命中形状包围盒 → `anchor=None`，批注块追加**页尾**（整页最末尾，与正文不冲突） | 批注行号在批次区间外（表头行/末尾行之后）→ 行号 < 首批起始行归**首批**；行号 > 末批末行归**末批**（锚点 label 照常进 `ELEMENT_ANCHORS`，定位时仍可见其原指向） | 锚点段落未知（键 `-1`）→ 批注块回退**第 1 页末尾** |
 | 图片锚点定位失败 | 无概念——图片按幻灯片页归属，全部 OCR 文本追加当页 | `anchor_row=None`（absoluteAnchor）→ 归**首批**；锚点行在数据区间外 → 归**离锚点行最近的批次** | 图片递归索引映射失败（`top_index` 不在页码表）→ 记 warning 日志，回退**第 1 页末尾** |
 | 表格锚点定位失败 | 无独立表格锚点（表格按形状归页） | 无独立表格锚点（表格即数据批次本身） | 锚点 `-1`（文档以表格开头）→ 插到**第 1 页段落之前**（正文前） |
 | 文本框锚点定位失败 | PPTX 无文本框独立结构（文本框是带文本的形状，随幻灯片归页） | 不适用（XLSX 无文本框） | 表格单元格内文本框 → 锚定**表格前最近段落**；文档以表格开头 → 锚点 `-1` → 回退**第 1 页末尾** |

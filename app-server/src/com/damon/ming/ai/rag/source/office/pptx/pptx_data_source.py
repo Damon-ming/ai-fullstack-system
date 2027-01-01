@@ -28,16 +28,18 @@ import os
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.metadata_keys import (
-    COMMENT_ANCHORS,
+    ELEMENT_ANCHORS,
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
+    IMAGE_PATHS,
     PAGE,
     SECTION_GROUP,
     SLIDE_INDEX,
     SOURCE_CONTEXT,
     SOURCE_REF_ID,
     TOTAL_PAGES,
+    ElementAnchorType,
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import (
@@ -138,17 +140,22 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 if notes_text.strip():
                     total_notes_count += 1
 
-            # 提取表格
-            table_texts: list[str] = []
+            # 提取表格（返回 [(shape_name, markdown), ...]）
+            table_texts: list[tuple[str, str]] = []
             if self._include_tables:
                 table_texts = extract_tables_from_shapes(slide.shapes)
                 total_tables_count += len(table_texts)
 
-            # 提取图片 + OCR
+            # 提取图片 + OCR（返回 (texts, paths, 锚点label列表)）
             image_texts: list[str] = []
             all_image_paths: list[str] = []
+            image_anchor_labels: list[str] = []
             if self._office.include_images:
-                image_texts, all_image_paths = extract_images_from_slide(
+                (
+                    image_texts,
+                    all_image_paths,
+                    image_anchor_labels,
+                ) = extract_images_from_slide(
                     slide,
                     self._images_dir,
                     slide_idx,
@@ -188,17 +195,39 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                     full_text += f"\n\n[{self._notes_prefix}]\n{notes_text}"
                 else:
                     full_text += f"\n\n{notes_text}"
-            for tbl in table_texts:
+            for _, tbl in table_texts:
                 full_text += f"\n\n{tbl}"
             for img_txt in image_texts:
                 full_text += f"\n\n{self._office.format_image_text(img_txt)}"
-            full_text, comment_anchors = append_comment_blocks(
-                full_text, slide_comments
-            )
+            full_text, _ = append_comment_blocks(full_text, slide_comments)
 
             full_text = full_text.strip()
             if not full_text:
                 continue
+
+            # 元素锚点：顺序与正文追加顺序一致（表格 → 图片 → 批注）；
+            # label 为形状名（批注沿用其自身的形状锚点），取不到为空串
+            slide_anchors: list[dict[str, str]] = (
+                [
+                    {"type": ElementAnchorType.TABLE, "label": name}
+                    for name, _ in table_texts
+                ]
+                + [
+                    {"type": ElementAnchorType.IMAGE, "label": name}
+                    for name in image_anchor_labels
+                ]
+                + [
+                    {
+                        "type": ElementAnchorType.COMMENT,
+                        "label": (
+                            c.anchor.label
+                            if c.anchor is not None and c.anchor.label
+                            else ""
+                        ),
+                    }
+                    for c in slide_comments
+                ]
+            )
 
             metadata = {
                 FILE_NAME: file_name,
@@ -209,10 +238,10 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
                 SLIDE_INDEX: slide_idx,
                 SOURCE_CONTEXT: f"幻灯片 {slide_idx + 1}",
                 SECTION_GROUP: f"slide:{slide_idx}",
-                "images": all_image_paths,
+                IMAGE_PATHS: all_image_paths,
             }
-            if comment_anchors:
-                metadata[COMMENT_ANCHORS] = comment_anchors
+            if slide_anchors:
+                metadata[ELEMENT_ANCHORS] = slide_anchors
             docs.append(Document(text=full_text, metadata=metadata))
             global_page_index += 1
 

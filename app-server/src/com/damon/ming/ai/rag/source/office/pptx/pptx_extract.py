@@ -42,11 +42,14 @@ def extract_text_from_shapes(shapes) -> list[str]:
     return texts
 
 
-def extract_tables_from_shapes(shapes) -> list[str]:
-    """从幻灯片形状中提取表格，格式化为 Markdown 表格。"""
+def extract_tables_from_shapes(shapes) -> list[tuple[str, str]]:
+    """从幻灯片形状中提取表格，返回 [(shape_name, markdown), ...]。
+
+    shape_name 用于 ELEMENT_ANCHORS 的表格锚点 label；无名称时为空串。
+    """
     from pptx.enum.shapes import MSO_SHAPE_TYPE
 
-    tables: list[str] = []
+    tables: list[tuple[str, str]] = []
     for shape in shapes:
         if shape.has_table:
             table = shape.table
@@ -56,7 +59,7 @@ def extract_tables_from_shapes(shapes) -> list[str]:
             if not rows:
                 continue
 
-            tables.append(format_markdown_table(rows[0], rows[1:]))
+            tables.append((shape.name or "", format_markdown_table(rows[0], rows[1:])))
 
         # 递归处理组合形状（group shapes）
         if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
@@ -74,12 +77,13 @@ def extract_images_from_slide(
     source_sha256: str,
     vision,
     logger,
-) -> tuple[list[str], list[str]]:
-    """从幻灯片中提取图片，OCR 返回文本列表和路径列表。
+) -> tuple[list[str], list[str], list[str]]:
+    """从幻灯片中提取图片，OCR 返回 (文本列表, 路径列表, 锚点label列表)。
 
     python-pptx 不直接提供图片提取接口，
     通过遍历 slide 的 XML 找 <a:blip> 元素获取图片 rId，
     再从 package 中提取原始字节。
+    锚点 label 为图片所在形状名（供 ELEMENT_ANCHORS），取不到为空串。
 
     Args:
         vision: 图片 OCR/VLM 服务门面（提供 extract_texts）
@@ -87,8 +91,10 @@ def extract_images_from_slide(
     """
     image_paths: list[str] = []
     image_texts: list[str] = []
+    image_anchor_labels: list[str] = []
 
     try:
+        from pptx.enum.shapes import MSO_SHAPE_TYPE
         from pptx.oxml.ns import qn
         from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
             get_embedded_image_path,
@@ -96,6 +102,23 @@ def extract_images_from_slide(
 
         # 只匹配 <a:blip r:embed="..."> 并去重，避免重复图片/非图片嵌入对象
         embed_attr = qn("r:embed")
+
+        # rId → 宿主形状名：供图片锚点 label；组合作形状递归下钻，
+        # 非组形状的 _element.iter 不会包含其他形状的 blip
+        rid_names: dict[str, str] = {}
+
+        def _collect_shape_names(shapes) -> None:
+            for shape in shapes:
+                if shape.shape_type == MSO_SHAPE_TYPE.GROUP:
+                    _collect_shape_names(shape.shapes)
+                    continue
+                for blip in shape._element.iter(qn("a:blip")):
+                    rid = blip.get(embed_attr)
+                    if rid and rid not in rid_names:
+                        rid_names[rid] = shape.name or ""
+
+        _collect_shape_names(slide.shapes)
+
         seen_r_ids: set[str] = set()
         blip_embeds: list[str] = []
         for elem in slide._element.iter(qn("a:blip")):
@@ -105,7 +128,7 @@ def extract_images_from_slide(
                 blip_embeds.append(r_id)
 
         if not blip_embeds:
-            return image_texts, image_paths
+            return image_texts, image_paths, image_anchor_labels
 
         for r_id in blip_embeds:
             image_number = len(image_paths) + 1
@@ -145,6 +168,7 @@ def extract_images_from_slide(
                     f.write(image_bytes)
 
                 image_paths.append(image_path)
+                image_anchor_labels.append(rid_names.get(r_id, ""))
 
             except Exception as e:
                 logger.debug(
@@ -159,4 +183,4 @@ def extract_images_from_slide(
     except Exception as e:
         logger.exception(f"[PptxDataSource] 图片提取失败 slide{slide_idx + 1}: {e!s}")
 
-    return image_texts, image_paths
+    return image_texts, image_paths, image_anchor_labels

@@ -10,6 +10,7 @@ from src.com.damon.ming.ai.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
+    IMAGE_PATHS,
     SOURCE_REF_ID,
 )
 from src.com.damon.ming.ai.rag.source import SourceConfig, resolve_source
@@ -256,10 +257,10 @@ class DataSourceManager:
             return str(new_source_dir / path.name)
 
         for document in documents:
-            images = document.metadata.get("images")
+            images = document.metadata.get(IMAGE_PATHS)
             if not isinstance(images, list):
                 continue
-            document.metadata["images"] = [
+            document.metadata[IMAGE_PATHS] = [
                 relocate_image_path(str(image_path))
                 if isinstance(image_path, (str, Path))
                 else image_path
