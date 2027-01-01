@@ -355,6 +355,10 @@ class DataSourceManager:
             "html": {
                 "include_links": config.html.include_links,
                 "include_tables": config.html.include_tables,
+                "image_prefix": config.html.image_prefix,
+                "nested_table_owner_label": (
+                    config.html.nested_table_owner_label
+                ),
             },
             "image": {
                 "supported_extensions": config.image.extensions,

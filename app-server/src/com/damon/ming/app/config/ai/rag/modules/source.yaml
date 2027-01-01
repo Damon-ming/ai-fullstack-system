@@ -143,3 +143,13 @@ html:
 
   # 是否提取 HTML 表格为 Markdown 表格
   include_tables: true
+
+  # 图片占位标记词，产出 "[{image_prefix}: {alt}]"（alt 为 img 的 alt 文本）；
+  # 随模型语言调整，如英文模型可改为 "image"；
+  # 留空（null 或 ""）则不输出图片占位；修改后需重建索引才对存量数据生效。
+  image_prefix: "图片"
+
+  # 嵌套表格"归属"列的列头文案，与 doc.nested_table_owner_label 同口径；
+  # 随模型语言调整（英文可改 "Owner"）；空串则归属列列头渲染为空单元格；
+  # 修改后需重建索引才对存量数据生效。
+  nested_table_owner_label: "归属"

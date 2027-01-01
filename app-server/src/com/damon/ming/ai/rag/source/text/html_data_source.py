@@ -10,10 +10,17 @@ HTML 数据源 —— 纯同步实现，线程编排由上层 RagChoreographer �
   - 标题层级保留：识别 h1~h6，将标题层级写入 metadata
   - 链接保留：将超链接文本和 URL 组合为 "文本 (URL)" 格式
   - 表格提取：HTML 表格格式化为 Markdown 表格
+  - 列表序号保留：ol 输出 "1. " 序号，ul 输出 "- "（支持 ol@start / li@value）
+  - 表单控件过滤：form 内的 input/select/textarea/button/option 不提取
+    （控件的选项/预填/按钮文字是交互残留），仅保留 label/legend 等说明文本
 
 可配置项由 DataSourceManager 注入：
   - html.include_links: 是否保留超链接 URL
   - html.include_tables: 是否提取 HTML 表格
+  - html.image_prefix: 图片占位标记词，产出 "[{image_prefix}: {alt}]"；
+    随模型语言调整，留空则不输出图片占位
+  - html.nested_table_owner_label: 嵌套表格"归属"列的列头文案，
+    随模型语言调整，空串则归属列列头渲染为空单元格
 
 page 语义：整个 HTML 文件为一页（PAGE=1）。
 """
@@ -76,6 +83,12 @@ _CONTENT_SELECTORS = [
 # 标题标签
 _HEADING_TAGS = frozenset(["h1", "h2", "h3", "h4", "h5", "h6"])
 
+# 表单交互控件标签：位于 form 内时不提取（控件的选项/预填/按钮文字是交互残留，
+# 不是正文）；label/legend 不在此列，作为字段说明保留。
+_FORM_CONTROL_TAGS = frozenset(
+    ["input", "select", "textarea", "button", "option", "optgroup"]
+)
+
 # 块级标签：决定按块递归还是整体作为内联文本处理
 _BLOCK_TAGS = _HEADING_TAGS | frozenset(
     [
@@ -131,16 +144,32 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
         folder_path: str,
         include_links: bool,
         include_tables: bool,
+        image_prefix: str = "图片",
+        nested_table_owner_label: str = "归属",
     ):
         super().__init__(folder_path)
 
         self._include_links = include_links
         self._include_tables = include_tables
+        self._image_prefix = image_prefix
+        self._nested_table_owner_label = nested_table_owner_label
 
     def _read_html_file(self, file_path: str) -> str:
         """按 UTF-8 → GB18030 解码 HTML；解码失败由单文件处理逻辑记录为失败。"""
         with open(file_path, "rb") as f:
             return decode_text(f.read())
+
+    @staticmethod
+    def _inside_form(elem: "Tag") -> bool:
+        """判断元素是否位于 form 内（含嵌套 form 的任意深度）。"""
+        from bs4 import Tag
+
+        for parent in elem.parents:
+            if not isinstance(parent, Tag):
+                continue
+            if parent.name == "form":
+                return True
+        return False
 
     @staticmethod
     def _is_within_main_content(elem: "Tag") -> bool:
@@ -197,31 +226,112 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
         return soup
 
     def _extract_tables_from_soup(self, content_elem: "Tag") -> list[str]:
-        """从 HTML 元素中提取表格，格式化为 Markdown 表格。"""
+        """从 HTML 元素中提取表格，格式化为 Markdown 表格。
+
+        顶层表格逐行渲染；单元格内嵌套的表格独立渲染为额外表格块，
+        追加在父表格之后，并带"归属"列标明它在外层表格中的行列位置
+        （与 DOCX 的 _render_table_recursive 语义一致）。
+        """
+
         tables: list[str] = []
         for table_elem in content_elem.find_all("table"):
-            # 嵌套表格由子表自身处理，避免子表行混入父表
+            # 只渲染顶层表格；嵌套表格由父表递归渲染时单独输出
             if table_elem.find_parent("table") is not None:
                 continue
+            tables.append(self._render_html_table(table_elem))
+        return [t for t in tables if t]
 
-            rows: list[list[str]] = []
-            for tr in table_elem.find_all("tr"):
-                # 只收集属于当前表格的行（排除嵌套表格内的行）
-                if tr.find_parent("table") is not table_elem:
-                    continue
-                cells = [
-                    cell.get_text(strip=True)
-                    for cell in tr.find_all(["th", "td"], recursive=False)
-                ]
-                if cells:
-                    rows.append(cells)
+    def _render_html_table(self, table_elem: "Tag", context: str = "") -> str:
+        """渲染单个 HTML 表格为 Markdown；嵌套表格独立成块追加在父表格后。
 
-            if not rows:
+        嵌套表格不塞进单元格（否则单元格里的 | 与换行会被转义成不可读文本），
+        而是收集到 extra_blocks，在父表格渲染完成后追加；此时该子表在外层
+        表格中的位置已不可见，故用 context 累积的"归属"列补回（行头·列头）。
+
+        Args:
+            table_elem: HTML <table> 元素
+            context: 归属上下文（如 "East·Q1"），非空时给当前表格加"归属"列。
+                     顶层表格传 ""，嵌套表格传父级累积的归属链。
+
+        Returns:
+            Markdown 表格文本；无有效数据行时返回 ""。
+        """
+        from bs4 import Tag
+
+        rows: list[list[str]] = []
+        row_cell_elems: list[list[Tag]] = []
+        extra_blocks: list[str] = []
+
+        # Pass 1：只收集属于当前表格的行（排除嵌套表格内的 tr）。
+        # 单元格文本剔除嵌套表格内容——子表随后独立成块输出，避免重复。
+        for tr in table_elem.find_all("tr"):
+            if tr.find_parent("table") is not table_elem:
                 continue
+            cells = tr.find_all(["th", "td"], recursive=False)
+            if not cells:
+                continue
+            rows.append([self._cell_text(cell) for cell in cells])
+            row_cell_elems.append(cells)
 
-            tables.append(format_markdown_table(rows[0], rows[1:]))
+        if not rows:
+            return ""
 
-        return tables
+        header_texts = rows[0]
+
+        # Pass 2：嵌套表格独立渲染，计算归属上下文（context + 行头 + 列头）
+        for r_idx, row_cells in enumerate(rows):
+            for c_idx, cell_el in enumerate(row_cell_elems[r_idx]):
+                for child in cell_el.children:
+                    if not (isinstance(child, Tag) and child.name == "table"):
+                        continue
+                    parts: list[str] = []
+                    if context:
+                        parts.append(context)
+                    # 行头：同行第一列（当前列不是第一列时）
+                    if c_idx > 0 and row_cells[0]:
+                        parts.append(row_cells[0])
+                    # 列头：首行同列（当前行不是第一行时）
+                    if r_idx > 0 and c_idx < len(header_texts) and header_texts[c_idx]:
+                        parts.append(header_texts[c_idx])
+                    nested_md = self._render_html_table(child, "·".join(parts))
+                    if nested_md:
+                        extra_blocks.append(nested_md)
+
+        # 有归属上下文时给当前表格加"归属"列
+        if context:
+            rows[0].insert(0, self._nested_table_owner_label)
+            for i in range(1, len(rows)):
+                rows[i].insert(0, context)
+
+        table_md = format_markdown_table(rows[0], rows[1:])
+        if extra_blocks:
+            table_md += "\n\n" + "\n\n".join(extra_blocks)
+        return table_md
+
+    @staticmethod
+    def _cell_text(cell: "Tag") -> str:
+        """单元格自身文本；嵌套表格内的文字不并入（子表独立成块输出）。
+
+        无嵌套表格时走 get_text(strip=True) 快路径（保持原有拼接口径）；
+        有嵌套表格时逐个文本节点判断归属——向上找到当前单元格前若先遇到
+        <table>，说明该文字属于嵌套表格，跳过。
+        """
+        from bs4 import Tag
+
+        if cell.find("table") is None:
+            return cell.get_text(strip=True)
+
+        parts: list[str] = []
+        for node in cell.find_all(string=True):
+            for parent in node.parents:
+                if parent is cell:
+                    text = str(node).strip()
+                    if text:
+                        parts.append(text)
+                    break
+                if isinstance(parent, Tag) and parent.name == "table":
+                    break
+        return "".join(parts)
 
     def _element_to_text(self, elem: "Tag") -> tuple[str, int | None]:
         """将 HTML 元素转为结构化文本（按 DOM 树递归，每个节点只处理一次）。
@@ -241,11 +351,23 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
     def _normalize_inline_text(text: str) -> str:
         return re.sub(r"\s+", " ", text.replace("\xa0", " "))
 
+    @staticmethod
+    def _trim_around_line_breaks(text: str) -> str:
+        """去掉换行两侧的空格/制表符，等价于 "[ \\t]*\\n[ \\t]*" → "\\n"。
+
+        不用正则实现：`X*\\nX*` 这类"量词 + 换行 + 量词"结构在同一行内出现
+        连续空白时，引擎会在每个起始位置贪婪吃掉空白再失败回退，最坏是
+        超线性复杂度。按行切分逐行去首尾空白再拼回是严格的 O(n)。
+        """
+        if "\n" not in text:
+            return text
+        return "\n".join(line.strip(" \t") for line in text.split("\n"))
+
     def _inline_text(self, elem: "Tag") -> str:
         """提取元素的内联文本，处理链接、图片和换行。"""
         text = "".join(self._render_inline(child) for child in elem.children)
         text = re.sub(r"[ \t]+", " ", text)
-        text = re.sub(r" *\n *", "\n", text)
+        text = self._trim_around_line_breaks(text)
         return text.strip()
 
     def _render_inline(self, node) -> str:
@@ -266,7 +388,11 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
             return "\n"
         if name == "img":
             alt = (node.get("alt") or "").strip()
-            return f"[图片: {alt}]" if alt else ""
+            if not alt:
+                return ""
+            if self._image_prefix:
+                return f"[{self._image_prefix}: {alt}]"
+            return f"[{alt}]"
         if name == "a":
             inner = self._inline_text(node)
             if not inner:
@@ -276,6 +402,10 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
                 if href and href not in ("#", "javascript:void(0)"):
                     return f"{inner} ({href})"
             return inner
+        # form 内的交互控件不提取（select/textarea/button 是内联元素，
+        # 会走到这里；option 由父控件一并跳过，无需单列）
+        if name in _FORM_CONTROL_TAGS and self._inside_form(node):
+            return ""
         return "".join(self._render_inline(child) for child in node.children)
 
     def _render_block(self, elem, lines: list[str], heading_levels: list[int]) -> None:
@@ -295,10 +425,16 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
         name = elem.name
         if name in _RENDER_SKIP_TAGS or name in ("table", "hr"):
             return
+        # form 内的交互控件不提取：input 的 value/placeholder、select 的选项、
+        # textarea 的预填内容、button 的文字都是表单交互残留，不是正文；
+        # 仅保留 label/legend 等说明文本（字段名本身有检索价值）。
+        # 这些控件在正文里单独出现（无 form 包裹）时不受影响。
+        if name in _FORM_CONTROL_TAGS and self._inside_form(elem):
+            return
         if name in ("img", "a", "br"):
             text = self._render_inline(elem)
             text = re.sub(r"[ \t]+", " ", text)
-            text = re.sub(r" *\n *", "\n", text).strip()
+            text = self._trim_around_line_breaks(text).strip()
             if text:
                 lines.append(text)
             return
@@ -341,11 +477,35 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
         if text:
             lines.append(text)
 
+    @staticmethod
+    def _int_attr(elem: "Tag", name: str, default: int) -> int:
+        """读取列表的整数属性（ol@start / li@value），非法值回退默认。"""
+        raw = (elem.get(name) or "").strip()
+        if not raw:
+            return default
+        try:
+            return int(raw)
+        except ValueError:
+            return default
+
     def _render_list(self, list_elem: Tag, lines: list[str], depth: int) -> None:
-        """递归渲染列表，支持嵌套列表。"""
+        """递归渲染列表，支持嵌套列表。
+
+        有序列表（ol）输出 "1. " / "2. " 序号，无序列表（ul）输出 "- "。
+        序号必须在这里补回：HTML 的 ol 序号由浏览器按 li 位置自动渲染，
+        DOM 文本里并不存在，直接用 get_text 会彻底丢失顺序语义。
+        支持 ol@start 起始号与 li@value 改号（分段续编、法律条文常见）。
+        """
         from bs4 import Tag
 
+        ordered = list_elem.name == "ol"
+        current = self._int_attr(list_elem, "start", 1) - 1
         for li in list_elem.find_all("li", recursive=False):
+            if ordered:
+                # li@value 覆盖当前序号，否则顺延
+                value = self._int_attr(li, "value", 0)
+                current = value if value else current + 1
+
             parts: list[str] = []
             nested_lists: list = []
             for child in li.children:
@@ -355,9 +515,10 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
                     parts.append(self._render_inline(child))
             item_text = "".join(parts)
             item_text = re.sub(r"[ \t]+", " ", item_text)
-            item_text = re.sub(r" *\n *", "\n", item_text).strip()
+            item_text = self._trim_around_line_breaks(item_text).strip()
             if item_text:
-                lines.append(f"{'  ' * depth}- {item_text}")
+                marker = f"{current}. " if ordered else "- "
+                lines.append(f"{'  ' * depth}{marker}{item_text}")
             for nested in nested_lists:
                 self._render_list(nested, lines, depth + 1)
 

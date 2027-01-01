@@ -60,6 +60,7 @@ SourceLoadResult { documents: list[Document], errors: [...] }
 | CSV | `docs` 为空（无数据行） |
 | XLSX | `docs` 为空（无有效 sheet / 全空） |
 | TXT/MD | `text.strip()` 为空 |
+| HTML | `html_content.strip()` 为空，或正文容器提取后 `main_text` 为空 |
 | DOCX | body 无 `w:p` 节点，或无非空段落+无文本框+未启用表格/图片 |
 | PPTX | `prs.slides` 为空，或单页合并后 `full_text.strip()` 为空（`continue` 跳过该页） |
 
@@ -515,6 +516,152 @@ SourceLoadResult { documents: N 个 Document, errors: [...] }   ← 公共流程
 | 引擎 / 扩展名 | `"md"`，固定 `.md`（`_extensions` 类属性） | `"text"`，扩展名由 `text.extensions` 配置注入构造函数 |
 | 行号定位 | 无 `LINE_START`——章节定位靠 splitter 的 `header_path` | 有 `LINE_START`（前导空行换算），定位原文件行号 |
 | 其余流程 | 完全一致（解码、strip、空文件、单 Document、metadata） | 同左 |
+
+
+## HTML 数据源
+
+文件：`text/html_data_source.py`，引擎名 `"html"`，扩展名 `.html` / `.htm`（`_extensions` 类属性）。无旧版格式，无需转换。与 TXT/MD 同属 `text/` 目录，但解析路径完全不同——HTML 走 BeautifulSoup DOM 树递归提取，不是纯文本解码。
+
+可配置项（`source.yaml` 的 `html` 节，由 `DataSourceManager._engine_config` 注入构造函数）：
+
+| 配置 | 默认 | 作用 |
+| --- | --- | --- |
+| `html.include_links` | `true` | 超链接转为 `文本 (URL)` 格式；`#` / `javascript:void(0)` 的空链接不带 URL |
+| `html.include_tables` | `true` | HTML `<table>` 提取为 Markdown 表格（`format_markdown_table` 归一化） |
+| `html.image_prefix` | `"图片"` | 图片占位标记词，产出 `[{image_prefix}: {alt}]`；留空（`null`/`""`）则不输出图片占位 |
+| `html.nested_table_owner_label` | `"归属"` | 嵌套表格"归属"列的列头文案；空串则归属列列头渲染为空单元格 |
+
+```
+HTML 文件（.html / .htm）
+  │
+  ▼
+DataSourceManager.load_files(file_paths)     ← 公共流程 §1
+  │  按扩展名分组：.html/.htm → html 引擎（无旧版格式）
+  ▼
+LocalHtmlDataSource.load_files(file_paths)
+  │
+  ▼
+_process_single_file(file_path)
+  │
+  ├─ _get_file_sha256 → file_sha256            ← 公共流程 §2
+  │
+  ├─ _read_html_file(file_path)
+  │     └─ open(file_path, "rb").read()
+  │           → decode_text(data)
+  │                UTF-8 → GB18030 顺序尝试（与 TXT/MD 同一解码链路）
+  │                全部失败 → ValueError（冒泡到 load_files → parse_failed）
+  │
+  ├─ html_content.strip() 为空 → warning "空文件"，return []   ← 公共流程 §4
+  │
+  ├─ BeautifulSoup(html_content, "lxml")        ← 懒加载 bs4
+  │
+  ├─ _remove_non_content_elements(soup)         ← 清洗阶段
+  │     ├─ 移除 _NON_CONTENT_TAGS：script/style/noscript/iframe/
+  │     │     svg/canvas/nav/footer/header/aside/menu
+  │     │     └─ 例外：header 位于正文容器内（article/main/role=main/
+  │     │           .content/#content/.article/#article/.post/#post）
+  │     │           → 保留（常见于 article > header > h1，是正文标题）
+  │     └─ 移除 HTML 注释节点
+  │
+  ├─ _extract_main_content(soup)                ← 正文容器定位
+  │     ├─ 按 _CONTENT_SELECTORS 优先级依次 select_one：
+  │     │     article → main → [role="main"] → .content → #content →
+  │     │     .article → #article → .post → #post
+  │     │     └─ 命中且 get_text(strip=True) 非空 → 采用
+  │     ├─ 全部未命中 → 回退 soup.body
+  │     └─ 无 body → 回退 soup 根节点
+  │
+  ├─ _element_to_text(content_elem)             ← DOM 递归渲染（见下方子流程）
+  │     → (main_text, heading_level)
+  │     heading_level = 全文最小标题层级（min of h1~h6），无标题 → None
+  │
+  ├─ main_text 为空 → warning "无正文内容"，return []   ← 公共流程 §4
+  │
+  ├─ _extract_tables_from_soup(content_elem)    ← 仅 include_tables=True
+  │     └─ find_all("table") 只取顶层表格；嵌套表格由 _render_html_table 递归处理：
+  │           ├─ 有父 table 的表 → continue（子表在父表递归渲染时单独输出）
+  │           ├─ _render_html_table(table_elem, context="")：
+  │           │     ├─ Pass 1 逐 tr 收集直接子 th/td（tr 的父 table 不是当前表 → 跳过）
+  │           │     │     └─ 单元格文本 _cell_text：剔除嵌套表格内的文字（子表独立成块，
+  │           │     │           避免重复）；无嵌套时走 get_text(strip=True) 快路径
+  │           │     ├─ Pass 2 单元格直接子级 <table> → 递归渲染，计算归属上下文
+  │           │     │     （context + 行头[同行第一列] + 列头[首行同列]，·连接，
+  │           │     │       多层嵌套累积如 East·Q1·Jan·Revenue）
+  │           │     │     └─ 子表 Markdown 追加在父表格后（extra_blocks），
+  │           │     │           不塞进单元格（否则 | 与换行被转义成不可读文本）
+  │           │     ├─ context 非空 → 给当前表格加"归属"列（列头 =
+  │           │     │     html.nested_table_owner_label，空串则空单元格）
+  │           │     └─ 无有效数据行 → 返回 ""（不产出该表）
+  │           └─ 第一行为表头 → format_markdown_table(rows[0], rows[1:])
+  │
+  ├─ full_text = main_text + 每个表格 "\n\n" + tbl
+  │     └─ strip 后仍为空 → return []            ← 公共流程 §4
+  │
+  └─ Document(text=full_text, metadata={
+         FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
+         PAGE:           1,        ← 固定：整个 HTML 文件为一页
+         TOTAL_PAGES:    1,        ← 固定，无需回填
+         heading_level:  最小标题层级（1~6 或 None），← 仅统计用，见已知边界
+       })
+  │     ↑ 与 TXT/MD 的差异：PAGE 固定 1 但正文经过 DOM 提取而非纯文本解码；
+  │       额外携带 heading_level（当前无下游消费方）
+  │
+  ├─ _stats 累加：total_pages += 1，total_tables += len(table_texts)
+  │
+  └─ return [Document]   ← 每个文件恒为 1 个 Document，无预分块
+  │
+  ▼
+SourceLoadResult { documents: N 个 Document, errors: [...] }   ← 公共流程 §1
+```
+
+### DOM 递归渲染子流程（_element_to_text）
+
+`_render_block` 按 DOM 树深度优先递归，**每个节点只处理一次**——块级节点走块分支，内联内容统一交给 `_render_inline`，避免父子节点重复收集文本：
+
+```
+_render_block(elem)
+  │
+  ├─ Comment / 非 Tag → 跳过
+  ├─ NavigableString → normalize 后非空才收为一行
+  ├─ _RENDER_SKIP_TAGS（= _NON_CONTENT_TAGS - header）或 table/hr → 跳过
+  │     （table 在块渲染阶段跳过，由 _extract_tables_from_soup 单独提取；
+  │      header 不在此跳过——正文容器内的 header 已在前一阶段保留）
+  ├─ img / a / br → _render_inline 渲染为内联文本，非空才收为一行
+  ├─ h1~h6 → _inline_text + 记 heading_levels，输出 "#"*level + " " + 文本
+  ├─ p → _inline_text，非空收为一行
+  ├─ ul / ol → _render_list（支持嵌套，缩进 2 空格 × depth；
+  │     ol → "1. " 序号（支持 ol@start / li@value），ul → "- " 前缀）
+  ├─ pre → get_text().strip("\n")（保留代码块内换行，不做空白归一）
+  ├─ dt / dd → _inline_text，非空收为一行
+  │
+  └─ 其余标签（div/section/blockquote/figure/form/...）：
+        ├─ 有块级子节点（_BLOCK_TAGS 命中）→ 逐子节点递归 _render_block
+        └─ 无块级子节点 → 整体 _inline_text 收为一行
+```
+
+`_render_inline` 的内联节点规则：
+
+| 节点 | 输出 |
+| --- | --- |
+| `br` | `\n` |
+| `img` | 有 alt → `[{image_prefix}: {alt}]`；无 alt → 空（**不做 OCR**，与其他格式不同） |
+| `a` | include_links 且 href 有效 → `文本 (URL)`；否则只留文本 |
+| 其他内联标签（strong/em/span/code...） | 递归子节点拼接，**样式不保留**（与 DOCX 口径一致） |
+| 文本节点 | `\xa0` → 空格，连续空白归一为单空格 |
+
+渲染后统一清理：`[ \t]+` → 单空格，` *\n *` → `\n`（行首尾空白不残留）。
+
+### 已知边界
+
+- **正文容器选择器是硬编码优先级**：`article → main → [role=main] → .content → #content → .article → #article → .post → #post`，命中即停；不命中回退 `body`。非标准命名的正文容器（如 `.main-content`、`#main-body`）不会被选中，整页正文都会被提取（含侧边栏等噪声）。
+- **`header` 的保留判定依赖正文容器**：只有位于 `article/main/role=main/.content/#content/.article/#article/.post/#post` 内部的 `header` 才保留；页面级 `<header>`（站点头部）一律移除。判定在移除阶段一次性完成，渲染阶段的 `_RENDER_SKIP_TAGS` 不再跳过 header。
+- **嵌套表格独立成块 + 归属列**：`<td>` 内嵌 `<table>` 时，子表不塞进单元格（否则 `|` 与换行会被 `escape_markdown_cell` 转义成不可读文本），而是递归渲染为独立 Markdown 表格块追加在父表格之后，并带"归属"列（`html.nested_table_owner_label`，默认"归属"）标明它在外层表格中的行列位置——归属值为 `外层归属·行头·列头`（如 `East·Q1`），多层嵌套时累积（如 `East·Q1·Jan·Revenue`）。单元格自身文字保留，子表文字从父单元格剔除（避免重复输出）。与 DOCX 的 `_render_table_recursive` 语义一致；已知近似：rowspan/colspan 合并单元格按各 `<td>` 独立处理，不做合并还原，归属的行/列头可能因合并而错位（与 DOCX 同口径的已知限制）。
+- **`heading_level` metadata 当前无下游消费方**：splitter 按文本 `#` 前缀判断标题层级（与 DOCX 移除 `heading_level` 的决策一致），此字段仅保留作统计/调试用途。
+- **图片不 OCR**：`img` 只取 `alt` 文本（`[{image_prefix}: {alt}]` 占位，标记词可配置），不接 Vision 门面——HTML 源通常没有内嵌图片文件，alt 文本是唯一的图片语义来源；无 alt 的图片直接丢弃。
+- **`pre` 代码块保留原始换行**，其余文本统一做空白归一（`\xa0`→空格、连续空白→单空格）；`pre` 内的链接/图片标记不解析。
+- **列表序号按标签渲染**：`ol` 输出 `1. ` / `2. ` 序号，`ul` 输出 `- ` 前缀（嵌套缩进 2 空格 × depth）。序号必须在提取时补回——HTML 的 `ol` 序号由浏览器按 `li` 位置自动渲染，DOM 文本里不存在，直接 `get_text` 会丢失顺序语义。支持 `ol@start` 起始号与 `li@value` 改号（分段续编、法律条文常见），非法属性值回退默认。
+- **form 内交互控件不提取**：`form` 内的 `input`/`select`/`textarea`/`button`/`option`/`optgroup` 被过滤——控件的选项、预填内容、按钮文字是表单交互残留，不是正文（如登录页表单会提取出一堆"用户名 密码 登录"噪声）；`label`/`legend` 等说明文本保留（字段名有检索价值）。控件在 `form` 外单独出现时不受影响（正常内联文本处理）。`form`/`fieldset` 本身作为块级容器参与文本提取。
+- **dl/dt/dd 平铺输出**：定义列表按 dt/dd 逐行输出，**dt↔dd 的配对关系不保留**——提取后"术语"和"解释"变成两行独立文本，检索到解释时不知道它对应哪个术语。
 
 
 ## DOCX 数据源

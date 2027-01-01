@@ -235,3 +235,22 @@ class HtmlSourceParams(_SourceParams):
 
     # 是否提取 HTML 表格
     include_tables: bool = Field(strict=True)
+
+    # 图片占位标记词，产出 "[{image_prefix}: {alt}]"（alt 为 img 的 alt 文本）；
+    # 随 embedding 模型语言能力调整（英文模型可改为 "image"）；
+    # None / 空串 → 不输出图片占位（img 无 alt 时本来就不输出）
+    image_prefix: StrictStr | None
+
+    @field_validator("image_prefix")
+    @classmethod
+    def _normalize_image_prefix(cls, value: str | None) -> str:
+        return _normalize_prefix("html", value)
+
+    # 嵌套表格"归属"列的列头文案，与 doc.nested_table_owner_label 同口径；
+    # 随模型语言调整（英文可改 "Owner"）；必填；空串合法——归属列列头渲染为空单元格
+    nested_table_owner_label: StrictStr
+
+    @field_validator("nested_table_owner_label")
+    @classmethod
+    def _normalize_owner_label(cls, value: str) -> str:
+        return value.strip()
