@@ -1223,8 +1223,9 @@ ScannedPdfParser.parse(file_path)
         ├─ page = doc[page_idx]，page_no = page_idx + 1
         │
         ├─ 首选：整页渲染 → OCR
-        │     ├─ pix = page.get_pixmap(dpi=self.dpi)   ← 整页截图（已应用页面
-        │     │     （渲染异常 → exception 日志，进入回退路径）  变换：旋转/缩放）
+        │     ├─ pix = page.get_pixmap(dpi=self.dpi)   ← 整页截图，已自动应用
+        │     │     页面变换（旋转/缩放），OCR 无需自行处理方向；
+        │     │     渲染抛异常 → exception 日志，不中断，进入回退路径
         │     ├─ image_path = _write_temp_image(pix)    ← 写入系统临时目录
         │     │     scanned_pdf_{时间戳}_{序号}.temp      （内容仍是 PNG 字节，
         │     │     （截图仅作 OCR 输入，不落盘业务目录——PDF 原件  PaddleOCR 按内容解码）

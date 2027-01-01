@@ -32,6 +32,9 @@ from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     VisionImageExtractor,
     get_embedded_image_path,
 )
+from src.com.damon.ming.ai.rag.source.common.markdown_style import (
+    strip_inline_styles,
+)
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
     ElementAnchor,
     ElementAnchorType,
@@ -129,6 +132,11 @@ class TextPdfParser(BasePdfParser):
                 page_idx = page_no - 1
 
                 page_text = page_item.get("text", "")
+                # 清除 pymupdf4llm 输出的字符级样式标记（**bold** / *italic* /
+                # ~~strike~~），与 DOCX 等纯文本路径对齐；标题 #、表格、列表等
+                # 结构性语法保留。需在图片引用解析前执行，避免样式标记干扰
+                # ![](path) 的识别。
+                page_text = strip_inline_styles(page_text)
                 image_paths: list[str] = []
                 element_anchors: list[ElementAnchor] = []
 
