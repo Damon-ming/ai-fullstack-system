@@ -60,6 +60,7 @@ from src.com.damon.ming.ai.rag.source.office.common.options import (
 )
 from src.com.damon.ming.ai.rag.source.office.docx.doc_extract import (
     TextboxBlockKind,
+    extract_images_from_docx,
     extract_paragraphs,
     extract_tables,
     extract_textboxes,
@@ -312,10 +313,6 @@ class LocalDocDataSource(LocalDirectoryDataSource):
         r_id_to_text: dict[str, str] = {}
         r_id_to_path: dict[str, str] = {}
         if self._office.include_images:
-            from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
-                extract_images_from_docx,
-            )
-
             docx_images = extract_images_from_docx(
                 doc, self._images_dir, file_path, file_sha256
             )

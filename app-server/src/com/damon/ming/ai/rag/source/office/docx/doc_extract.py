@@ -1,5 +1,5 @@
 # app-server/src/com/damon/ming/ai/rag/source/office/docx/doc_extract.py
-"""DOCX 纯提取：段落/标题、表格（含嵌套表格递归）、浮动文本框。
+"""DOCX 纯提取：段落/标题、表格（含嵌套表格递归）、浮动文本框、内嵌图片。
 
 只做"从 docx 对象 / OOXML 树中取出结构化内容"，不感知分页、锚点归属、
 Document 渲染与 metadata——这些编排职责留在 doc_data_source.py。
@@ -9,11 +9,18 @@ Document 渲染与 metadata——这些编排职责留在 doc_data_source.py。
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+    get_embedded_image_path,
+)
 from src.com.damon.ming.ai.rag.source.common.markdown_table import (
     format_markdown_table,
 )
+from src.com.damon.ming.log import pin
+
+logger = pin("DocExtract")
 
 if TYPE_CHECKING:
     from docx.document import Document as DocxDocumentType
@@ -421,3 +428,52 @@ def extract_textboxes(
                     textbox_comment_cids.add(data)  # type: ignore[arg-type]
 
     return textbox_map, textbox_image_r_ids, textbox_comment_cids
+
+
+def extract_images_from_docx(
+    document, output_dir: str, source_path: str, source_sha256: str
+) -> list[tuple[str, int, str]]:
+    """提取 DOCX 正文（含表格、文本框）中的图片及其段落序号和关系ID。
+
+    Args:
+        document: 已加载的 python-docx 文档。
+        output_dir: 图片保存目录。
+        source_path: DOCX 文件路径，用于生成来源目录名。
+        source_sha256: DOCX 文件 SHA256，用于区分同名文档。
+
+    Returns:
+        (保存的图片路径, 0-based 段落序号, r:embed 关系ID) 列表。
+        关系ID 供调用方将图片映射回文本框等嵌套容器。
+    """
+    images: list[tuple[str, int, str]] = []
+    try:
+        from docx.oxml.ns import qn
+
+        body_paragraphs = list(document.element.body.iter(qn("w:p")))
+        for paragraph_index, paragraph in enumerate(body_paragraphs):
+            for image_index, image_element in enumerate(paragraph.xpath(".//a:blip")):
+                relationship_id = image_element.get(qn("r:embed"))
+                if not relationship_id:
+                    continue
+                image_part = document.part.related_parts.get(relationship_id)
+                if image_part is None:
+                    continue
+
+                ext = Path(str(image_part.partname)).suffix.lstrip(".") or "png"
+                image_path = get_embedded_image_path(
+                    source_path=source_path,
+                    output_dir=output_dir,
+                    source_sha256=source_sha256,
+                    position_name="paragraph",
+                    position_number=paragraph_index + 1,
+                    image_number=image_index + 1,
+                    extension=ext,
+                )
+                with open(image_path, "wb") as image_file:
+                    image_file.write(image_part.blob)
+                images.append((image_path, paragraph_index, relationship_id))
+
+    except Exception as e:
+        logger.exception(f"[DocExtract] DOCX 图片提取失败: {source_path} | error={e!s}")
+
+    return images

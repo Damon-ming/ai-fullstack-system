@@ -101,6 +101,22 @@ SourceLoadResult { documents: list[Document], errors: [...] }
 **已知边界**：单元格内 `<` / `>` 不做 HTML 转义。对纯检索/embedding 无影响；若表格文本直接给前端 Markdown 渲染，单元格里的 `<xxx>` 可能被当标签吞掉，必要时需在展示层补一层 HTML 转义。
 
 
+## image_text_extractor.py —— 图片文本提取器（OCR + VLM）
+
+> 文件位置：`common/image_text_extractor.py`
+
+所有涉及图片的格式（XLSX / DOCX / PPTX / PDF / 独立图片数据源）共享的"图片 → 可检索文本"模块，即公共流程 §5 的 Vision 门面实现。只负责 OCR/VLM 与图片落盘路径，**格式特定的图片解析（从 docx/pptx/xlsx/pdf 对象里取出图片字节）留在各格式自己的模块**（如 DOCX 图片提取在 `office/docx/doc_extract.py`）。
+
+**内容：**
+
+- PaddleOCR 单例管理（`_get_ocr` / `configure_ocr`）：懒加载 + 双锁（`_ocr_lock` 保护实例创建，`_ocr_infer_lock` 串行化推理——predictor 非线程安全）；构造时校验 paddleocr 2.x（3.x 提前报明确错误，防升级后以参数错误静默失效）；`ocr.device` 配置 cpu/gpu，运行中不可切换
+- `extract_image_text(s)` / `extract_image_texts(s)`：混合策略——PaddleOCR 提取文字 → 提供 `vision_service` 时把 OCR 文字作为上下文交给 VLM 生成描述 → 输出 = VLM 描述 + OCR 中未被描述覆盖的行（`_merge_vlm_ocr` 按 2-gram 覆盖率 ≥80% 判重，避免图文重复）；VLM 失败回退 OCR，OCR 失败返回 `""`
+- `VisionImageExtractor` 门面：把 `VisionService` + VLM 并发线程池收敛为单一注入单元，由 `RagChoreographer` 装配后经 `DataSourceManager` 分发给各数据源；`vision_service=None` → 仅 OCR，`vision_pool=None` → VLM 串行；无参构造即 OCR-only 降级实例
+- `get_embedded_image_path(...)`：内嵌图片落盘路径规则 `images/{ext}/{source-dir}/...`，路径基底含来源文档 SHA256 + 宿主位置名/序号 + 图片序号，幂等可复用；docx/pptx/xlsx/text_pdf 四方共用
+
+**调用关系**：数据源不直接调本模块的提取函数，统一走 `self._office.vision.extract_texts()`（门面注入）；`configure_ocr` 由 `DataSourceManager` 在构造时注入。
+
+
 ## CSV 数据源
 
 文件：`csv/csv_data_source.py`，引擎名 `"csv"`，扩展名 `.csv`
@@ -666,7 +682,7 @@ _render_block(elem)
 
 ## DOCX 数据源
 
-文件：`office/docx/doc_data_source.py`（编排）+ `office/docx/doc_extract.py`（段落/表格/文本框纯提取），引擎名 `"doc"`，扩展名 `.docx`；旧版 `.doc` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.docx`，再复用本流程。
+文件：`office/docx/doc_data_source.py`（编排）+ `office/docx/doc_extract.py`（段落/表格/文本框/内嵌图片纯提取），引擎名 `"doc"`，扩展名 `.docx`；旧版 `.doc` 由 `DataSourceManager` 先通过 LibreOffice 转成临时 `.docx`，再复用本流程。
 
 ```
 DOCX 文件（.docx）
@@ -1433,7 +1449,7 @@ ScannedPdfParser.parse(file_path)
 - **路由统计不含文本标注**：`_has_selectable_text` 按块几何剔除 FreeText/文字图章内容后统计，扫描件上的长文本框不会把扫描件误判为文本 PDF（详见"路由判定细节"）。剔除按"块中心点落在标注 rect 内"判定，标注与正文文字重叠时（文本框盖在正文上）重叠块可能被一并剔除，导致阈值边缘的文档判定偏保守（倾向判为扫描件，走 OCR 不丢内容）。
 - **`include_images` 只影响文本 PDF**：扫描件 PDF 的图片提取/整页渲染是 OCR 的前置步骤，不受该配置控制。
 - **扫描件截图不落盘**：整页/图片区域截图仅作为 OCR 输入，写入系统临时目录、OCR 完成即删除（`_write_temp_image` / `_remove_temp_image`），文件名 `scanned_pdf_{时间戳}_{序号}.temp`——统一 `.temp` 后缀便于后台清理进程按扩展名扫描残留（删除失败/进程中断时兜底）；内容是 PNG 字节，PaddleOCR 2.x 按内容解码不依赖扩展名。metadata 不写 `IMAGE_PATHS`——PDF 原件已在磁盘上，重复保存截图只会占用空间。前端若需展示页面图，应基于原件 PDF 渲染，而非依赖解析期截图。
-- **扫描件回退路径不去重 xref**：回退到内嵌图片提取时，`page.get_images(full=True)` 返回的 xref 未做 `seen_xrefs` 去重（对比 `extract_images_from_pdf_page` 里有去重），同一图片资源在页内多次引用会重复 OCR（截图临时文件，无落盘残留）。
+- **扫描件回退路径不去重 xref**：回退到内嵌图片提取时，`page.get_images(full=True)` 返回的 xref 未做去重，同一图片资源在页内多次引用会重复 OCR（截图临时文件，无落盘残留）。
 - **页号回退**：`pymupdf4llm` 的 `metadata.page_number` 缺失时按 `prev_page_no + (fallback_idx - prev_fallback_idx)` 回退并记 warning，保证逻辑页号跟物理页同步（详见上方"页号一致性保证"）。
 - **空白页不占 Document 但占 TOTAL_PAGES**：`PAGE`/`TOTAL_PAGES` 是物理页坐标，跳过的空白页不产生 Document，下游按 `PAGE` 还原页序。
 - **表格/链接等结构化提取**：PDF 的表格、超链接、书签、表单均不单独处理，表格内容随文本流进入 Document。批注提取 `/Text` 便签 + 文本标注（见下方"PDF 批注"节）。
