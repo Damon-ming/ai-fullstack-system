@@ -1097,6 +1097,11 @@ _process_single_file(file_path)
   │     ├─ _has_selectable_text(probe_doc, min_avg_chars_per_page)
   │     │     ├─ sample_pages = min(_MAX_SAMPLE_PAGES=5, doc.page_count)
   │     │     │     └─ 页数为 0 → False（按扫描件处理）
+  │     │     ├─ 统计口径 = 页面固有文字层，不含文本标注：
+  │     │     │     无标注页 → len(page.get_text().strip())
+  │     │     │     有标注页 → 按块几何剔除（块中心点落在 FreeText/
+  │     │     │     文字图章 rect 内即剔除），防止扫描件上的长文本框
+  │     │     │     把扫描件误判为文本 PDF（见"路由判定细节"）
   │     │     └─ avg > min_avg_chars_per_page → True（文本 PDF）
   │     │           检测异常 → False（按扫描件处理）
   │     │
@@ -1122,6 +1127,8 @@ SourceLoadResult { documents: 有效页数 个 Document, errors: [...] }   ← �
 ### 路由判定细节
 
 `_has_selectable_text` 只回答一个问题：**前 5 页平均每页能抠出多少字符**。`min_avg_chars_per_page` 是配置阈值，采样页数是模块常量 `_MAX_SAMPLE_PAGES = 5`。
+
+**统计口径是"页面固有文字层"，不含文本标注**：pymupdf 的 `page.get_text()` 会把 FreeText/文字图章的外观合并进页面文本，若直接统计，扫描件上用户添加的长文本框（超过阈值）会把扫描件误判为文本 PDF——pymupdf4llm 只转文字层，扫描图内容全部丢失。因此探测时按块几何剔除标注内容：无标注页等价于 `len(page.get_text().strip())`；有标注页遍历 `get_text("blocks")`，块中心点落在任一文本标注 rect 内即剔除（与批注去重同源的几何思路）。
 
 - 判定为**文本 PDF** → `TextPdfParser`（pymupdf4llm 快速路径）
 - 判定为**扫描件 PDF** → `ScannedPdfParser`（整页渲染 OCR + 内嵌图片回退路径）
@@ -1218,9 +1225,13 @@ ScannedPdfParser.parse(file_path)
         ├─ 首选：整页渲染 → OCR
         │     ├─ pix = page.get_pixmap(dpi=self.dpi)   ← 整页截图（已应用页面
         │     │     （渲染异常 → exception 日志，进入回退路径）  变换：旋转/缩放）
-        │     ├─ image_path = _save_page_image(page_no, image_number=1, pix)
-        │     │     → images/png/{source-dir}/page{N}_img1.png
-        │     └─ page_text_parts = self._vision.extract_texts([image_path])
+        │     ├─ image_path = _write_temp_image(pix)    ← 写入系统临时目录
+        │     │     scanned_pdf_{时间戳}_{序号}.temp      （内容仍是 PNG 字节，
+        │     │     （截图仅作 OCR 输入，不落盘业务目录——PDF 原件  PaddleOCR 按内容解码）
+        │     │       已在磁盘上，避免重复占用空间；.temp 后缀便于
+        │     │       后台清理进程扫描残留）
+        │     ├─ page_text_parts = self._vision.extract_texts([image_path])
+        │     └─ finally: _remove_temp_image(image_path) ← OCR 完成即删除
         │
         ├─ 回退：整页路径失败 / OCR 无文字时（if not page_text_parts）
         │     └─ for img_info in page.get_images(full=True):
@@ -1228,9 +1239,7 @@ ScannedPdfParser.parse(file_path)
         │           ├─ bbox 为空 → debug + 跳过
         │           ├─ pix = page.get_pixmap(clip=bbox, dpi=self.dpi)  ← 渲染图片区域
         │           │     └─ 渲染为空 → debug + 跳过
-        │           └─ _save_page_image(page_no, image_number=img_idx + 1, pix)
-        │                 → image_paths.append
-        │     └─ image_paths 非空 → page_text_parts = extract_texts(image_paths)
+        │           └─ _write_temp_image(pix) → OCR → finally 删除（同样不落盘）
         │
         ├─ page_text = "\n".join(page_text_parts).strip()
         │     └─ extract_texts：公共流程 §5 PaddleOCR 串行 + VLM 并发（若启用）
@@ -1256,10 +1265,9 @@ ScannedPdfParser.parse(file_path)
                FILE_NAME / FILE_PATH / FILE_SHA256 / SOURCE_REF_ID,  ← 公共流程 §3
                PAGE:           page_no,
                TOTAL_PAGES:    total_page_count,    ← = doc.page_count
-               IMAGE_PATHS:    image_paths,         ← 本页提取的全部图片路径
                ELEMENT_ANCHORS: element_anchors,    ← 本页批注锚点（无批注则不写入）
              })
-             → 每个 OCR 出文字的页 1 个 Document
+             → 每个 OCR 出文字的页 1 个 Document（截图不落盘，无 IMAGE_PATHS）
 ```
 
 ### 页号一致性保证
@@ -1274,8 +1282,10 @@ ScannedPdfParser.parse(file_path)
 ### 已知边界
 
 - **路由只看前 5 页**：PDF 前部有文字层、后部是扫描图片的混合文档会被整体判为文本 PDF，后部图片页的文字层若存在仍能被 pymupdf4llm 提取；若后部页完全无文字层，该部分内容会丢失（pymupdf4llm 只转文字层）。
+- **路由统计不含文本标注**：`_has_selectable_text` 按块几何剔除 FreeText/文字图章内容后统计，扫描件上的长文本框不会把扫描件误判为文本 PDF（详见"路由判定细节"）。剔除按"块中心点落在标注 rect 内"判定，标注与正文文字重叠时（文本框盖在正文上）重叠块可能被一并剔除，导致阈值边缘的文档判定偏保守（倾向判为扫描件，走 OCR 不丢内容）。
 - **`include_images` 只影响文本 PDF**：扫描件 PDF 的图片提取/整页渲染是 OCR 的前置步骤，不受该配置控制。
-- **扫描件回退路径不去重 xref**：回退到内嵌图片提取时，`page.get_images(full=True)` 返回的 xref 未做 `seen_xrefs` 去重（对比 `extract_images_from_pdf_page` 里有去重），同一图片资源在页内多次引用会重复落盘、重复 OCR。整页渲染主路径每页只产出一张 `page{N}_img1.png`，无此问题。
+- **扫描件截图不落盘**：整页/图片区域截图仅作为 OCR 输入，写入系统临时目录、OCR 完成即删除（`_write_temp_image` / `_remove_temp_image`），文件名 `scanned_pdf_{时间戳}_{序号}.temp`——统一 `.temp` 后缀便于后台清理进程按扩展名扫描残留（删除失败/进程中断时兜底）；内容是 PNG 字节，PaddleOCR 2.x 按内容解码不依赖扩展名。metadata 不写 `IMAGE_PATHS`——PDF 原件已在磁盘上，重复保存截图只会占用空间。前端若需展示页面图，应基于原件 PDF 渲染，而非依赖解析期截图。
+- **扫描件回退路径不去重 xref**：回退到内嵌图片提取时，`page.get_images(full=True)` 返回的 xref 未做 `seen_xrefs` 去重（对比 `extract_images_from_pdf_page` 里有去重），同一图片资源在页内多次引用会重复 OCR（截图临时文件，无落盘残留）。
 - **页号回退**：`pymupdf4llm` 的 `metadata.page_number` 缺失时按 `prev_page_no + (fallback_idx - prev_fallback_idx)` 回退并记 warning，保证逻辑页号跟物理页同步（详见上方"页号一致性保证"）。
 - **空白页不占 Document 但占 TOTAL_PAGES**：`PAGE`/`TOTAL_PAGES` 是物理页坐标，跳过的空白页不产生 Document，下游按 `PAGE` 还原页序。
 - **表格/链接等结构化提取**：PDF 的表格、超链接、书签、表单均不单独处理，表格内容随文本流进入 Document。批注提取 `/Text` 便签 + 文本标注（见下方"PDF 批注"节）。

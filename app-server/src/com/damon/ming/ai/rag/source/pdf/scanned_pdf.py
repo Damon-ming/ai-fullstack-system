@@ -11,9 +11,15 @@
   变换：旋转/缩放/透明度），对 OCR 更友好，且不依赖页内图片对象。
   回退路径通过 page.get_image_bbox() 定位内嵌图片，
   用 page.get_pixmap(clip=bbox) 只渲染图片区域。
+  截图仅作为 OCR 输入，不保存到业务目录（PDF 原件已在磁盘上，避免
+  重复占用空间）：写入系统临时目录，OCR 完成后删除；metadata 不写
+  IMAGE_PATHS（无持久图片可引用）。
 """
 
 import os
+import tempfile
+import threading
+import time
 
 from llama_index.core import Document
 from src.com.damon.ming.ai.metadata_keys import (
@@ -21,14 +27,12 @@ from src.com.damon.ming.ai.metadata_keys import (
     FILE_NAME,
     FILE_PATH,
     FILE_SHA256,
-    IMAGE_PATHS,
     PAGE,
     SOURCE_REF_ID,
     TOTAL_PAGES,
 )
 from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     VisionImageExtractor,
-    get_embedded_image_path,
 )
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
     ElementAnchor,
@@ -43,6 +47,10 @@ from .pdf_comments import (
     strip_text_annot_lines,
     text_annot_contents,
 )
+
+# 临时截图文件名序号（多线程解析时保证同纳秒内不重名）
+_temp_image_seq = 0
+_temp_seq_lock = threading.Lock()
 
 
 class ScannedPdfParser(BasePdfParser):
@@ -60,6 +68,8 @@ class ScannedPdfParser(BasePdfParser):
         vision: VisionImageExtractor | None = None,
     ):
         super().__init__(opened_doc=opened_doc)
+        # images_dir 保留参数签名（与 TextPdfParser 一致），扫描件路径
+        # 不再落盘图片，仅用于兼容调用方传参
         self.images_dir = images_dir
         self.dpi = dpi
         self.include_comments = include_comments
@@ -87,22 +97,24 @@ class ScannedPdfParser(BasePdfParser):
             for page_idx in range(total_page_count):
                 page = doc[page_idx]
                 page_no = page_idx + 1
-                image_paths: list[str] = []
                 page_text_parts: list[str] = []
 
-                # 首选：整页渲染截图 → OCR，覆盖页面上所有内容
+                # 首选：整页渲染截图 → OCR，覆盖页面上所有内容。
+                # 截图仅作为 OCR 输入，不保存到磁盘（原件已在磁盘上，
+                # 避免重复占用空间）；OCR 需要文件路径，写入临时文件，
+                # OCR 完成后删除。
                 try:
                     pix = page.get_pixmap(dpi=self.dpi)
                     if pix and pix.width > 0 and pix.height > 0:
-                        image_path = self._save_page_image(
-                            file_path, file_sha256, page_no, 1, pix.tobytes("png")
-                        )
-                        image_paths.append(image_path)
-                        page_text_parts = [
-                            text
-                            for text in self._vision.extract_texts([image_path])
-                            if text
-                        ]
+                        image_path = self._write_temp_image(pix.tobytes("png"))
+                        try:
+                            page_text_parts = [
+                                text
+                                for text in self._vision.extract_texts([image_path])
+                                if text
+                            ]
+                        finally:
+                            self._remove_temp_image(image_path)
                 except Exception:
                     self.logger.exception(
                         f"[ScannedPdf] 整页渲染失败，回退内嵌图片路径 | "
@@ -110,7 +122,7 @@ class ScannedPdfParser(BasePdfParser):
                     )
 
                 # 回退：页内无图片可提取或整页 OCR 无文字时，
-                # 逐张提取内嵌图片区域再 OCR
+                # 逐张提取内嵌图片区域再 OCR（同样临时文件，不落盘）
                 if not page_text_parts:
                     for img_idx, img_info in enumerate(page.get_images(full=True)):
                         # 获取图片在页面上的位置
@@ -131,21 +143,15 @@ class ScannedPdfParser(BasePdfParser):
                             )
                             continue
 
-                        image_path = self._save_page_image(
-                            file_path,
-                            file_sha256,
-                            page_no,
-                            img_idx + 1,
-                            pix.tobytes("png"),
-                        )
-                        image_paths.append(image_path)
-
-                    if image_paths:
-                        page_text_parts = [
-                            text
-                            for text in self._vision.extract_texts(image_paths)
-                            if text
-                        ]
+                        image_path = self._write_temp_image(pix.tobytes("png"))
+                        try:
+                            page_text_parts = [
+                                text
+                                for text in self._vision.extract_texts([image_path])
+                                if text
+                            ]
+                        finally:
+                            self._remove_temp_image(image_path)
 
                 page_text = "\n".join(page_text_parts).strip()
                 element_anchors: list[ElementAnchor] = []
@@ -194,7 +200,6 @@ class ScannedPdfParser(BasePdfParser):
                     SOURCE_REF_ID: file_sha256,
                     PAGE: page_no,
                     TOTAL_PAGES: total_page_count,
-                    IMAGE_PATHS: image_paths,
                 }
                 if element_anchors:
                     metadata[ELEMENT_ANCHORS] = element_anchors
@@ -218,24 +223,39 @@ class ScannedPdfParser(BasePdfParser):
             if owned_doc and doc is not None:
                 doc.close()
 
-    def _save_page_image(
-        self,
-        file_path: str,
-        file_sha256: str,
-        page_no: int,
-        image_number: int,
-        image_bytes: bytes,
-    ) -> str:
-        """渲染截图保存到磁盘，返回图片路径。"""
-        image_path = get_embedded_image_path(
-            source_path=file_path,
-            output_dir=self.images_dir,
-            source_sha256=file_sha256,
-            position_name="page",
-            position_number=page_no,
-            image_number=image_number,
-            extension="png",
+    def _write_temp_image(self, image_bytes: bytes) -> str:
+        """渲染截图写入系统临时目录，返回文件路径（OCR 输入用）。
+
+        截图仅作为 OCR 输入，不保存到业务目录——PDF 原件已在磁盘上，
+        重复落盘只会占用空间；OCR 完成后由 _remove_temp_image 删除。
+
+        文件名规则：scanned_pdf_{时间戳}_{序号}.temp——统一 .temp 后缀，
+        便于后台清理进程按扩展名扫描残留（删除失败/进程中断时兜底）。
+        内容仍是 PNG 字节，PaddleOCR 2.x 按内容解码（cv2.imdecode），
+        不依赖扩展名（仅 .gif/.pdf 后缀走特殊分支，.temp 不受影响）。
+        """
+        global _temp_image_seq
+        with _temp_seq_lock:
+            _temp_image_seq += 1
+            seq = _temp_image_seq
+        path = os.path.join(
+            tempfile.gettempdir(),
+            f"scanned_pdf_{time.time_ns()}_{seq}.temp",
         )
-        with open(image_path, "wb") as f:
-            f.write(image_bytes)
-        return image_path
+        try:
+            with open(path, "wb") as f:
+                f.write(image_bytes)
+        except Exception:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+            raise
+        return path
+
+    def _remove_temp_image(self, image_path: str) -> None:
+        """删除临时截图（失败只记日志，不影响解析流程；残留由后台清理兜底）。"""
+        try:
+            os.unlink(image_path)
+        except OSError:
+            self.logger.debug(f"[ScannedPdf] 临时截图删除失败: {image_path}")
