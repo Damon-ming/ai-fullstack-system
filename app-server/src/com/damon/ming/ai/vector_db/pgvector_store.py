@@ -125,10 +125,13 @@ class PGVectorStore(BaseVectorStore):
         return engine
 
     def _create_lock_engine(self):
-        """创建独立的无池连接引擎，避免锁连接占满向量写入连接池。"""
+        """创建独立的无池连接引擎，避免锁连接占满向量写入连接池。
+
+        sha_advisory_lock 调用频率低（每文件 ingest 一次），NullPool 每次
+        新建连接的握手开销可忽略，换取 PG 端零空闲连接占用。
+        """
         from sqlalchemy import create_engine
 
-        # todo 用连接池
         return create_engine(
             self.pgvector_params.vector_db_url,
             poolclass=NullPool,
