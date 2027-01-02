@@ -22,12 +22,8 @@ FILE_ID = "file_id"  # 上传记录 ID，用于按本次上传回滚向量。
 SOURCE_REF_ID = "source_refId"  # 数据源文档引用 ID，当前由文件 SHA-256 填充。
 
 # 章节及分块身份。
-# TODO(tech-debt): SECTION_GROUP 实际承担双重语义——"合并分组"（同值 Document
-# 合并后再切，如 XLSX batch:{page} / PPTX slide:{idx}）和"独立隔离"（要求不参与
-# 合并，如旧版 DOCX 图片的 docx_image:{page}:{index}）；None 表示并入默认流按
-# PAGE 排序。语义含糊已造成过误用（图片 chunk 孤立丢上下文）。后续可考虑拆分为
-# "合并分组" + "强制独立"两个字段，或约定独立前缀（如 solo:）显式化隔离语义。
-SECTION_GROUP = "section_group"  # 数据源指定的逻辑分组，仅供切分阶段确定章节边界。
+SECTION_GROUP = "section_group"  # 数据源指定的逻辑分组（如 CSV/XLSX batch:{idx}、PPTX slide:{idx}），
+# 同值 Document 在切分阶段合并为一个章节；None 表示按 PAGE 排序合并。
 SECTION_ID = "section_id"  # 章节标识，用于检索去重和按章节重建。
 SECTION_SEQ = "section_seq"  # chunk 在所属章节内的顺序，从 0 开始。
 CHUNK_ID = "chunk_id"  # chunk 标识，与 TextNode.node_id 一致。
