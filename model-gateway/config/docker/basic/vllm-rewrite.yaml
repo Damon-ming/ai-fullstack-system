@@ -1,0 +1,22 @@
+# RAG query 改写服务 —— 将用户原始提问改写为更适合检索的形式。
+#
+# 用途：在 RAG 检索前，用 LLM 将口语化/模糊 query 改写为检索友好的表述，
+# 提升向量检索和 BM25 召回质量。
+#
+# 与主推理、摘要池隔离：改写在检索关键路径上，延迟敏感，独立实例避免排队。
+# 模型：Qwen2.5-3B-Instruct，3B 参数量兼顾改写质量和低延迟。
+services:
+  vllm-rewrites-001:
+    extends:
+      file: ../vllm-common.yaml
+      service: vllm-base
+    container_name: vllm-rewrites-001
+    command: >
+      --host 0.0.0.0 --port 8000
+      --model ${MODEL_ROOT_DIR}/inference/Qwen2.5-3B-Instruct
+      --served-model-name Qwen2.5-3B-Instruct
+      --gpu-memory-utilization 0.20
+      --max-model-len ${QWEN2_5_3B_INSTRUCT_MAX_MODEL_LEN}
+      --api-key uk_rewrite_001
+    healthcheck:
+      start_period: 180s

@@ -17,6 +17,7 @@ include:
       # - config/docker/basic/vllm-inference.yaml
       # 暂时关闭 embedding，把 GPU 资源留给摘要模型进行测试。
       # - config/docker/basic/vllm-embedding.yaml
+      - config/docker/basic/vllm-rewrite.yaml
       - config/docker/maximum/vllm-summary-qwen3.yaml
       # - config/docker/vllm-guardrail.yaml
     env_file: ./model-gateway-models.env
@@ -43,6 +44,8 @@ services:
       # vllm-inferences-001:
       #   condition: service_healthy
       vllm-inferences-006:
+        condition: service_healthy
+      vllm-rewrites-001:
         condition: service_healthy
       # vllm-embeddings-001:
       #   condition: service_healthy

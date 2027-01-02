@@ -67,6 +67,11 @@ routes:
     upstream: http://vllm-vision:8000
     upstream_key: uk_vision_001
 
+  # RAG query 改写服务：将口语化/模糊 query 改写为检索友好表述，独立实例避免排队
+  ak_rewrite_001:
+    upstream: http://vllm-rewrites-001:8000
+    upstream_key: uk_rewrite_001
+
   ak_guardrail:
     upstream: http://vllm-guardrail:8000
     upstream_key: uk_guardrail
