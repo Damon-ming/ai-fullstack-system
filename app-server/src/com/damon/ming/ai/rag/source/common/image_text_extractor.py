@@ -33,6 +33,16 @@ _ocr_device: str | None = None
 # PaddleOCR predictor 非线程安全：共享单例的推理必须串行执行
 _ocr_infer_lock = threading.Lock()
 
+# VLM/OCR 去重算法参数（模块级常量，改动会影响判重语义，故不开放配置）：
+# - _MERGE_NGRAM_SIZE：2-gram 的切片宽度。1 太细（单字误判覆盖）、
+#   3 太粗（描述稍改写就全不命中），2 是折中。
+# - _SHORT_LINE_MAX_LEN：归一化后长度不超过该值的行不做 n-gram，
+#   退回精确子串匹配——短行 gram 样本太少，覆盖率统计噪声大。
+# 覆盖率阈值 min_ratio 不设代码内兜底：由 source.yaml 的 ocr.merge_min_ratio
+# 经 DataSourceManager.initialize 注入 VisionImageExtractor，配置是唯一来源。
+_MERGE_NGRAM_SIZE = 2
+_SHORT_LINE_MAX_LEN = 3
+
 
 def get_embedded_image_path(
     source_path: str,
@@ -127,23 +137,26 @@ def _normalize_for_match(text: str) -> str:
     return "".join(normalized.split()).lower()
 
 
-def _is_covered(line: str, vlm_norm: str, *, min_ratio: float = 0.8) -> bool:
+def _is_covered(line: str, vlm_norm: str, *, min_ratio: float) -> bool:
     """OCR 行的大部分字符 n-gram 出现在 VLM 描述中即视为已覆盖。"""
     line_norm = _normalize_for_match(line)
     if not line_norm:
         return True
     if line_norm in vlm_norm:
         return True
-    if len(line_norm) <= 3:
+    if len(line_norm) <= _SHORT_LINE_MAX_LEN:
         return line_norm in vlm_norm
-    grams = {line_norm[i : i + 2] for i in range(len(line_norm) - 1)}
+    grams = {
+        line_norm[i : i + _MERGE_NGRAM_SIZE]
+        for i in range(len(line_norm) - _MERGE_NGRAM_SIZE + 1)
+    }
     if not grams:
         return True
     hits = sum(1 for gram in grams if gram in vlm_norm)
     return hits / len(grams) >= min_ratio
 
 
-def _merge_vlm_ocr(vlm_text: str, ocr_text: str) -> str:
+def _merge_vlm_ocr(vlm_text: str, ocr_text: str, *, min_ratio: float) -> str:
     """VLM 描述在前；OCR 只保留未被描述覆盖的行，避免重复文本。"""
     if not ocr_text.strip():
         return vlm_text
@@ -153,14 +166,16 @@ def _merge_vlm_ocr(vlm_text: str, ocr_text: str) -> str:
     kept_lines = [
         line
         for line in ocr_text.splitlines()
-        if line.strip() and not _is_covered(line, vlm_norm)
+        if line.strip() and not _is_covered(line, vlm_norm, min_ratio=min_ratio)
     ]
     if not kept_lines:
         return vlm_text
     return f"{vlm_text}\n" + "\n".join(kept_lines)
 
 
-def extract_image_text(image_path: str, vision_service=None) -> str:
+def extract_image_text(
+    image_path: str, vision_service=None, *, merge_min_ratio: float
+) -> str:
     """从图片中提取可检索文本。
 
     策略：
@@ -171,6 +186,7 @@ def extract_image_text(image_path: str, vision_service=None) -> str:
     Args:
         image_path: 图片文件路径。
         vision_service: VisionService 能力对象（None 则仅 OCR）。
+        merge_min_ratio: VLM/OCR 去重覆盖率阈值（0~1，越大越保守）。
 
     Returns:
         提取的文本，无内容时返回空字符串。
@@ -186,13 +202,15 @@ def extract_image_text(image_path: str, vision_service=None) -> str:
             f"[ImageTextExtractor] VLM 描述失败: {image_path} | error={e!s}"
         )
         return ocr_text
-    return _merge_vlm_ocr(vlm_text, ocr_text)
+    return _merge_vlm_ocr(vlm_text, ocr_text, min_ratio=merge_min_ratio)
 
 
 def extract_image_texts(
     image_paths: list[str],
     vision_service=None,
     vision_pool=None,
+    *,
+    merge_min_ratio: float,
 ) -> list[str]:
     """批量提取：OCR 串行，VLM 并发，返回与 image_paths 等长的文本列表。
 
@@ -200,6 +218,7 @@ def extract_image_texts(
         image_paths: 图片文件路径列表。
         vision_service: VisionService 能力对象（None 则仅 OCR）。
         vision_pool: VLM 并发线程池（None 则串行）。
+        merge_min_ratio: VLM/OCR 去重覆盖率阈值（0~1，越大越保守）。
 
     Returns:
         与 image_paths 顺序一致的文本列表；单张 VLM 失败回退该图的 OCR 结果。
@@ -215,7 +234,7 @@ def extract_image_texts(
         except Exception as e:
             logger.exception(f"[ImageTextExtractor] VLM 描述失败: {path} | error={e!s}")
             return ocr_texts[index]
-        return _merge_vlm_ocr(vlm_text, ocr_texts[index])
+        return _merge_vlm_ocr(vlm_text, ocr_texts[index], min_ratio=merge_min_ratio)
 
     if vision_pool is None:
         return [_describe(index) for index in range(len(image_paths))]
@@ -231,19 +250,51 @@ class VisionImageExtractor:
       - pool=None    → VLM 串行
 
     无参构造即 OCR-only 实例，供"未启用 VLM"的降级路径使用。
+
+    merge_min_ratio 不在构造时传入：由 DataSourceManager.initialize 经
+    set_merge_min_ratio 注入（与 ocr.device 同构），配置是唯一来源。
     """
 
-    def __init__(self, vision_service=None, vision_pool=None):
+    def __init__(
+        self,
+        vision_service=None,
+        vision_pool=None,
+    ):
         self._vision_service = vision_service
         self._vision_pool = vision_pool
+        self._merge_min_ratio: float | None = None
+
+    def set_merge_min_ratio(self, merge_min_ratio: float) -> None:
+        """注入 VLM/OCR 去重覆盖率阈值（DataSourceManager 初始化时调用）。
+
+        门面可能先于配置解析被装配（如 RagChoreographer 构造时），
+        由持有配置的 DataSourceManager 统一注入，避免装配方重复解析配置。
+        """
+        self._merge_min_ratio = merge_min_ratio
 
     def extract_text(self, image_path: str) -> str:
         """单图文本提取（独立图片数据源用）。"""
-        return extract_image_text(image_path, self._vision_service)
+        return extract_image_text(
+            image_path, self._vision_service, merge_min_ratio=self._require_min_ratio()
+        )
 
     def extract_texts(self, image_paths: list[str]) -> list[str]:
         """批量提取：OCR 串行，VLM 经 pool 并发，返回与入参等长的文本列表。"""
-        return extract_image_texts(image_paths, self._vision_service, self._vision_pool)
+        return extract_image_texts(
+            image_paths,
+            self._vision_service,
+            self._vision_pool,
+            merge_min_ratio=self._require_min_ratio(),
+        )
+
+    def _require_min_ratio(self) -> float:
+        """取去重阈值；未注入说明 DataSourceManager 未完成初始化。"""
+        if self._merge_min_ratio is None:
+            raise RuntimeError(
+                "VisionImageExtractor 尚未注入 merge_min_ratio；"
+                "请先经 DataSourceManager.initialize 完成初始化"
+            )
+        return self._merge_min_ratio
 
 
 def _ocr_extract(image_path: str) -> str:

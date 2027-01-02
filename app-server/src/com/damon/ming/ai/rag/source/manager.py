@@ -83,6 +83,9 @@ class DataSourceManager:
             if config.ocr.device == "gpu" and vision_extractor is not None
             else VisionImageExtractor()
         )
+        # 去重阈值由持有配置的 manager 统一注入（device 同理），
+        # 装配方无需感知该参数、无需预解析配置。
+        self._vision.set_merge_min_ratio(config.ocr.merge_min_ratio)
         self._corpus_dir = Path(corpus_dir)
         self._corpus_dir.mkdir(parents=True, exist_ok=True)
         self._config = config
@@ -356,9 +359,7 @@ class DataSourceManager:
                 "include_links": config.html.include_links,
                 "include_tables": config.html.include_tables,
                 "image_prefix": config.html.image_prefix,
-                "nested_table_owner_label": (
-                    config.html.nested_table_owner_label
-                ),
+                "nested_table_owner_label": (config.html.nested_table_owner_label),
             },
             "image": {
                 "supported_extensions": config.image.extensions,

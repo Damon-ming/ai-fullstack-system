@@ -110,11 +110,19 @@ SourceLoadResult { documents: list[Document], errors: [...] }
 **内容：**
 
 - PaddleOCR 单例管理（`_get_ocr` / `configure_ocr`）：懒加载 + 双锁（`_ocr_lock` 保护实例创建，`_ocr_infer_lock` 串行化推理——predictor 非线程安全）；构造时校验 paddleocr 2.x（3.x 提前报明确错误，防升级后以参数错误静默失效）；`ocr.device` 配置 cpu/gpu，运行中不可切换
-- `extract_image_text(s)` / `extract_image_texts(s)`：混合策略——PaddleOCR 先提取图片文字；提供 `vision_service` 时，OCR 文字经 `ocr_context_template` 模板（vision-config.yaml）拼入 VLM 提示词，连同图片本体（base64）一起交给 VLM 生成描述，输出 = VLM 描述 + OCR 中未被描述覆盖的行（`_merge_vlm_ocr` 按 2-gram 覆盖率 ≥80% 判重，避免图文重复）；**VLM 失败 → 回退纯 OCR 文本（不去重合并）**；OCR 失败返回 `""`
+- `extract_image_text(s)` / `extract_image_texts(s)`：混合策略——PaddleOCR 先提取图片文字；提供 `vision_service` 时，OCR 文字经 `ocr_context_template` 模板（vision-config.yaml）拼入 VLM 提示词，连同图片本体（base64）一起交给 VLM 生成描述，输出 = VLM 描述 + OCR 中未被描述覆盖的行（`_merge_vlm_ocr` 按 2-gram 覆盖率判重，避免图文重复）；**VLM 失败 → 回退纯 OCR 文本（不去重合并）**；OCR 失败返回 `""`
 - `VisionImageExtractor` 门面：把 `VisionService` + VLM 并发线程池收敛为单一注入单元，由 `RagChoreographer` 装配后经 `DataSourceManager` 分发给各数据源；`vision_service=None` → 仅 OCR，`vision_pool=None` → VLM 串行；无参构造即 OCR-only 降级实例
+
+**去重算法参数**（`_is_covered` / `_merge_vlm_ocr`）：
+
+| 参数 | 来源 | 说明 |
+| --- | --- | --- |
+| 覆盖率阈值 `min_ratio` | **配置唯一来源**：source.yaml `ocr.merge_min_ratio`（0~1，经 `OcrParams` 校验），由 `DataSourceManager.initialize` 注入门面；代码内不设兜底默认值，未注入即报错 | OCR 行的 2-gram 命中率 ≥ 该值即视为已被描述覆盖（丢弃）。调低 → 输出更干净但可能丢信息；调高 → 更保守保留更多 OCR 行 |
+| n-gram 大小 | 模块常量 `_MERGE_NGRAM_SIZE` = 2 | 算法结构参数：1 太细（单字误判）、3 太粗（描述稍改写就全不命中），不开放配置 |
+| 短行门槛 | 模块常量 `_SHORT_LINE_MAX_LEN` = 3 | 归一化后长度 ≤3 的行不做 n-gram，退回精确子串匹配（短行 gram 样本太少，覆盖率噪声大）；与 n-gram 大小耦合，不开放配置 |
 - `get_embedded_image_path(...)`：内嵌图片落盘路径规则 `images/{ext}/{source-dir}/...`，路径基底含来源文档 SHA256 + 宿主位置名/序号 + 图片序号，幂等可复用；docx/pptx/xlsx/text_pdf 四方共用
 
-**调用关系**：数据源不直接调本模块的提取函数，统一走 `self._office.vision.extract_texts()`（门面注入）；`configure_ocr` 由 `DataSourceManager` 在构造时注入。
+**调用关系**：数据源不直接调本模块的提取函数，统一走 `self._office.vision.extract_texts()`（门面注入）；`configure_ocr` 与 `set_merge_min_ratio` 均由 `DataSourceManager.initialize` 在构造时注入（与 `ocr.device` 同构，装配方无需感知）。
 
 
 ## CSV 数据源

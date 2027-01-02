@@ -140,6 +140,10 @@ class OcrParams(_SourceParams):
     # gpu 时同时启用 VLM 图片描述（OCR 文字作为上下文，输出 VLM 描述 + 未覆盖的 OCR 行）
     device: Literal["cpu", "gpu"]
 
+    # VLM/OCR 去重覆盖率阈值：OCR 行的 2-gram 命中率 ≥ 该值即视为已被
+    # VLM 描述覆盖（丢弃）。越大越保守（保留更多 OCR 行，防丢失）。
+    merge_min_ratio: float = Field(gt=0, le=1, strict=True)
+
 
 class LegacyOfficeSourceParams(_SourceParams):
     """旧版 Office 转换配置。"""

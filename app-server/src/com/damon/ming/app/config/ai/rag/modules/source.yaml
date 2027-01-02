@@ -88,6 +88,11 @@ ocr:
   # gpu = PaddleOCR 使用 GPU，并启用 VLM 图片描述（OCR 文字作为上下文交给 VLM，输出描述 + 未覆盖的 OCR 行）；
   # cpu = PaddleOCR 使用 CPU，不启用 VLM。
   device: cpu
+  # VLM/OCR 去重覆盖率阈值（0~1，仅 gpu 启用 VLM 时生效）：
+  # OCR 行的 2-gram 命中率 ≥ 该值即视为已被 VLM 描述覆盖（丢弃该行）。
+  # 调低 → 更多 OCR 行被判为已覆盖（输出更干净，但可能丢信息）；
+  # 调高 → 更保守，保留更多 OCR 行（防丢失，但可能有轻微重复）。默认 0.8。
+  merge_min_ratio: 0.8
 
 image:
   # 独立图片 OCR 支持的文件扩展名（带点号，小写）
