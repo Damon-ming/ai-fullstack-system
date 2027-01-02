@@ -68,6 +68,14 @@ class RagRoleParams(BaseModel):
         return value
 
 
+class RagRewriteConfig(BaseModel):
+    """rag.rewrite 段：query 改写开关。"""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    enabled: bool
+
+
 class RagConfig(BaseModel):
     """rag 段。"""
 
@@ -80,6 +88,7 @@ class RagConfig(BaseModel):
     query_max_chars: int = Field(gt=0, strict=True)
     inference: RagRoleParams
     guardrail: RagRoleParams
+    rewrite: RagRewriteConfig
     prompt: RagPromptConfig
 
     @classmethod

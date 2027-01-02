@@ -37,11 +37,30 @@ async def _build_prompt_messages(
     system prompt 保持纯净（只含指令），用户数据（参考资料 + 问题）全部放在
     user message 中，避免 ref_content 中的模板占位符或恶意内容污染 system prompt。
     消息标签从 YAML 配置读取，与 system prompt 同文件管理。
+
+    query 改写在检索前执行：改写后的 query 送入 build_rag_context 做检索和 rerank；
+    最终 user message 中仍用原始 query，保持用户真实意图。
     """
+
+    # ── query 改写（检索前置 LLM 预处理）──
+    # 改写失败时降级返回原始 query，不阻塞检索链路
+    retrieval_query = query
+    if app_state.ai.rag.config.rewrite.enabled:
+        rewrite_service = app_state.ai.rewrite.service
+        async with app_state.ai.rewrite.sem:
+            retrieval_query = await rewrite_service.rewrite_query(query)
+        if retrieval_query != query:
+            logger.info(
+                "query 改写完成 | original=%s | rewritten=%s",
+                query[:80],
+                retrieval_query[:80],
+            )
+        else:
+            logger.debug("query 改写后无变化，使用原始 query")
 
     logger.debug("开始执行 RAG 检索")
     rag_context = await app_state.ai.rag.choreographer.build_rag_context(
-        query,
+        retrieval_query,
         context_max_tokens=app_state.ai.rag.config.context_max_tokens,
         context_summary_prompt=(app_state.ai.rag.config.prompt.context_summary_prompt),
     )

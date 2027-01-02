@@ -19,6 +19,8 @@ rag:
     options:
       temperature: 0.0
       top_p: 0.9
+  rewrite:
+    enabled: true  # 是否启用 query 改写（检索用改写 query，rerank 用原始 query）
   prompt:
     ref_label: "参考资料："
     query_label: "问题："
