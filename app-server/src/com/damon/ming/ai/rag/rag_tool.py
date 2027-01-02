@@ -34,13 +34,6 @@ RAG 容器 —— 检索线程编排层。
 #    更便宜的替代：rerank 后两两 cosine > 0.95 丢弃近似重复。
 #    触发条件：eval 集证明 top-5 存在同质化导致漏召回。
 #
-# 2. 语义分块（Semantic Chunking）
-#    问题：当前 MarkdownNodeParser 按标题切 + TokenTextSplitter 按
-#          token 硬切，无标题/口语化文档的 chunk 可能切在话题中间。
-#    方案：先按句子切，相邻句 embedding 余弦相似度骤降处断开。
-#    前置条件：先统计 upload_records 中文档类型分布，
-#             确认无标题/口语化文档占比高再做（索引延迟 +30~60%，
-#             只对新入库文档生效，老文档需重刷）。
 # ────────────────────────────────────────────────────────────────────
 
 import asyncio
@@ -212,6 +205,7 @@ class RagChoreographer:
             tokenizer=embedding_tokenizer,
             max_document_tokens=embedding_max_document_tokens,
             config=self.config.get_splitter_config(),
+            embedder=self.embedder,
         )
         self.splitter = self.splitter_manager.get_structured()
 

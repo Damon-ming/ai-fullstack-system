@@ -9,3 +9,10 @@ chunk_overlap: 60
 max_chunks_per_grouped_section: 2
 # 自然标题章节超限时也拆成多个派生 section_id；每组最多包含的 chunk 数。
 max_chunks_per_heading_section: 5
+# 无表格的超长 section 走语义分块：按句子 embedding 相似度断句，
+# 替代 token 硬切（主要惠及 txt 等无标题扁平文本）。false 时走原路径。
+semantic_chunking: true
+# 相邻句余弦相似度低于该阈值视为话题切换点（bge-m3 经验值，可按效果调）。
+semantic_split_threshold: 0.5
+# 单 section 句子数上限，超过则回退 token 硬切（控制索引耗时）。
+semantic_max_sentences: 3000

@@ -385,11 +385,27 @@ flowchart TD
     G3 --> M
     M --> S{"section tokens ≤ chunk_token_size?"}
     S -->|"是"| C1["单个 chunk<br/>section_seq = 0"]
-    S -->|"否"| T["TokenTextSplitter / 表格感知切分"]
-    T --> D{"chunk 数超过<br/>max_chunks_per_* 上限?"}
+    S -->|"否"| TB{"含 Markdown 表格?"}
+    TB -->|"是"| TBL["表格感知切分<br/>表格段按行切+重复表头<br/>普通段走 TokenTextSplitter"]
+    TB -->|"否"| SEM{"semantic_chunking 开启?"}
+    SEM -->|"是"| SE["语义分块<br/>按句子 embedding 相似度断句<br/>贪心合并到 chunk 预算"]
+    SEM -->|"否"| T["TokenTextSplitter 硬切"]
+    TBL --> D
+    SE --> SE2{"切分成功?"}
+    SE2 -->|"是"| D
+    SE2 -->|"否（句子<2 / >3000 /<br/>embedding 失败 / 单句超限）"| T
+    T --> D
+    D{"chunk 数超过<br/>max_chunks_per_* 上限?"}
     D -->|"否"| C2["挂在原 section_id 下<br/>seq 从 0 连续编号"]
     D -->|"是"| C3["拆成派生 section_id_0 / _1 / …<br/>每组 seq 重新从 0 计数"]
 ```
+
+超限 section 的切分策略选择（按优先级）：
+
+1. **含 Markdown 表格** → 表格感知切分（`TableAwareSplitter`）：表格段按行切+重复表头，普通文本段走 `TokenTextSplitter`
+2. **无表格 + `semantic_chunking` 开启** → 语义分块（`SemanticSplitter`）：按句子 embedding 相似度断句，贪心合并到 chunk 预算
+3. **语义分块失败回退**（句子 <2 / 句子 >3000 / embedding 调用失败 / 合并后单 chunk 超 768）→ 回退 `TokenTextSplitter` 硬切
+4. **无表格 + `semantic_chunking` 关闭** → 直接 `TokenTextSplitter` 硬切
 
 三个标识的分工：
 
@@ -460,6 +476,8 @@ split(docs)
 - **表格段**：能放下就整块保留；超限时 `_split_table_with_header` 按**行**切分，且每个子表格都重复表头+分隔行，保证每个 chunk 自带列定义、语义自洽。
 
 两个配套处理：节点标 `CONTENT_TYPE="table"` 供下游识别；`RECONSTRUCTION_SKIP_CHARS` 直接写入表头长度（`len(header_block)+1`），因为这是已知值，不像普通文本块需要由字符偏移推算——章节重构拼接时会把重复表头裁掉，避免同一 section 内每个表格 chunk 都带一遍表头。
+
+**SemanticSplitter**（`semantic_splitter.py`，`splitter.yaml` 的 `semantic_chunking` 开关，默认开）：无表格的超长 section 先走句子级语义切分——按中英文句子边界切句，逐句过 `embed_documents`（与 chunk 入库同一 embedding 空间）算相邻句余弦相似度，低于 `semantic_split_threshold`（0.5）处断开为话题段，再把每个话题段贪心合并到 `chunk_token_size` 预算内。主要惠及 txt 等无标题扁平文本（整篇只有一个 section，token 硬切会切在话题中间）。兜底：句子数 <2、超过 `semantic_max_sentences`（3000）、embedding 失败、或合并后仍超限，均回退 `TokenTextSplitter` 硬切。产出 chunk 不重叠（`RECONSTRUCTION_SKIP_CHARS=0`），`start/end_char_idx` 与原文严格对齐。
 
 要点：
 
@@ -910,6 +928,6 @@ rerank 内部的两套 tokenizer 管「重排模型输入构造」，各自按�
 | `rerank.yaml` | 重排模型与 top_k |
 | `retriever.yaml` | dense/sparse top_k、RRF 融合参数 |
 | `source.yaml` | 数据源解析参数 |
-| `splitter.yaml` | chunk 粒度与 section 归并上限 |
+| `splitter.yaml` | chunk 粒度、section 归并上限与语义分块开关 |
 | `thread_pools.yaml` | RAG 组内命名池 worker 数 |
 | `tokenizer.yaml` | 各角色分词器 |

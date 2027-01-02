@@ -42,6 +42,7 @@ from src.com.damon.ming.log import pin
 from src.com.damon.ming.security.digest import sha256_hex
 
 from ..tokenizer.base_tokenizer import BaseTokenizer
+from .semantic_splitter import SemanticSplitter
 from .table_splitter import TableAwareSplitter
 
 _MARKDOWN_HEADING_RE = re.compile(r"(?m)^ {0,3}#{1,6}[ \t]+\S")
@@ -69,6 +70,7 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
         max_chunks_per_grouped_section: int,
         max_chunks_per_heading_section: int,
         chunk_overlap: int | None = None,
+        semantic_splitter: SemanticSplitter | None = None,
     ):
         if type(chunk_token_size) is not int or chunk_token_size <= 0:
             raise ValueError("chunk_token_size 必须是正整数")
@@ -94,6 +96,7 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
         self.logger = pin("StructuredDocumentSplitter")
         self.md_parser = MarkdownNodeParser()
         self._table_splitter = TableAwareSplitter(self._count_tokens)
+        self._semantic_splitter = semantic_splitter
 
     def _gen_section_id(
         self, file_sha256: str, node_text: str, section_group: str | None = None
@@ -263,6 +266,18 @@ class StructuredDocumentSplitter(BaseDocumentSplitter):
                     sub_nodes = self._table_splitter.split(
                         section_raw_text, table_blocks, limit, token_splitter
                     )
+                elif self._semantic_splitter is not None:
+                    # 语义分块：按句子 embedding 相似度断句，替代 token 硬切；
+                    # 返回 None（句子过少/超上限/embedding 失败）时回退硬切。
+                    semantic_nodes = self._semantic_splitter.split(
+                        section_raw_text, limit, token_splitter
+                    )
+                    if semantic_nodes:
+                        sub_nodes = semantic_nodes
+                    else:
+                        sub_nodes = token_splitter.get_nodes_from_documents(
+                            [Document(text=section_raw_text)]
+                        )
                 else:
                     sub_nodes = token_splitter.get_nodes_from_documents(
                         [Document(text=section_raw_text)]
