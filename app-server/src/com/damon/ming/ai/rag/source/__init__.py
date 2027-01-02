@@ -20,7 +20,7 @@ _name_to_class: dict[str, type[BaseDataSource]] = {}
 # 引擎名 → 模块路径；首次 resolve 时按需 import，避免启动期加载全部重型依赖
 _ENGINE_MODULES: dict[str, str] = {
     "csv": "src.com.damon.ming.ai.rag.source.csv.csv_data_source",
-    "doc": "src.com.damon.ming.ai.rag.source.office.docx.doc_data_source",
+    "docx": "src.com.damon.ming.ai.rag.source.office.docx.doc_data_source",
     "html": "src.com.damon.ming.ai.rag.source.text.html_data_source",
     "image": "src.com.damon.ming.ai.rag.source.image.image_data_source",
     "md": "src.com.damon.ming.ai.rag.source.text.markdown_data_source",

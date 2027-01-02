@@ -102,7 +102,7 @@ class ReferenceBuilder:
                 snippet += "..."
 
             location = None
-            if source_engine in {"pdf", "doc"}:
+            if source_engine in {"pdf", "docx"}:
                 page_start = _metadata_positive_int(
                     hit_metadata, PAGE_START
                 ) or _metadata_positive_int(hit_metadata, PAGE)
@@ -111,7 +111,7 @@ class ReferenceBuilder:
                         type="page",
                         start=page_start,
                     )
-                elif source_engine == "doc":
+                elif source_engine == "docx":
                     logger.debug(
                         "DOC/DOCX 引用缺少页码 | file=%s | content_type=%s "
                         "| page=%r | page_start=%r | snippet=%s",

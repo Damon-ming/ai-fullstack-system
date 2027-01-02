@@ -27,7 +27,7 @@ class _SourceParams(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
-def _normalize_prefix(section_name: str, value: str | None) -> str:
+def _normalize_prefix(_: str, value: str | None) -> str:
     """标记词前缀归一：None / 空串 → ""，表示输出时不加标记词。"""
     if value is None:
         return ""

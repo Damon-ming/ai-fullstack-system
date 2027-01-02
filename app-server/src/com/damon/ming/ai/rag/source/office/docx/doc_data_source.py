@@ -67,7 +67,7 @@ from src.com.damon.ming.ai.rag.source.office.docx.doc_extract import (
 )
 
 
-@register_engine("doc")
+@register_engine("docx")
 class LocalDocDataSource(LocalDirectoryDataSource):
     """DOCX 文件加载实现，同步处理。
 

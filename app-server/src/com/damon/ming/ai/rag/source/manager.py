@@ -47,7 +47,7 @@ class DataSourceManager:
 
     _FIXED_EXTENSIONS: ClassVar[dict[str, frozenset[str]]] = {
         "csv": frozenset({".csv"}),
-        "doc": frozenset({".doc", ".docx"}),
+        "docx": frozenset({".doc", ".docx"}),
         "html": frozenset({".htm", ".html"}),
         "md": frozenset({".md"}),
         "pdf": frozenset({".pdf"}),
@@ -125,7 +125,7 @@ class DataSourceManager:
             for file_path in paths:
                 folder = (
                     self._source_folder_for_file(file_path)
-                    if engine in {"doc", "pdf", "pptx", "xlsx"}
+                    if engine in {"docx", "pdf", "pptx", "xlsx"}
                     else root.resolve()
                 )
                 paths_by_folder.setdefault(folder, []).append(file_path)
@@ -350,7 +350,7 @@ class DataSourceManager:
         vision = self._vision
         configs = {
             "csv": {"batch_rows": config.csv.batch_rows},
-            "doc": {
+            "docx": {
                 "include_tables": config.doc.include_tables,
                 "nested_table_owner_label": config.doc.nested_table_owner_label,
                 "office": self._office_options(config.doc, vision),
