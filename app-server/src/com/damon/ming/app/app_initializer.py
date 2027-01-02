@@ -90,6 +90,7 @@ class AppInitializer:
             EncryptionState,
             InferenceRuntime,
             RagRuntime,
+            RewriteRuntime,
             Storage,
             SummaryRuntime,
             ThreadRuntime,
@@ -116,6 +117,11 @@ class AppInitializer:
                 service=self.summary_service,
                 config=self.summary_config,
                 sem=self.summary_sem,
+            ),
+            rewrite=RewriteRuntime(
+                service=self.rewrite_service,
+                config=self.rewrite_config,
+                sem=self.rewrite_sem,
             ),
         )
 
@@ -429,6 +435,7 @@ class AppInitializer:
         from src.com.damon.ming.ai.inference.inference_router import InferenceRouter
         from src.com.damon.ming.ai.rag.embedding import EmbeddingRouter
         from src.com.damon.ming.ai.rag.rag_tool import get_rag_choreographer
+        from src.com.damon.ming.ai.rewrite import create_rewrite_service
         from src.com.damon.ming.ai.summary import create_summary_service
         from src.com.damon.ming.ai.vision import create_vision_service
         from src.com.damon.ming.app.config.ai.ai_config_loader import (
@@ -472,6 +479,14 @@ class AppInitializer:
         self.summary_service = create_summary_service(
             summary_inference=self.inference_router.get_summary(),
             config=ai_config.summary,
+        )
+
+        # 改写服务：与 summary 同构装配，独立并发预算
+        self.rewrite_config = ai_config.rewrite
+        self.rewrite_sem = asyncio.Semaphore(ai_config.rewrite.max_concurrency)
+        self.rewrite_service = create_rewrite_service(
+            rewrite_inference=self.inference_router.get_rewrite(),
+            config=ai_config.rewrite,
         )
 
         # 视觉能力：与 summary_service 同构，装配后注入 RAG。

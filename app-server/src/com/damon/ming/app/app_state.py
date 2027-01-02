@@ -30,8 +30,12 @@ if TYPE_CHECKING:
 
     from src.com.damon.ming.ai.inference.inference_router import InferenceRouter
     from src.com.damon.ming.ai.rag.rag_tool import RagChoreographer
+    from src.com.damon.ming.ai.rewrite import RewriteService
     from src.com.damon.ming.ai.summary import SummaryService
     from src.com.damon.ming.app.config.ai.rag.config import RagConfig
+    from src.com.damon.ming.app.config.ai.rewrite.rewrite_config_loader import (
+        RewriteRuntimeConfig,
+    )
     from src.com.damon.ming.app.config.ai.summary.summary_config_loader import (
         SummaryRuntimeConfig,
     )
@@ -95,12 +99,22 @@ class SummaryRuntime:
 
 
 @dataclass(frozen=True, kw_only=True)
+class RewriteRuntime:
+    """检索前置 LLM 预处理（改写/扩展/HyDE）使用独立的请求预算。"""
+
+    service: RewriteService
+    config: RewriteRuntimeConfig
+    sem: asyncio.Semaphore
+
+
+@dataclass(frozen=True, kw_only=True)
 class AIRuntime:
     """进程级 AI 子系统。"""
 
     rag: RagRuntime
     inference: InferenceRuntime
     summary: SummaryRuntime
+    rewrite: RewriteRuntime
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -83,6 +83,10 @@ class InferenceRouter:
         """获取视觉模型的推理入口。"""
         return self.get("vision")
 
+    def get_rewrite(self) -> RoleInference:
+        """获取改写模型的推理入口。"""
+        return self.get("rewrite")
+
     def _resolve(self, role: str) -> tuple[BaseInferenceService, str, dict[str, Any]]:
         try:
             entry = self._roles[role]
