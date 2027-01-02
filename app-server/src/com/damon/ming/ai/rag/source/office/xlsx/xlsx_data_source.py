@@ -55,6 +55,9 @@ from src.com.damon.ming.ai.rag.source.common.comment import (
     OfficeComment,
     format_comment_lines,
 )
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+    VisionImageExtractor,
+)
 from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
 from src.com.damon.ming.ai.rag.source.csv.csv_data_source import section_group_batch
 from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
@@ -63,9 +66,6 @@ from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
     ElementAnchor,
     ElementAnchorType,
-)
-from src.com.damon.ming.ai.rag.source.office.common.options import (
-    OfficeExtractOptions,
 )
 from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_comments import (
     load_sheet_comments,
@@ -78,6 +78,7 @@ from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_extract import (
 from src.com.damon.ming.ai.rag.source.office.xlsx.xlsx_images import (
     extract_sheet_images,
 )
+from src.com.damon.ming.ai.rag.source.params import XlsxSourceParams
 
 
 def _image_anchor_label(
@@ -126,15 +127,14 @@ class LocalXlsxDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        batch_rows: int,
-        sheet_source_prefix: str,
-        office: OfficeExtractOptions,
+        params: XlsxSourceParams,
+        vision: VisionImageExtractor | None = None,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
-        self._office = office
-        self._batch_rows = batch_rows
-        self._sheet_source_prefix = sheet_source_prefix
+        self._office = params.to_options(vision)
+        self._batch_rows = params.batch_rows
+        self._sheet_source_prefix = params.sheet_source_prefix
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 XLSX 文件（流式逐 sheet、逐行读取）"""

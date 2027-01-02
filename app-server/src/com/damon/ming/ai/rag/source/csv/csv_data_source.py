@@ -31,6 +31,7 @@ from src.com.damon.ming.ai.metadata_keys import (
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.params import CsvSourceParams
 from src.com.damon.ming.utils.text_decode import detect_text_encoding
 
 
@@ -57,10 +58,10 @@ class LocalCsvDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        batch_rows: int,
+        params: CsvSourceParams,
     ):
         super().__init__(folder_path)
-        self._batch_rows = batch_rows
+        self._batch_rows = params.batch_rows
 
     def _iter_csv_chunks(self, file_path: str):
         """按 batch_rows 流式读取 CSV，保留原始字符串（不把 NA/NULL 等识别为缺失值）。"""

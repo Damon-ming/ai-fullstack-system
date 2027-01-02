@@ -50,18 +50,19 @@ from src.com.damon.ming.ai.rag.source.common.comment import (
     OfficeComment,
     append_comment_blocks,
 )
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+    VisionImageExtractor,
+)
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
     ElementAnchor,
     ElementAnchorType,
-)
-from src.com.damon.ming.ai.rag.source.office.common.options import (
-    OfficeExtractOptions,
 )
 from src.com.damon.ming.ai.rag.source.office.pptx.pptx_extract import (
     extract_images_from_slide,
     extract_tables_from_shapes,
     extract_text_from_shapes,
 )
+from src.com.damon.ming.ai.rag.source.params import PptxSourceParams
 
 
 @register_engine("pptx")
@@ -92,22 +93,19 @@ class LocalPptxDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        include_tables: bool,
-        include_notes: bool,
-        notes_prefix: str,
-        slide_source_prefix: str,
-        office: OfficeExtractOptions,
+        params: PptxSourceParams,
+        vision: VisionImageExtractor | None = None,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
-        self._office = office
+        self._office = params.to_options(vision)
 
-        self._include_tables = include_tables
-        self._include_notes = include_notes
+        self._include_tables = params.include_tables
+        self._include_notes = params.include_notes
         # 备注标记词：空串表示不加标记词（直接追加备注文本）
-        self._notes_prefix = notes_prefix or ""
+        self._notes_prefix = params.notes_prefix or ""
         # SOURCE_CONTEXT 文案前缀，拼接在幻灯片序号之前
-        self._slide_source_prefix = slide_source_prefix
+        self._slide_source_prefix = params.slide_source_prefix
 
     def _process_single_file(self, file_path: str) -> list[Document]:
         """处理单个 PPTX 文件"""

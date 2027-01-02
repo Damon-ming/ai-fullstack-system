@@ -28,10 +28,6 @@ from src.com.damon.ming.ai.rag.source.office.common.legacy_office_converter impo
     LEGACY_OFFICE_EXTENSIONS,
     convert_legacy_office,
 )
-from src.com.damon.ming.ai.rag.source.office.common.options import (
-    OfficeExtractOptions,
-)
-from src.com.damon.ming.ai.rag.source.params import OfficeSourceParams
 from src.com.damon.ming.corpus.file_naming import (
     image_source_directory_name,
     is_user_directory,
@@ -131,9 +127,7 @@ class DataSourceManager:
                 paths_by_folder.setdefault(folder, []).append(file_path)
 
             for folder, folder_paths in paths_by_folder.items():
-                source = resolve_source(engine)(
-                    str(folder), **self._engine_config(engine, config)
-                )
+                source = self._create_source(engine, config, str(folder))
                 paths_with_suffix = [
                     (file_path, Path(file_path).suffix.lower())
                     for file_path in folder_paths
@@ -330,69 +324,40 @@ class DataSourceManager:
                 grouped.setdefault(engine, []).append(file_path)
         return grouped
 
-    @staticmethod
-    def _office_options(
-        params: OfficeSourceParams,
-        vision: VisionImageExtractor,
-    ) -> OfficeExtractOptions:
-        """把 office 公共配置（source.yaml office 节点）+ 视觉提取门面打包为注入参数。"""
-        return OfficeExtractOptions(
-            include_images=params.include_images,
-            include_comments=params.include_comments,
-            comment_context_prefix=params.comment_context_prefix,
-            comment_reply_prefix=params.comment_reply_prefix,
-            image_prefix=params.image_prefix,
-            vision=vision,
-        )
+    # 引擎名 → SourceConfig 属性名；md 无配置节点，不在此表中
+    _ENGINE_CONFIG_ATTR: ClassVar[dict[str, str]] = {
+        "csv": "csv",
+        "docx": "doc",
+        "html": "html",
+        "image": "image",
+        "pdf": "pdf",
+        "pptx": "pptx",
+        "text": "text",
+        "xlsx": "xlsx",
+    }
 
-    def _engine_config(self, engine: str, config: SourceConfig) -> dict:
-        """将已加载的不可变配置注入本次调用使用的数据源实例。"""
-        vision = self._vision
-        configs = {
-            "csv": {"batch_rows": config.csv.batch_rows},
-            "docx": {
-                "include_tables": config.doc.include_tables,
-                "nested_table_owner_label": config.doc.nested_table_owner_label,
-                "office": self._office_options(config.doc, vision),
-            },
-            "html": {
-                "include_links": config.html.include_links,
-                "include_tables": config.html.include_tables,
-                "image_prefix": config.html.image_prefix,
-                "nested_table_owner_label": (config.html.nested_table_owner_label),
-            },
-            "image": {
-                "supported_extensions": config.image.extensions,
-                "vision": vision,
-            },
-            "pptx": {
-                "include_tables": config.pptx.include_tables,
-                "include_notes": config.pptx.include_notes,
-                "notes_prefix": config.pptx.notes_prefix,
-                "slide_source_prefix": config.pptx.slide_source_prefix,
-                "office": self._office_options(config.pptx, vision),
-            },
-            "pdf": {
-                "include_images": config.pdf.include_images,
-                "min_avg_chars_per_page": config.pdf.min_avg_chars_per_page,
-                "dpi": config.pdf.dpi,
-                "image_prefix": config.pdf.image_prefix,
-                "include_comments": config.pdf.include_comments,
-                "comment_context_prefix": config.pdf.comment_context_prefix,
-                "include_annots": config.pdf.include_annots,
-                "text_annot_prefix": config.pdf.text_annot_prefix,
-                "vision": vision,
-            },
-            "text": {
-                "supported_extensions": config.text.extensions,
-            },
-            "xlsx": {
-                "batch_rows": config.xlsx.batch_rows,
-                "sheet_source_prefix": config.xlsx.sheet_source_prefix,
-                "office": self._office_options(config.xlsx, vision),
-            },
-        }
-        return configs.get(engine, {})
+    # 需要注入 vision 的引擎
+    _VISION_ENGINES: ClassVar[frozenset[str]] = frozenset(
+        {"docx", "image", "pdf", "pptx", "xlsx"}
+    )
+
+    def _create_source(
+        self,
+        engine: str,
+        config: SourceConfig,
+        folder_path: str,
+    ) -> BaseDataSource:
+        """按引擎名创建数据源实例，注入 config bean 和运行时依赖。"""
+        source_cls = resolve_source(engine)
+        attr = self._ENGINE_CONFIG_ATTR.get(engine)
+        if attr is None:
+            # md 无配置节点，构造函数只需 folder_path
+            return source_cls(folder_path)
+        params = getattr(config, attr)
+        kwargs: dict = {}
+        if engine in self._VISION_ENGINES:
+            kwargs["vision"] = self._vision
+        return source_cls(folder_path, params, **kwargs)
 
     def _ensure_initialized(self) -> SourceConfig:
         if self._config is None or self._corpus_dir is None:

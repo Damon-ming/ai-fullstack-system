@@ -48,15 +48,15 @@ from src.com.damon.ming.ai.rag.source.common.comment import (
     OfficeComment,
     format_comment_lines,
 )
+from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+    VisionImageExtractor,
+)
 from src.com.damon.ming.ai.rag.source.office.common.anchor_label import (
     anchor_snippet,
 )
 from src.com.damon.ming.ai.rag.source.office.common.element_anchor_type import (
     ElementAnchor,
     ElementAnchorType,
-)
-from src.com.damon.ming.ai.rag.source.office.common.options import (
-    OfficeExtractOptions,
 )
 from src.com.damon.ming.ai.rag.source.office.docx.doc_extract import (
     TextboxBlockKind,
@@ -65,6 +65,7 @@ from src.com.damon.ming.ai.rag.source.office.docx.doc_extract import (
     extract_tables,
     extract_textboxes,
 )
+from src.com.damon.ming.ai.rag.source.params import DocSourceParams
 
 
 @register_engine("docx")
@@ -95,17 +96,16 @@ class LocalDocDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        include_tables: bool,
-        nested_table_owner_label: str,
-        office: OfficeExtractOptions,
+        params: DocSourceParams,
+        vision: VisionImageExtractor | None = None,
     ):
         super().__init__(folder_path)
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
-        self._office = office
+        self._office = params.to_options(vision)
 
-        self._include_tables = include_tables
+        self._include_tables = params.include_tables
         # 嵌套表格"归属"列的列头文案（source.yaml doc.nested_table_owner_label，必填）
-        self._nested_owner_label = nested_table_owner_label
+        self._nested_owner_label = params.nested_table_owner_label
 
     def _render_textbox_block(
         self,

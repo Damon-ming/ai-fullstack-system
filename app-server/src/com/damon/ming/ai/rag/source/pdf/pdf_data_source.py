@@ -18,6 +18,7 @@ from src.com.damon.ming.ai.rag.source.base import (
 from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     VisionImageExtractor,
 )
+from src.com.damon.ming.ai.rag.source.params import PdfSourceParams
 from src.com.damon.ming.ai.rag.source.pdf import route_pdf_parser
 
 
@@ -43,25 +44,18 @@ class LocalPDFDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        min_avg_chars_per_page: int,
-        dpi: int,
-        image_prefix: str,
-        include_comments: bool,
-        comment_context_prefix: str,
-        include_annots: bool,
-        text_annot_prefix: str,
-        include_images: bool = False,
+        params: PdfSourceParams,
         vision: VisionImageExtractor | None = None,
     ):
         super().__init__(folder_path)
-        self.min_avg_chars_per_page = min_avg_chars_per_page
-        self.dpi = dpi
-        self.image_prefix = image_prefix
-        self.include_comments = include_comments
-        self.comment_context_prefix = comment_context_prefix
-        self.include_annots = include_annots
-        self.text_annot_prefix = text_annot_prefix
-        self.include_images = include_images
+        self.min_avg_chars_per_page = params.min_avg_chars_per_page
+        self.dpi = params.dpi
+        self.image_prefix = params.image_prefix or ""
+        self.include_comments = params.include_comments
+        self.comment_context_prefix = params.comment_context_prefix or ""
+        self.include_annots = params.include_annots
+        self.text_annot_prefix = params.text_annot_prefix or ""
+        self.include_images = params.include_images
         self._vision = vision if vision is not None else VisionImageExtractor()
         self._images_dir = os.path.join(folder_path, IMAGES_DIR_NAME)
 

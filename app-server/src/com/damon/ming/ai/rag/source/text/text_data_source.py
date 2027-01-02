@@ -27,6 +27,7 @@ from src.com.damon.ming.ai.metadata_keys import (
 )
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
+from src.com.damon.ming.ai.rag.source.params import TextSourceParams
 from src.com.damon.ming.utils.text_decode import decode_text
 
 
@@ -45,10 +46,10 @@ class LocalTextDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        supported_extensions: frozenset[str],
+        params: TextSourceParams,
     ):
         super().__init__(folder_path)
-        self._supported_extensions = supported_extensions
+        self._supported_extensions = params.extensions
 
     def _is_supported_suffix(self, suffix: str) -> bool:
         return suffix in self._supported_extensions

@@ -45,6 +45,7 @@ from src.com.damon.ming.ai.metadata_keys import (
 from src.com.damon.ming.ai.rag.source import register_engine
 from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.common.markdown_table import format_markdown_table
+from src.com.damon.ming.ai.rag.source.params import HtmlSourceParams
 from src.com.damon.ming.utils.text_decode import decode_text
 
 # 非内容标签：解析时直接移除
@@ -142,17 +143,14 @@ class LocalHtmlDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        include_links: bool,
-        include_tables: bool,
-        image_prefix: str = "图片",
-        nested_table_owner_label: str = "归属",
+        params: HtmlSourceParams,
     ):
         super().__init__(folder_path)
 
-        self._include_links = include_links
-        self._include_tables = include_tables
-        self._image_prefix = image_prefix
-        self._nested_table_owner_label = nested_table_owner_label
+        self._include_links = params.include_links
+        self._include_tables = params.include_tables
+        self._image_prefix = params.image_prefix or ""
+        self._nested_table_owner_label = params.nested_table_owner_label or ""
 
     def _read_html_file(self, file_path: str) -> str:
         """按 UTF-8 → GB18030 解码 HTML；解码失败由单文件处理逻辑记录为失败。"""

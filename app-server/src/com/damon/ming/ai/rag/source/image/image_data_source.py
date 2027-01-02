@@ -19,6 +19,7 @@ from src.com.damon.ming.ai.rag.source.base import LocalDirectoryDataSource
 from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
     VisionImageExtractor,
 )
+from src.com.damon.ming.ai.rag.source.params import ImageSourceParams
 
 
 @register_engine("image")
@@ -32,11 +33,11 @@ class LocalImageDataSource(LocalDirectoryDataSource):
     def __init__(
         self,
         folder_path: str,
-        supported_extensions: set[str],
+        params: ImageSourceParams,
         vision: VisionImageExtractor | None = None,
     ) -> None:
         super().__init__(folder_path)
-        self._extensions = tuple(supported_extensions)
+        self._extensions = tuple(params.extensions)
         self._vision = vision if vision is not None else VisionImageExtractor()
 
     def _process_single_file(self, file_path: str) -> list[Document]:

@@ -1,9 +1,17 @@
 # app-server/src/com/damon/ming/ai/rag/source/params.py
 """Validated runtime parameters for data sources."""
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, field_validator
+
+if TYPE_CHECKING:
+    from src.com.damon.ming.ai.rag.source.common.image_text_extractor import (
+        VisionImageExtractor,
+    )
+    from src.com.damon.ming.ai.rag.source.office.common.options import (
+        OfficeExtractOptions,
+    )
 
 
 def _normalize_extensions(section_name: str, value: frozenset[str]) -> frozenset[str]:
@@ -75,6 +83,24 @@ class OfficeSourceParams(_SourceParams):
     @classmethod
     def _normalize_image_prefix(cls, value: str | None) -> str:
         return _normalize_prefix("office", value)
+
+    def to_options(
+        self,
+        vision: "VisionImageExtractor | None" = None,
+    ) -> "OfficeExtractOptions":
+        """把 office 公共配置 + 视觉提取门面打包为 OfficeExtractOptions。"""
+        from src.com.damon.ming.ai.rag.source.office.common.options import (
+            OfficeExtractOptions,
+        )
+
+        return OfficeExtractOptions(
+            include_images=self.include_images,
+            include_comments=self.include_comments,
+            comment_context_prefix=self.comment_context_prefix,
+            comment_reply_prefix=self.comment_reply_prefix,
+            image_prefix=self.image_prefix,
+            vision=vision,
+        )
 
 
 class _TabularOfficeSourceParams(OfficeSourceParams):
