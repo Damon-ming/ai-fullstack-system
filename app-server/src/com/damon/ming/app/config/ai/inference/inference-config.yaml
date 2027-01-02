@@ -23,3 +23,10 @@ roles:
     api_key: ak_vision_001
     model_name: Qwen2.5-VL-3B-Instruct
     max_model_len: "${model.max_model_len}"
+  # RAG 检索前置 LLM 预处理（query 改写 / HyDE / query 扩展）；
+  # 独立实例避免与主推理/摘要排队，延迟敏感。
+  # 后续 RAG 检索链路和 summary 模块均可通过此角色调用。
+  rewrite:
+    api_key: ak_rewrite_001
+    model_name: Qwen2.5-3B-Instruct
+    max_model_len: "${model.max_model_len}"

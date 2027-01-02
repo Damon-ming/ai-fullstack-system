@@ -1,0 +1,50 @@
+# app-server/src/com/damon/ming/app/config/ai/rewrite/rewrite-config.yaml
+# 检索前置 LLM 预处理配置 —— query 改写 / HyDE / query 扩展。
+#
+# 模型身份（api_key / model_name / max_model_len）在 inference-config.yaml 的 rewrite role。
+# 本文件只负责运行时参数：超时、采样、角色 prompt 与策略开关。
+#
+# 共用设计：RAG 检索链路和 summary 模块均可通过 inference-config.yaml 的 rewrite role 调用，
+# 各自按需选择 active_role 或显式传入 role 名。
+request_timeout: 15  # 改写在检索关键路径上，超时必须短
+max_concurrency: 2   # 独立于 RAG 的并发预算；与 model-gateway 的 vllm-rewrites-001 单实例匹配
+options:
+  temperature: 0.3   # 改写需要一定发散性，但不宜过高
+  top_p: 0.9
+roles:
+  # query 改写：将口语化/模糊 query 改写为检索友好的表述。
+  # 输出直接替换原始 query 送入 dense embedding + BM25。
+  query_rewrite:
+    max_output_tokens: 128
+    prompt: |
+      你是搜索查询改写助手。请将用户的原始提问改写为更适合知识库检索的表述。
+      规则：
+      1. 补全省略的主语、宾语、领域术语；
+      2. 去除口语化表达和冗余词；
+      3. 保持原意，不要回答问题本身；
+      4. 输出一个改写后的查询，不要解释，不要加引号。
+      原始提问：{query}
+      改写后的查询：
+
+  # query 扩展：生成多个同义/相关 query，各路检索后 RRF 融合。
+  # 输出为 JSON 数组，调用方按行解析后分别检索。
+  query_expand:
+    max_output_tokens: 256
+    prompt: |
+      你是搜索查询扩展助手。请将用户的原始提问扩展为 {expand_count} 个不同表述的检索查询，覆盖同义词、近义词和不同提问角度。
+      规则：
+      1. 每个查询保持原意，不要回答问题本身；
+      2. 每个查询独立成行，不要编号，不要解释；
+      3. 包含原始提问的改写版本作为第一行。
+      原始提问：{query}
+      扩展查询（每行一个）：
+
+  # HyDE：生成假设性答案文档，用其 embedding 检索（doc-to-doc 比 query-to-doc 更准）。
+  # 输出只用于 dense embedding，BM25 仍用原始 query。
+  hyde:
+    max_output_tokens: 256
+    prompt: |
+      请根据以下问题，写一段可能包含答案的文档段落。假设你是领域专家，用陈述句书写，包含可能的关键事实和术语。
+      不要写成问答形式，不要加"根据""据我了解"等引言，直接输出文档内容。
+      问题：{query}
+      文档：
